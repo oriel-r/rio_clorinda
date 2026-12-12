@@ -12,13 +12,11 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 
 	if (!response.ok) {
 		let message = `Error HTTP ${response.status}`;
-		try {
-			const body = (await response.json()) as Partial<ApiErrorResponse>;
-			if (body.error) {
-				message = body.error;
-			}
-		} catch {
-			// Preserve HTTP status fallback when body is not JSON.
+		const body = (await response
+			.json()
+			.catch(() => null)) as Partial<ApiErrorResponse> | null;
+		if (body?.error) {
+			message = body.error;
 		}
 		throw new Error(message);
 	}
@@ -26,12 +24,10 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 	return (await response.json()) as T;
 }
 
-/** Queries the Worker health endpoint. */
 export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
 	return fetchJson<HealthResponse>("/api/health", signal);
 }
 
-/** Queries the greeting endpoint from the Hono API. */
 export function getHello(signal?: AbortSignal): Promise<HelloResponse> {
 	return fetchJson<HelloResponse>("/api/hello", signal);
 }
