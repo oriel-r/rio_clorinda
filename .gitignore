@@ -1,0 +1,20 @@
+# Dependencies
+node_modules
+
+# Build & Wrangler artifacts
+dist
+.wrangler
+
+# Environment & local secrets
+.dev.vars
+.env
+.env.*
+!.env.example
+*.local
+
+# Logs & OS
+*.log
+.DS_Store
+
+# Coverage
+coverage
