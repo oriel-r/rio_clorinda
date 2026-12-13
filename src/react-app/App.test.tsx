@@ -1,44 +1,157 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	CLORINDA_CENTER,
+	CLORINDA_DEFAULT_ZOOM,
+	CLORINDA_MAX_BOUNDS,
+	CLORINDA_MAX_ZOOM,
+	CLORINDA_MIN_ZOOM,
+	DEFAULT_GLYPHS_URL,
+	DEFAULT_SPRITE_BASE_URL,
+	type MapRuntimeConfig,
+	MapView,
+	resetPmtilesProtocolForTests,
+	useMapStore,
+} from "@/features/map";
 import { createAppQueryClient } from "@/lib/query-client";
-import { appRoutes } from "@/routes/router";
+import { RootLayout } from "@/routes/root-layout";
 import { useThemeStore } from "@/stores/theme.store";
 
-function createJsonResponse(payload: unknown, status = 200): Response {
-	return new Response(JSON.stringify(payload), {
-		status,
-		headers: { "Content-Type": "application/json" },
+const mockState = vi.hoisted(() => {
+	type Listener = (event?: unknown) => void;
+	const listeners = new Map<string, Set<Listener>>();
+	const addedSources = new Map<string, unknown>();
+	const addedLayers = new Map<string, unknown>();
+
+	const mapInstance = {
+		addControl: vi.fn(),
+		on: vi.fn((event: string, fn: Listener) => {
+			if (!listeners.has(event)) {
+				listeners.set(event, new Set());
+			}
+			listeners.get(event)?.add(fn);
+		}),
+		off: vi.fn((event: string, fn: Listener) => {
+			listeners.get(event)?.delete(fn);
+		}),
+		emit(event: string, payload?: unknown) {
+			for (const fn of listeners.get(event) ?? []) {
+				fn(payload);
+			}
+		},
+		setStyle: vi.fn(),
+		getStyle: vi.fn(() => ({
+			layers: [
+				{ id: "water", type: "fill" },
+				{ id: "places_locality", type: "symbol" },
+			],
+		})),
+		getSource: vi.fn((id: string) => addedSources.get(id)),
+		addSource: vi.fn((id: string, spec: unknown) => {
+			addedSources.set(id, spec);
+		}),
+		removeSource: vi.fn((id: string) => {
+			addedSources.delete(id);
+		}),
+		getLayer: vi.fn((id: string) => addedLayers.get(id)),
+		addLayer: vi.fn((layer: { id: string }) => {
+			addedLayers.set(layer.id, layer);
+		}),
+		removeLayer: vi.fn((id: string) => {
+			addedLayers.delete(id);
+		}),
+		setLayoutProperty: vi.fn(),
+		setPaintProperty: vi.fn(),
+		queryRenderedFeatures: vi.fn(() => []),
+		getCanvas: vi.fn(() => ({ style: { cursor: "" } })),
+		getZoom: vi.fn(() => 13.5),
+		getBearing: vi.fn(() => 0),
+		zoomIn: vi.fn(),
+		zoomOut: vi.fn(),
+		resetNorth: vi.fn(),
+		flyTo: vi.fn(),
+		remove: vi.fn(),
+	};
+
+	const MapConstructor = vi.fn(function MockMap(options: unknown) {
+		void options;
+		return mapInstance;
 	});
-}
+	const AttributionControlConstructor = vi.fn(function MockAttributionControl(
+		options: unknown,
+	) {
+		return { options };
+	});
+	const addProtocol = vi.fn();
+	const removeProtocol = vi.fn();
+	const setWorkerUrl = vi.fn();
 
-function mockHealthyApi() {
-	return vi
-		.spyOn(globalThis, "fetch")
-		.mockImplementation(async (input) => {
-			const url = typeof input === "string" ? input : input.toString();
-			if (url === "/api/health") {
-				return createJsonResponse({
-					status: "ok",
-					timestamp: "2026-12-12T00:00:00.000Z",
-				});
-			}
-			if (url === "/api/hello") {
-				return createJsonResponse({
-					message: "Hola desde mock",
-				});
-			}
-			return createJsonResponse({ error: "Not Found" }, 404);
-		});
-}
+	return {
+		listeners,
+		addedSources,
+		addedLayers,
+		mapInstance,
+		MapConstructor,
+		AttributionControlConstructor,
+		addProtocol,
+		removeProtocol,
+		setWorkerUrl,
+		reset() {
+			listeners.clear();
+			addedSources.clear();
+			addedLayers.clear();
+			vi.clearAllMocks();
+		},
+	};
+});
 
-function renderApp(initialEntries: string[] = ["/"]) {
+vi.mock("maplibre-gl", () => ({
+	default: {
+		Map: mockState.MapConstructor,
+		AttributionControl: mockState.AttributionControlConstructor,
+		addProtocol: mockState.addProtocol,
+		removeProtocol: mockState.removeProtocol,
+		setWorkerUrl: mockState.setWorkerUrl,
+	},
+	Map: mockState.MapConstructor,
+	AttributionControl: mockState.AttributionControlConstructor,
+	addProtocol: mockState.addProtocol,
+	removeProtocol: mockState.removeProtocol,
+	setWorkerUrl: mockState.setWorkerUrl,
+}));
+
+const TEST_CONFIG: MapRuntimeConfig = {
+	pmtilesUrl: "https://r2.example.com/clorinda.pmtiles",
+	glyphsUrl: DEFAULT_GLYPHS_URL,
+	spriteBaseUrl: DEFAULT_SPRITE_BASE_URL,
+};
+
+function renderMapPage(config = TEST_CONFIG) {
 	const queryClient = createAppQueryClient({
 		queries: { retry: false },
 	});
-	const router = createMemoryRouter(appRoutes, { initialEntries });
+	const router = createMemoryRouter(
+		[
+			{
+				path: "/",
+				Component: RootLayout,
+				children: [
+					{
+						index: true,
+						element: (
+							<main className="h-dvh w-full overflow-hidden bg-background text-foreground">
+								<MapView config={config} />
+							</main>
+						),
+					},
+				],
+			},
+		],
+		{ initialEntries: ["/"] },
+	);
 
 	return render(
 		<QueryClientProvider client={queryClient}>
@@ -47,53 +160,126 @@ function renderApp(initialEntries: string[] = ["/"]) {
 	);
 }
 
-describe("App", () => {
+describe("MapView & App", () => {
+	beforeEach(() => {
+		mockState.reset();
+		resetPmtilesProtocolForTests();
+	});
+
 	afterEach(() => {
 		vi.restoreAllMocks();
+		useMapStore.getState().reset();
 		useThemeStore.setState({ theme: "system" });
 		document.documentElement.className = "";
 		document.documentElement.style.colorScheme = "";
 	});
 
-	it("loads API status and refreshes endpoints when clicking Probar API", async () => {
-		const fetchSpy = mockHealthyApi();
-		const user = userEvent.setup();
-		renderApp();
+	it("initializes MapLibre centered on Clorinda with bounds and icon-only controls", () => {
+		renderMapPage();
 
 		expect(
-			screen.getByRole("heading", { name: "Río Clorinda" }),
+			screen.getByRole("region", { name: "Mapa de Clorinda y zona aledaña" }),
 		).toBeInTheDocument();
-		expect(await screen.findByText("API operativa")).toBeInTheDocument();
-		expect(screen.getByText("Hola desde mock")).toBeInTheDocument();
-		expect(fetchSpy).toHaveBeenCalledTimes(2);
 
-		await user.click(screen.getByRole("button", { name: "Probar API" }));
+		expect(mockState.setWorkerUrl).toHaveBeenCalledWith(expect.any(String));
+		expect(
+			(mockState.setWorkerUrl.mock.calls[0]?.[0] as string).length,
+		).toBeGreaterThan(0);
+		expect(mockState.addProtocol).toHaveBeenCalledWith(
+			"pmtiles",
+			expect.any(Function),
+		);
+		expect(mockState.MapConstructor).toHaveBeenCalledTimes(1);
 
-		expect(await screen.findByText("API operativa")).toBeInTheDocument();
-		expect(fetchSpy).toHaveBeenCalledTimes(4);
-	});
+		const options = mockState.MapConstructor.mock.calls[0]?.[0] as Record<
+			string,
+			unknown
+		>;
+		expect(options.center).toEqual([...CLORINDA_CENTER]);
+		expect(options.zoom).toBe(CLORINDA_DEFAULT_ZOOM);
+		expect(options.minZoom).toBe(CLORINDA_MIN_ZOOM);
+		expect(options.maxZoom).toBe(CLORINDA_MAX_ZOOM);
+		expect(options.maxBounds).toEqual([
+			[...CLORINDA_MAX_BOUNDS[0]],
+			[...CLORINDA_MAX_BOUNDS[1]],
+		]);
+		expect(options.attributionControl).toBe(false);
 
-	it("shows error state when API request fails", async () => {
-		vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-			createJsonResponse({ error: "Fallo simulado del servidor" }, 500),
+		expect(mockState.AttributionControlConstructor).toHaveBeenCalledWith({
+			compact: true,
+		});
+		expect(mockState.mapInstance.addControl).toHaveBeenCalledWith(
+			expect.anything(),
+			"bottom-left",
 		);
 
-		renderApp();
-
-		expect(await screen.findByText("Error de API")).toBeInTheDocument();
-		expect(screen.getByText("Fallo simulado del servidor")).toBeInTheDocument();
+		// All floating controls must be icon-only with no visible text labels.
+		const buttons = screen.getAllByRole("button");
+		expect(buttons).toHaveLength(5);
+		for (const button of buttons) {
+			expect(button.textContent?.trim() ?? "").toBe("");
+		}
 	});
 
-	it("cycles theme via Zustand store and toggles .dark class", async () => {
-		mockHealthyApi();
+	it("triggers zoom, north orientation, and recenter actions from controls", async () => {
 		const user = userEvent.setup();
-		renderApp();
+		renderMapPage();
 
-		expect(await screen.findByText("API operativa")).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Acercar mapa" }));
+		expect(mockState.mapInstance.zoomIn).toHaveBeenCalledTimes(1);
 
-		const themeButton = screen.getByRole("button", {
-			name: /Cambiar tema/i,
+		await user.click(screen.getByRole("button", { name: "Alejar mapa" }));
+		expect(mockState.mapInstance.zoomOut).toHaveBeenCalledTimes(1);
+
+		await user.click(screen.getByRole("button", { name: "Orientar al norte" }));
+		expect(mockState.mapInstance.resetNorth).toHaveBeenCalledTimes(1);
+
+		await user.click(
+			screen.getByRole("button", { name: "Centrar en Clorinda" }),
+		);
+		expect(mockState.mapInstance.flyTo).toHaveBeenCalledWith(
+			expect.objectContaining({
+				center: [...CLORINDA_CENTER],
+				zoom: CLORINDA_DEFAULT_ZOOM,
+				bearing: 0,
+				pitch: 0,
+			}),
+		);
+	});
+
+	it("updates .dark class, switches map style on theme cycle, and re-syncs custom layers", async () => {
+		const user = userEvent.setup();
+		useMapStore.getState().registerLayer({
+			id: "cursos-agua",
+			sourceId: "cursos-agua-src",
+			source: {
+				type: "geojson",
+				data: { type: "FeatureCollection", features: [] },
+			},
+			layers: [
+				{
+					id: "cursos-agua-line",
+					type: "line",
+					source: "cursos-agua-src",
+				},
+			],
 		});
+
+		renderMapPage();
+
+		act(() => {
+			mockState.mapInstance.emit("style.load");
+		});
+		expect(mockState.mapInstance.addSource).toHaveBeenCalledWith(
+			"cursos-agua-src",
+			expect.objectContaining({ type: "geojson" }),
+		);
+		expect(mockState.mapInstance.addLayer).toHaveBeenCalledWith(
+			expect.objectContaining({ id: "cursos-agua-line" }),
+			"places_locality",
+		);
+
+		const themeButton = screen.getByRole("button", { name: /Cambiar tema/i });
 		await user.click(themeButton);
 		expect(useThemeStore.getState().theme).toBe("light");
 		expect(document.documentElement.classList.contains("dark")).toBe(false);
@@ -101,18 +287,40 @@ describe("App", () => {
 		await user.click(themeButton);
 		expect(useThemeStore.getState().theme).toBe("dark");
 		expect(document.documentElement.classList.contains("dark")).toBe(true);
+		expect(mockState.mapInstance.setStyle).toHaveBeenCalledWith(
+			expect.objectContaining({
+				sprite: `${DEFAULT_SPRITE_BASE_URL}/dark`,
+			}),
+		);
+
+		// Simulate MapLibre resetting runtime sources/layers after setStyle and firing style.load again.
+		mockState.addedSources.clear();
+		mockState.addedLayers.clear();
+		act(() => {
+			mockState.mapInstance.emit("style.load");
+		});
+		expect(mockState.mapInstance.addSource).toHaveBeenCalledTimes(2);
+		expect(mockState.mapInstance.addLayer).toHaveBeenCalledTimes(2);
 	});
 
-	it("opens mobile bottom sheet Drawer when clicking Detalles", async () => {
-		mockHealthyApi();
-		const user = userEvent.setup();
-		renderApp();
+	it("renders cleanly without crashing when VITE_MAP_PMTILES_URL is not configured", () => {
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-		expect(await screen.findByText("API operativa")).toBeInTheDocument();
+		renderMapPage({
+			...TEST_CONFIG,
+			pmtilesUrl: null,
+		});
 
-		await user.click(screen.getByRole("button", { name: "Detalles" }));
-
-		expect(await screen.findByText("Estado del entorno")).toBeInTheDocument();
-		expect(screen.getByText("2026-12-12T00:00:00.000Z")).toBeInTheDocument();
+		expect(mockState.MapConstructor).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole("status", { name: "Mapa sin configurar" }),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: /Cambiar tema/i }),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Acercar mapa" }),
+		).not.toBeInTheDocument();
+		expect(warnSpy).toHaveBeenCalledTimes(1);
 	});
 });

@@ -1,0 +1,58 @@
+export {
+	BASEMAP_ATTRIBUTION,
+	BASEMAP_SOURCE_ID,
+	type BasemapFlavor,
+	type BuildBasemapStyleOptions,
+	buildBasemapStyle,
+	findFirstLabelLayerId,
+	type MapLayerSpecification,
+	type MapStyleSpecification,
+	resolveBasemapFlavor,
+} from "@/features/map/basemap-style";
+export {
+	MapControls,
+	type MapControlsProps,
+} from "@/features/map/components/MapControls";
+export {
+	MapView,
+	type MapViewProps,
+} from "@/features/map/components/MapView";
+export {
+	createTrackedCustomLayerIds,
+	getInteractiveSubLayerMap,
+	type MapSyncTarget,
+	syncCustomLayersToMap,
+	type TrackedCustomLayerIds,
+} from "@/features/map/layer-sync";
+export type {
+	CustomMapLayerDefinition,
+	GeoJsonLayerSourceConfig,
+	GeoJsonSourceData,
+	MapLayerSlot,
+	MapLayerSourceConfig,
+	PmtilesVectorLayerSourceConfig,
+	RasterLayerSourceConfig,
+	SelectedMapFeature,
+} from "@/features/map/layers.types";
+export {
+	CLORINDA_CENTER,
+	CLORINDA_DEFAULT_ZOOM,
+	CLORINDA_MAX_BOUNDS,
+	CLORINDA_MAX_ZOOM,
+	CLORINDA_MIN_ZOOM,
+	CLORINDA_PMTILES_EXTRACT_BBOX,
+	DEFAULT_GLYPHS_URL,
+	DEFAULT_MAP_CONFIG,
+	DEFAULT_SPRITE_BASE_URL,
+	type MapRuntimeConfig,
+	resolveMapConfig,
+} from "@/features/map/map.config";
+export {
+	type MapViewportState,
+	useMapStore,
+} from "@/features/map/map.store";
+export {
+	ensurePmtilesProtocol,
+	resetPmtilesProtocolForTests,
+	toPmtilesSourceUrl,
+} from "@/features/map/pmtiles-protocol";

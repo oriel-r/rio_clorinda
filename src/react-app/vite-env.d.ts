@@ -1,0 +1,11 @@
+/// <reference types="vite/client" />
+
+interface ImportMetaEnv {
+	readonly VITE_MAP_PMTILES_URL?: string;
+	readonly VITE_MAP_GLYPHS_URL?: string;
+	readonly VITE_MAP_SPRITE_BASE_URL?: string;
+}
+
+interface ImportMeta {
+	readonly env: ImportMetaEnv;
+}
