@@ -1,6 +1,8 @@
 import { relative } from "node:path";
-import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import { fileURLToPath } from "node:url";
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import react from "@vitejs/plugin-react";
+import Icons from "unplugin-icons/vite";
 import { defineConfig } from "vitest/config";
 import type { Reporter, SerializedError, TestModule } from "vitest/node";
 
@@ -170,24 +172,42 @@ export default defineConfig({
 				"src/**/*.{test,spec}.{ts,tsx}",
 				"src/react-app/test-setup.ts",
 				"src/react-app/main.tsx",
+				"src/worker/test-setup.ts",
 			],
 		},
 		projects: [
 			{
 				extends: false,
 				plugins: [
-					cloudflareTest({
-						wrangler: { configPath: "./wrangler.jsonc" },
+					cloudflareTest(async () => {
+						const migrations = await readD1Migrations({
+							projectPath: import.meta.dirname,
+							migrationsDir: "drizzle",
+							migrationsPattern: "drizzle/*/migration.sql",
+						});
+
+						return {
+							wrangler: { configPath: "./wrangler.jsonc" },
+							miniflare: {
+								bindings: { TEST_MIGRATIONS: migrations },
+							},
+						};
 					}),
 				],
 				test: {
 					name: "worker",
 					include: ["src/worker/**/*.{test,spec}.ts"],
+					setupFiles: ["./src/worker/test-setup.ts"],
 				},
 			},
 			{
 				extends: false,
-				plugins: [react()],
+				plugins: [react(), Icons({ compiler: "jsx", jsx: "react" })],
+				resolve: {
+					alias: {
+						"@": fileURLToPath(new URL("./src/react-app", import.meta.url)),
+					},
+				},
 				test: {
 					name: "react-app",
 					environment: "jsdom",

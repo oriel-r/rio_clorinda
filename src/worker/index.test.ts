@@ -1,6 +1,7 @@
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { ApiErrorResponse, HealthResponse, HelloResponse } from "../shared/api";
+import app from "./index";
 
 describe("Worker API", () => {
 	it("returns health status and ISO timestamp on GET /api/health", async () => {
@@ -13,6 +14,25 @@ describe("Worker API", () => {
 			timestamp: expect.any(String),
 		});
 		expect(new Date(body.timestamp).toISOString()).toBe(body.timestamp);
+	});
+
+	it("returns 503 when D1 is unavailable on GET /api/health", async () => {
+		const failingDb = {
+			prepare() {
+				throw new Error("D1 unavailable");
+			},
+		} as unknown as D1Database;
+
+		const response = await app.fetch(
+			new Request("http://example.com/api/health"),
+			{ ...env, DB: failingDb },
+		);
+		expect(response.status).toBe(503);
+
+		const body = await response.json<ApiErrorResponse>();
+		expect(body).toEqual({
+			error: "Service Unavailable",
+		});
 	});
 
 	it("returns greeting message on GET /api/hello", async () => {

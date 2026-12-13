@@ -4,7 +4,7 @@ import {
 } from "./system.repository";
 import { createSystemService } from "./system.service";
 
-export function createSystemModule(options?: SystemRepositoryOptions) {
+export function createSystemModule(options: SystemRepositoryOptions) {
 	const repository = createSystemRepository(options);
 	const service = createSystemService(repository);
 

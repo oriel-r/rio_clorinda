@@ -3,7 +3,8 @@ import type { SystemRepository } from "./system.repository";
 
 export function createSystemService(repository: SystemRepository) {
 	return {
-		getHealth(): HealthResponse {
+		async getHealth(): Promise<HealthResponse> {
+			await repository.pingDatabase();
 			return {
 				status: "ok",
 				timestamp: repository.getCurrentTimestamp(),
