@@ -28,3 +28,6 @@ skills-lock.json
 
 # Coverage
 coverage
+
+# Generated map archives
+*.pmtiles
