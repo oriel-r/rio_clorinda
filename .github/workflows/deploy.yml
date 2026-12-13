@@ -14,81 +14,118 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Deploy to Cloudflare Workers
+  verify:
+    name: Verify Before Deploy
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENABLE_PRODUCTION_DEPLOY == 'true')
     runs-on: ubuntu-latest
-    environment: production
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup pnpm and Node.js
-        uses: pnpm/setup@v3
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          runtime: node@26
           cache: true
           install: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Generate ephemeral production Wrangler config
-        env:
-          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
-          CLOUDFLARE_WORKER_NAME: ${{ vars.CLOUDFLARE_WORKER_NAME }}
-          CLOUDFLARE_D1_DATABASE_NAME: ${{ vars.CLOUDFLARE_D1_DATABASE_NAME }}
-        run: |
-          node - <<'EOF'
-          const fs = require("node:fs");
-          const ts = require("typescript");
+      - name: Run full project check
+        run: pnpm check
 
-          const databaseId = process.env.CLOUDFLARE_D1_DATABASE_ID?.trim();
-          if (!databaseId) {
-            throw new Error("Missing CLOUDFLARE_D1_DATABASE_ID secret in production environment.");
-          }
+  deploy:
+    name: Deploy to Cloudflare Workers
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-          const raw = fs.readFileSync("wrangler.jsonc", "utf8");
-          const parsed = ts.parseConfigFileTextToJson("wrangler.jsonc", raw);
-          if (parsed.error || !parsed.config) {
-            throw new Error("Failed to parse wrangler.jsonc");
-          }
+      - name: Setup pnpm and Node.js
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: false
+          install: false
 
-          const config = parsed.config;
-          if (process.env.CLOUDFLARE_WORKER_NAME?.trim()) {
-            config.name = process.env.CLOUDFLARE_WORKER_NAME.trim();
-          }
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
-          if (!Array.isArray(config.d1_databases) || config.d1_databases.length === 0) {
-            throw new Error("Expected at least one d1_databases entry in wrangler.jsonc.");
-          }
-
-          config.d1_databases[0].database_id = databaseId;
-          if (process.env.CLOUDFLARE_D1_DATABASE_NAME?.trim()) {
-            config.d1_databases[0].database_name = process.env.CLOUDFLARE_D1_DATABASE_NAME.trim();
-          }
-
-          fs.writeFileSync("wrangler.prod.jsonc", `${JSON.stringify(config, null, 2)}\n`);
-          EOF
-
-      - name: Apply remote D1 migrations
+      - name: Validate credentials and generate production Wrangler config
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          CLOUDFLARE_WORKER_NAME: ${{ vars.CLOUDFLARE_WORKER_NAME }}
           CLOUDFLARE_D1_DATABASE_NAME: ${{ vars.CLOUDFLARE_D1_DATABASE_NAME }}
-        run: |
-          DB_NAME="${CLOUDFLARE_D1_DATABASE_NAME:-rio-clorinda-db}"
-          pnpm exec wrangler d1 migrations apply "$DB_NAME" --remote --config ./wrangler.prod.jsonc
+        run: node scripts/generate-prod-wrangler.ts --require-auth
 
       - name: Build production bundle
         env:
           WRANGLER_CONFIG_PATH: ./wrangler.prod.jsonc
         run: pnpm build
 
+      - name: Verify built production bundle & dry-run
+        env:
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+        run: |
+          node scripts/generate-prod-wrangler.ts --verify-built
+          pnpm exec wrangler deploy --dry-run
+
+      - name: Apply remote D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec wrangler d1 migrations apply DB --remote --config ./wrangler.prod.jsonc
+
       - name: Deploy Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm exec wrangler deploy
+        run: pnpm exec wrangler deploy --keep-vars --message "Deploy ${{ github.sha }}"
+
+      - name: Smoke test production health endpoint
+        if: vars.PRODUCTION_URL != ''
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          TARGET_URL="${PRODUCTION_URL%/}/api/health"
+          for attempt in 1 2 3 4 5; do
+            if curl -fsS --max-time 10 "$TARGET_URL"; then
+              echo ""
+              exit 0
+            fi
+            echo "Attempt $attempt failed, retrying in 5s..."
+            sleep 5
+          done
+          echo "Smoke test failed for $TARGET_URL after 5 attempts." >&2
+          exit 1
+
+      - name: Write deployment summary
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          {
+            echo "### Production Deployment"
+            echo ""
+            echo "- **Commit:** \`${{ github.sha }}\`"
+            echo "- **Ref:** \`${{ github.ref }}\`"
+            echo "- **Event:** \`${{ github.event_name }}\`"
+            if [ -n "$PRODUCTION_URL" ]; then
+              echo "- **URL:** ${PRODUCTION_URL}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up ephemeral production config
+        if: always()
+        run: rm -f wrangler.prod.jsonc

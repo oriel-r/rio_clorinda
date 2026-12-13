@@ -223,6 +223,14 @@ export default defineConfig({
 					include: ["src/shared/**/*.{test,spec}.ts"],
 				},
 			},
+			{
+				extends: false,
+				test: {
+					name: "scripts",
+					environment: "node",
+					include: ["scripts/**/*.{test,spec}.ts"],
+				},
+			},
 		],
 	},
 });

@@ -1,0 +1,201 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+	assertRequiredAuth,
+	buildProdWranglerConfig,
+	isValidUuid,
+	parseCliArgs,
+	runCli,
+	verifyBuiltWranglerConfig,
+} from "./generate-prod-wrangler.ts";
+
+const VALID_UUID = "123e4567-e89b-12d3-a456-426614174000";
+const OTHER_UUID = "999e4567-e89b-12d3-a456-426614174999";
+
+const SAMPLE_JSONC = `{
+	// Public Wrangler config
+	"name": "rio-clorinda",
+	"main": "./src/worker/index.ts",
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "rio-clorinda-db",
+			"migrations_dir": "drizzle"
+		}
+	]
+}`;
+
+describe("isValidUuid", () => {
+	it("accepts standard UUIDs with surrounding whitespace and rejects invalid values", () => {
+		expect(isValidUuid(`  ${VALID_UUID}  `)).toBe(true);
+		expect(isValidUuid("<YOUR_CLOUDFLARE_D1_DATABASE_ID>")).toBe(false);
+		expect(isValidUuid("not-a-uuid")).toBe(false);
+		expect(isValidUuid("")).toBe(false);
+	});
+});
+
+describe("assertRequiredAuth", () => {
+	it("passes when both credentials are present", () => {
+		expect(() =>
+			assertRequiredAuth({ apiToken: "tok", accountId: "acc" }),
+		).not.toThrow();
+	});
+
+	it("throws naming missing credentials when absent or whitespace", () => {
+		expect(() =>
+			assertRequiredAuth({ apiToken: "  ", accountId: undefined }),
+		).toThrowError(/CLOUDFLARE_API_TOKEN.*CLOUDFLARE_ACCOUNT_ID/);
+		expect(() =>
+			assertRequiredAuth({ apiToken: "tok", accountId: "" }),
+		).toThrowError(/CLOUDFLARE_ACCOUNT_ID/);
+	});
+});
+
+describe("buildProdWranglerConfig", () => {
+	it("parses JSONC with comments and sets database_id and optional overrides", () => {
+		const result = buildProdWranglerConfig(SAMPLE_JSONC, {
+			databaseId: ` ${VALID_UUID} `,
+			workerName: " custom-worker ",
+			databaseName: " custom-db ",
+		});
+
+		expect(result.name).toBe("custom-worker");
+		expect(result.d1_databases?.[0]).toMatchObject({
+			binding: "DB",
+			database_name: "custom-db",
+			database_id: VALID_UUID,
+		});
+	});
+
+	it("targets the entry with binding DB even when it is not at index 0", () => {
+		const multiDbJsonc = JSON.stringify({
+			name: "rio-clorinda",
+			d1_databases: [
+				{ binding: "ANALYTICS_DB", database_name: "analytics" },
+				{ binding: "DB", database_name: "rio-clorinda-db" },
+			],
+		});
+
+		const result = buildProdWranglerConfig(multiDbJsonc, {
+			databaseId: VALID_UUID,
+			databaseName: "prod-db",
+		});
+
+		expect(result.d1_databases?.[0].database_id).toBeUndefined();
+		expect(result.d1_databases?.[1]).toMatchObject({
+			binding: "DB",
+			database_name: "prod-db",
+			database_id: VALID_UUID,
+		});
+	});
+
+	it("rejects missing or invalid databaseId without echoing the value", () => {
+		expect(() =>
+			buildProdWranglerConfig(SAMPLE_JSONC, { databaseId: undefined }),
+		).toThrowError(/Missing CLOUDFLARE_D1_DATABASE_ID/);
+
+		const badValue = "<YOUR_CLOUDFLARE_D1_DATABASE_ID>";
+		let caught: unknown;
+		try {
+			buildProdWranglerConfig(SAMPLE_JSONC, { databaseId: badValue });
+		} catch (err) {
+			caught = err;
+		}
+		expect(caught).toBeInstanceOf(Error);
+		expect((caught as Error).message).toContain("Invalid CLOUDFLARE_D1_DATABASE_ID");
+		expect((caught as Error).message).not.toContain(badValue);
+	});
+
+	it("rejects missing DB binding and invalid JSONC", () => {
+		expect(() =>
+			buildProdWranglerConfig(
+				JSON.stringify({ name: "app", d1_databases: [{ binding: "OTHER" }] }),
+				{ databaseId: VALID_UUID },
+			),
+		).toThrowError(/binding "DB"/);
+
+		expect(() =>
+			buildProdWranglerConfig("{ invalid jsonc", { databaseId: VALID_UUID }),
+		).toThrowError(/Failed to parse wrangler\.jsonc/);
+	});
+});
+
+describe("verifyBuiltWranglerConfig", () => {
+	it("passes when built JSON contains matching database_id for binding DB", () => {
+		const builtJson = JSON.stringify({
+			d1_databases: [{ binding: "DB", database_id: VALID_UUID }],
+		});
+
+		expect(() => verifyBuiltWranglerConfig(builtJson, VALID_UUID)).not.toThrow();
+	});
+
+	it("throws without leaking UUID when database_id is missing or mismatched", () => {
+		const missingIdJson = JSON.stringify({
+			d1_databases: [{ binding: "DB" }],
+		});
+		expect(() =>
+			verifyBuiltWranglerConfig(missingIdJson, VALID_UUID),
+		).toThrowError(/missing or mismatched/);
+
+		const mismatchedJson = JSON.stringify({
+			d1_databases: [{ binding: "DB", database_id: OTHER_UUID }],
+		});
+		let caught: unknown;
+		try {
+			verifyBuiltWranglerConfig(mismatchedJson, VALID_UUID);
+		} catch (err) {
+			caught = err;
+		}
+		expect(caught).toBeInstanceOf(Error);
+		expect((caught as Error).message).not.toContain(VALID_UUID);
+		expect((caught as Error).message).not.toContain(OTHER_UUID);
+	});
+});
+
+describe("parseCliArgs & runCli", () => {
+	it("parses flags and defaults", () => {
+		expect(parseCliArgs(["--require-auth", "--input", "a.jsonc", "--output", "b.jsonc"])).toEqual({
+			requireAuth: true,
+			verifyBuilt: false,
+			input: "a.jsonc",
+			output: "b.jsonc",
+			built: "dist/worker/wrangler.json",
+		});
+	});
+
+	it("generates and verifies configs end-to-end in a temporary directory", () => {
+		const dir = mkdtempSync(join(tmpdir(), "rio-clorinda-prod-cfg-"));
+		try {
+			const inputPath = join(dir, "wrangler.jsonc");
+			const outputPath = join(dir, "wrangler.prod.jsonc");
+			const builtPath = join(dir, "built.wrangler.json");
+
+			writeFileSync(inputPath, SAMPLE_JSONC, "utf8");
+
+			runCli(["--require-auth", "--input", inputPath, "--output", outputPath], {
+				CLOUDFLARE_API_TOKEN: "test-token",
+				CLOUDFLARE_ACCOUNT_ID: "test-account",
+				CLOUDFLARE_D1_DATABASE_ID: VALID_UUID,
+				CLOUDFLARE_WORKER_NAME: "rio-clorinda-prod",
+			});
+
+			const generated = JSON.parse(readFileSync(outputPath, "utf8")) as {
+				name: string;
+				d1_databases: Array<{ binding: string; database_id: string }>;
+			};
+			expect(generated.name).toBe("rio-clorinda-prod");
+			expect(generated.d1_databases[0].database_id).toBe(VALID_UUID);
+
+			writeFileSync(builtPath, JSON.stringify(generated), "utf8");
+			expect(() =>
+				runCli(["--verify-built", "--built", builtPath], {
+					CLOUDFLARE_D1_DATABASE_ID: VALID_UUID,
+				}),
+			).not.toThrow();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});

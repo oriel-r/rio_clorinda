@@ -3,6 +3,8 @@
 
 # Explicit review required for infrastructure, CI/CD, database migrations, and dependencies
 /.github/ @oriel-r
+/.node-version @oriel-r
+/scripts/ @oriel-r
 /wrangler.jsonc @oriel-r
 /drizzle/ @oriel-r
 /package.json @oriel-r

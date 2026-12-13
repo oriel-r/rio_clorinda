@@ -33,7 +33,7 @@ export default defineConfig([
 		},
 	},
 	{
-		files: ["vite.config.ts", "vitest.config.ts", "drizzle.config.ts"],
+		files: ["vite.config.ts", "vitest.config.ts", "drizzle.config.ts", "scripts/**/*.ts"],
 		languageOptions: {
 			ecmaVersion: 2023,
 			globals: globals.node,
