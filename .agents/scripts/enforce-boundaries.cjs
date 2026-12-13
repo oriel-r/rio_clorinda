@@ -479,6 +479,21 @@ function checkTesterSegment(segment, baseDir, workspaceRoot) {
   return null;
 }
 
+function hasDisallowedVitestFlags(rawTokens) {
+  return (rawTokens || []).some(tok => {
+    const t = String(tok || '');
+    return (
+      t === '--reporter' || t.startsWith('--reporter=') ||
+      t === '--reporters' || t.startsWith('--reporters=') ||
+      t === '--config' || t.startsWith('--config=') ||
+      t === '-c' || t.startsWith('-c=') ||
+      t === '--outputFile' || t.startsWith('--outputFile=') ||
+      t === '--printConsoleTrace' || t.startsWith('--printConsoleTrace=') ||
+      t === '--ui' || t.startsWith('--ui=')
+    );
+  });
+}
+
 function checkBuilderSegment(segment, baseDir, workspaceRoot) {
   const tokens = tokenizeSegment(segment);
   if (tokens.length === 0) return null;
@@ -499,6 +514,14 @@ function checkBuilderSegment(segment, baseDir, workspaceRoot) {
   if (!cmd) return null;
 
   if (isSafeRunnerSegment(unwrapped, true)) {
+    const first = unwrapped.raw && unwrapped.raw[0] ? path.basename(unwrapped.raw[0]) : '';
+    const isVitestOrTest =
+      cmd === 'vitest' ||
+      cmd === 'test' ||
+      (first === 'pnpm' && (unwrapped.raw[1] === 'test' || unwrapped.raw[1] === 'vitest'));
+    if (isVitestOrTest && hasDisallowedVitestFlags(unwrapped.raw)) {
+      return 'Hard boundary enforced: builder cannot override Vitest reporter or config flags.';
+    }
     return null;
   }
 
