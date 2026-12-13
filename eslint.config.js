@@ -20,6 +20,12 @@ export default defineConfig([
 		},
 	},
 	{
+		files: ["src/react-app/components/ui/**/*.{ts,tsx}"],
+		rules: {
+			"react-refresh/only-export-components": "off",
+		},
+	},
+	{
 		files: ["src/worker/**/*.ts"],
 		languageOptions: {
 			ecmaVersion: 2023,
@@ -27,7 +33,7 @@ export default defineConfig([
 		},
 	},
 	{
-		files: ["vite.config.ts", "vitest.config.ts"],
+		files: ["vite.config.ts", "vitest.config.ts", "drizzle.config.ts"],
 		languageOptions: {
 			ecmaVersion: 2023,
 			globals: globals.node,
