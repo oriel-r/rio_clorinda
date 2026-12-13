@@ -6,7 +6,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig([
-	globalIgnores(["dist", ".wrangler", "worker-configuration.d.ts"]),
+	globalIgnores(["dist", ".wrangler", "coverage", "worker-configuration.d.ts"]),
 	{
 		files: ["**/*.{ts,tsx}"],
 		extends: [js.configs.recommended, tseslint.configs.recommended],
@@ -20,6 +20,12 @@ export default defineConfig([
 		},
 	},
 	{
+		files: ["src/react-app/components/ui/**/*.{ts,tsx}"],
+		rules: {
+			"react-refresh/only-export-components": "off",
+		},
+	},
+	{
 		files: ["src/worker/**/*.ts"],
 		languageOptions: {
 			ecmaVersion: 2023,
@@ -27,7 +33,7 @@ export default defineConfig([
 		},
 	},
 	{
-		files: ["vite.config.ts"],
+		files: ["vite.config.ts", "vitest.config.ts", "drizzle.config.ts", "scripts/**/*.ts"],
 		languageOptions: {
 			ecmaVersion: 2023,
 			globals: globals.node,

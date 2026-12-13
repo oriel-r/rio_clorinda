@@ -5,6 +5,16 @@ node_modules
 dist
 .wrangler
 
+# Local Cloudflare production overrides
+wrangler.prod.json
+wrangler.prod.jsonc
+wrangler.local.json
+wrangler.local.jsonc
+
+# Local AI agent tooling
+.agents/
+skills-lock.json
+
 # Environment & local secrets
 .dev.vars
 .env

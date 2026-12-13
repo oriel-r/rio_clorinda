@@ -1,33 +1,72 @@
-import type {
-	ApiErrorResponse,
-	HealthResponse,
-	HelloResponse,
+import type { z } from "zod";
+import {
+	apiErrorResponseSchema,
+	type HealthResponse,
+	healthResponseSchema,
+	type HelloResponse,
+	helloResponseSchema,
+	type SystemSettingResponse,
+	systemSettingResponseSchema,
 } from "../../shared/api";
 
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+async function fetchJson<T>(
+	url: string,
+	schema: z.ZodType<T>,
+	init?: RequestInit,
+): Promise<T> {
 	const response = await fetch(url, {
-		headers: { Accept: "application/json" },
-		signal,
+		...init,
+		headers: {
+			Accept: "application/json",
+			...init?.headers,
+		},
 	});
 
 	if (!response.ok) {
 		let message = `Error HTTP ${response.status}`;
-		const body = (await response
-			.json()
-			.catch(() => null)) as Partial<ApiErrorResponse> | null;
-		if (body?.error) {
-			message = body.error;
+		const rawBody = await response.json().catch(() => null);
+		const parsed = apiErrorResponseSchema.safeParse(rawBody);
+		if (parsed.success) {
+			message = parsed.data.error;
 		}
 		throw new Error(message);
 	}
 
-	return (await response.json()) as T;
+	return schema.parse(await response.json());
 }
 
 export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
-	return fetchJson<HealthResponse>("/api/health", signal);
+	return fetchJson("/api/health", healthResponseSchema, { signal });
 }
 
 export function getHello(signal?: AbortSignal): Promise<HelloResponse> {
-	return fetchJson<HelloResponse>("/api/hello", signal);
+	return fetchJson("/api/hello", helloResponseSchema, { signal });
+}
+
+export function getSystemSetting(
+	key: string,
+	signal?: AbortSignal,
+): Promise<SystemSettingResponse> {
+	return fetchJson(
+		`/api/settings/${encodeURIComponent(key)}`,
+		systemSettingResponseSchema,
+		{ signal },
+	);
+}
+
+export function upsertSystemSetting(
+	key: string,
+	value: string,
+	signal?: AbortSignal,
+): Promise<SystemSettingResponse> {
+	return fetchJson(
+		`/api/settings/${encodeURIComponent(key)}`,
+		systemSettingResponseSchema,
+		{
+			method: "PUT",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ value }),
+			signal,
+		},
+	);
 }

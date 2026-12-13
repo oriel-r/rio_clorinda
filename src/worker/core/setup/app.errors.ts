@@ -45,7 +45,13 @@ export function registerErrorHandlers(app: Hono<AppEnv>): void {
 		}
 
 		if (isHttp) {
-			return err.getResponse();
+			if (err.res) {
+				return err.getResponse();
+			}
+			return c.json<ApiErrorResponse>(
+				{ error: err.message || "Bad Request" },
+				err.status,
+			);
 		}
 
 		return c.json<ApiErrorResponse>({ error: "Internal Server Error" }, 500);

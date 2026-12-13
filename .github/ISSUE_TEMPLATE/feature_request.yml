@@ -1,0 +1,29 @@
+name: Solicitud de funcionalidad
+description: Proponer una nueva funcionalidad o mejora arquitectónica antes de abrir un PR
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Para funcionalidades nuevas o cambios en la base de datos/arquitectura, alineamos primero el diseño aquí antes de escribir código.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema o necesidad
+      description: ¿Qué necesidad resuelve esta propuesta?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Propuesta de solución
+      description: Describí cómo imaginás la solución (endpoints, UI, tablas o contratos).
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribución
+      options:
+        - label: Me gustaría implementar esta funcionalidad en un PR hacia `development` una vez aprobada.

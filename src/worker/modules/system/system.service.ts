@@ -1,9 +1,14 @@
-import type { HealthResponse, HelloResponse } from "../../../shared/api";
+import type {
+	HealthResponse,
+	HelloResponse,
+	SystemSettingResponse,
+} from "../../../shared/api";
 import type { SystemRepository } from "./system.repository";
 
 export function createSystemService(repository: SystemRepository) {
 	return {
-		getHealth(): HealthResponse {
+		async getHealth(): Promise<HealthResponse> {
+			await repository.pingDatabase();
 			return {
 				status: "ok",
 				timestamp: repository.getCurrentTimestamp(),
@@ -13,6 +18,15 @@ export function createSystemService(repository: SystemRepository) {
 			return {
 				message: repository.getGreetingMessage(),
 			};
+		},
+		async getSetting(key: string): Promise<SystemSettingResponse | null> {
+			return repository.getSetting(key);
+		},
+		async upsertSetting(
+			key: string,
+			value: string,
+		): Promise<SystemSettingResponse> {
+			return repository.upsertSetting(key, value);
 		},
 	};
 }

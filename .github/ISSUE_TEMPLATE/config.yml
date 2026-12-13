@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Reportar vulnerabilidad de seguridad (privado)
+    url: https://github.com/oriel-r/rio_clorinda/security/advisories/new
+    about: Nunca reportes fallas de seguridad en un Issue público. Usá GitHub Private Vulnerability Reporting.
