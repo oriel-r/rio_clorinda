@@ -12,6 +12,8 @@ export function createSystemModule(options: SystemRepositoryOptions) {
 		service,
 		getHealth: service.getHealth,
 		getHello: service.getHello,
+		getSetting: service.getSetting,
+		upsertSetting: service.upsertSetting,
 	};
 }
 
