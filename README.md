@@ -11,12 +11,12 @@ Aplicación web full-stack construida sobre **Cloudflare Workers**, **D1 (SQLite
 - **Backend / Edge:** Cloudflare Workers, Hono, Zod (`@hono/zod-validator`)
 - **Base de datos:** Cloudflare D1 + Drizzle ORM / Drizzle Kit
 - **Testing y calidad:** Vitest (`worker` con `@cloudflare/vitest-plugin`, `react-app` con `jsdom`, `shared` con `node`), ESLint, TypeScript `tsc -b`
-- **Gestor de paquetes:** `pnpm` (v11+)
+- **Gestor de paquetes:** `pnpm` (v12+)
 
 ## Requisitos previos
 
 - **Node.js** 26+ (o versión compatible con el `tsconfig`/tooling del repo)
-- **pnpm** (`corepack enable` o instalación oficial de `pnpm@11.13.0`)
+- **pnpm** (`corepack enable` o instalación oficial de `pnpm@12.29.0`)
 
 ## Inicio rápido (desarrollo local)
 
@@ -91,13 +91,20 @@ El archivo `wrangler.jsonc` trackeado en el repositorio **no contiene IDs reales
 
 ### Opción 1: GitHub Actions (recomendada)
 
-El workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) despliega automáticamente al hacer push a `main` usando el GitHub Environment `production` con los siguientes secrets:
+El workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) verifica el proyecto completo (`pnpm check`) antes de tocar producción y despliega desde `main` usando el GitHub Environment `production`.
 
-- `CLOUDFLARE_API_TOKEN` — Token con permisos sobre Workers Scripts y D1
-- `CLOUDFLARE_ACCOUNT_ID` — ID de tu cuenta de Cloudflare
-- `CLOUDFLARE_D1_DATABASE_ID` — UUID de tu base D1 en Cloudflare
-
-Variables opcionales del environment `production` (si usás nombres propios): `CLOUDFLARE_WORKER_NAME` y `CLOUDFLARE_D1_DATABASE_NAME`.
+1. **Activar despliegue automático en tu repositorio (opt-in para no romper forks):**
+   - En **Settings → Secrets and variables → Actions → Variables** del repositorio, creá la variable `ENABLE_PRODUCTION_DEPLOY` con valor `true` para habilitar el despliegue automático en cada push a `main` (también podés dispararlo manualmente vía `workflow_dispatch` sobre `main`).
+2. **Configurar el Environment `production`** (**Settings → Environments → production**):
+   - **Deployment branches and tags:** restringir a **Selected branches** → `main` (y opcionalmente activar **Required reviewers**).
+   - **Secrets obligatorios:**
+     - `CLOUDFLARE_API_TOKEN` — Account API Token con permisos mínimos sobre Workers Scripts y D1
+     - `CLOUDFLARE_ACCOUNT_ID` — ID de tu cuenta de Cloudflare
+     - `CLOUDFLARE_D1_DATABASE_ID` — UUID de tu base D1 en Cloudflare
+   - **Variables opcionales del environment:**
+     - `PRODUCTION_URL` — URL pública del entorno (habilita el smoke test post-deploy contra `/api/health` y enlaza la URL en el deployment de GitHub)
+     - `CLOUDFLARE_WORKER_NAME` — Nombre personalizado del Worker
+     - `CLOUDFLARE_D1_DATABASE_NAME` — Nombre personalizado de la base D1
 
 ### Opción 2: Despliegue manual local
 
