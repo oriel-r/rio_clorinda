@@ -11,6 +11,7 @@ export default defineConfig({
 		tailwindcss(),
 		Icons({ compiler: "jsx", jsx: "react" }),
 		cloudflare({
+			configPath: process.env.WRANGLER_CONFIG_PATH ?? "./wrangler.jsonc",
 			viteEnvironment: { name: "worker" },
 		}),
 	],

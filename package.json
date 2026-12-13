@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "pnpm build && vite preview",
-    "deploy": "pnpm build && wrangler deploy",
+    "deploy": "WRANGLER_CONFIG_PATH=./wrangler.prod.jsonc pnpm build && wrangler deploy",
     "cf-typegen": "wrangler types",
     "lint": "eslint .",
     "typecheck": "tsc -b",
@@ -19,7 +19,7 @@
     "db:check": "drizzle-kit check",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply rio-clorinda-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply rio-clorinda-db --remote",
+    "db:migrate:remote": "wrangler d1 migrations apply rio-clorinda-db --remote --config ./wrangler.prod.jsonc",
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {

@@ -1,31 +1,28 @@
+# AGENTS.md
 
-Every use pnpm
+Guidelines for AI coding agents working in this repository.
 
-Recomended workflow
+## Package Manager & Commands
 
-```mermaid
+- Always use `pnpm` (never `npm` or `yarn`).
+- Verify changes with `pnpm check` (`eslint`, `drizzle-kit check`, `vitest run`, `tsc -b && vite build`, `wrangler deploy --dry-run`).
+- Run `pnpm db:generate` after editing Drizzle schemas (`src/worker/modules/**/*.schema.ts`), and `pnpm cf-typegen` after changing bindings in `wrangler.jsonc`.
 
-flowchart LR
-    A([Start]) --> B["[main] Define Scope & Contract<br/>Inputs & Outputs"]
-    B --> C["[tester] RED: Black-Box Test<br/>Public API only"]
-    C --> D{Fails?}
-    D -- No --> C
-    D -- Yes --> E["[builder] GREEN: Minimal Code"]
-    E --> F{Passes?}
-    F -- No --> E
-    F -- Yes --> G["[builder] REFACTOR: Clean Internals<br/>Tests untouched"]
-    G --> H{Passes?}
-    H -- No --> G
-    H -- Yes --> I{More cases?}
-    I -- Yes --> B
-    I -- No --> J["[main] Verify"]
-    J --> K{Approved?}
-    K -- No --> B
-    K -- Yes --> L([End])
+## Repository Layout
 
-```
+- `src/react-app/` — React 19 SPA (Vite, Tailwind CSS v4, React Router, TanStack Query, Zustand).
+- `src/worker/` — Hono API running on Cloudflare Workers with Drizzle ORM over D1 (`src/worker/modules/<module>/`).
+- `src/shared/` — Shared Zod schemas and TypeScript contracts used by both frontend and backend.
+- `drizzle/` — Generated SQLite/D1 migrations and snapshots.
 
-Code is our SSOT: write self-documenting code, avoid inline comments, and document only the why (product/business), never the how
+## Engineering Rules
 
+- **Code is SSOT:** Write self-documenting code, avoid inline comments that explain *how*, and document only non-obvious business/product *why*.
+- **Strict TypeScript:** Keep `strict` types clean (avoid `any`) and respect module boundaries between `react-app`, `worker`, and `shared`.
+- **Tests:** Follow TDD or add deterministic tests alongside behavioral changes (unit/integration via Vitest for `worker`, `react-app`, and `shared`).
+- **Commits:** Use English Conventional Commits (`feat(...)`, `fix(...)`, `refactor(...)`, `test(...)`, `chore(...)`, `docs(...)`).
 
+## Security & Infrastructure Hygiene
 
+- Never commit secrets, `.dev.vars`, `.env*`, `wrangler.prod.jsonc`, `wrangler.local.jsonc`, or real Cloudflare identifiers (`database_id`, `account_id`, API tokens).
+- Keep `wrangler.jsonc` generic so local development and tests work out of the box without Cloudflare credentials.
