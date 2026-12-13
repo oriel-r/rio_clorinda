@@ -105,6 +105,38 @@ El workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) verif
      - `PRODUCTION_URL` — URL pública del entorno (habilita el smoke test post-deploy contra `/api/health` y enlaza la URL en el deployment de GitHub)
      - `CLOUDFLARE_WORKER_NAME` — Nombre personalizado del Worker
      - `CLOUDFLARE_D1_DATABASE_NAME` — Nombre personalizado de la base D1
+     - `VITE_MAP_PMTILES_URL` — URL pública del archivo `clorinda.pmtiles` en R2 (inyectada durante `pnpm build`)
+     - `VITE_MAP_GLYPHS_URL` — (Opcional) URL base de fuentes `.pbf` para el mapa
+     - `VITE_MAP_SPRITE_BASE_URL` — (Opcional) URL base de sprites para el mapa
+
+## Configuración del mapa (Protomaps PMTiles en Cloudflare R2)
+
+La aplicación utiliza **MapLibre GL JS** + **Protomaps** (licencias BSD-3-Clause y datos OpenStreetMap bajo ODbL) leyendo un archivo `clorinda.pmtiles` recortado sobre Clorinda y su zona aledaña directamente desde un bucket público de Cloudflare R2.
+
+1. Instalá [`go-pmtiles`](https://github.com/protomaps/go-pmtiles/releases) y generá el recorte regional (cambiá `YYYYMMDD` por un build diario válido de Protomaps):
+
+   ```bash
+   pnpm map:extract -- --date=YYYYMMDD
+   ```
+
+2. Creá un bucket en Cloudflare R2 y habilitale acceso público (Custom Domain o subdominio `r2.dev`).
+3. Editá `scripts/r2-cors.json` con tu dominio de producción y aplicá la política CORS al bucket (permite `range` e `if-match` para HTTP Range requests):
+
+   ```bash
+   pnpm exec wrangler r2 bucket cors set <TU_BUCKET_R2> --file scripts/r2-cors.json
+   ```
+
+4. Subí el archivo generado a R2:
+
+   ```bash
+   pnpm exec wrangler r2 object put <TU_BUCKET_R2>/clorinda.pmtiles --file clorinda.pmtiles --content-type application/octet-stream --remote
+   ```
+
+5. Configurá la URL pública en `.env.local` para desarrollo local (usando `.env.example` como base) y en la variable `VITE_MAP_PMTILES_URL` del environment `production` en GitHub:
+
+   ```bash
+   cp .env.example .env.local
+   ```
 
 ### Opción 2: Despliegue manual local
 
