@@ -27,9 +27,114 @@ import {
 	DEFAULT_MAP_CONFIG,
 	type MapRuntimeConfig,
 } from "@/features/map/map.config";
+import {
+	computeMercatorViewportBounds,
+	isValidViewportBounds,
+	sanitizeCenter,
+	sanitizeViewportSize,
+	type ViewportSize,
+} from "@/features/map/map.projection";
 import { useMapStore } from "@/features/map/map.store";
 import { ensurePmtilesProtocol } from "@/features/map/pmtiles-protocol";
 import { useThemeStore } from "@/stores/theme.store";
+
+function readContainerSize(container: HTMLElement | null): ViewportSize {
+	if (!container) {
+		return { width: 0, height: 0 };
+	}
+	const clientWidth = container.clientWidth;
+	const clientHeight = container.clientHeight;
+	if (
+		Number.isFinite(clientWidth) &&
+		clientWidth > 0 &&
+		Number.isFinite(clientHeight) &&
+		clientHeight > 0
+	) {
+		return { width: clientWidth, height: clientHeight };
+	}
+	if (typeof container.getBoundingClientRect === "function") {
+		const rect = container.getBoundingClientRect();
+		const width =
+			Number.isFinite(rect.width) && rect.width > 0 ? rect.width : 0;
+		const height =
+			Number.isFinite(rect.height) && rect.height > 0 ? rect.height : 0;
+		return { width, height };
+	}
+	return { width: 0, height: 0 };
+}
+
+function readMapViewportState(
+	map: MapLibreMap | null,
+	container: HTMLElement | null,
+) {
+	const containerSize = readContainerSize(container);
+	const effectiveSize = sanitizeViewportSize(containerSize);
+	const hasMeasuredContainer =
+		containerSize.width > 0 && containerSize.height > 0;
+
+	if (!map) {
+		return {
+			zoom: CLORINDA_DEFAULT_ZOOM,
+			bearing: 0,
+			center: CLORINDA_CENTER,
+			containerSize,
+			bounds: computeMercatorViewportBounds(
+				CLORINDA_CENTER,
+				CLORINDA_DEFAULT_ZOOM,
+				0,
+				effectiveSize,
+			),
+		};
+	}
+
+	const rawZoom =
+		typeof map.getZoom === "function" ? map.getZoom() : CLORINDA_DEFAULT_ZOOM;
+	const rawBearing =
+		typeof map.getBearing === "function" ? map.getBearing() : 0;
+	const zoom = Number.isFinite(rawZoom)
+		? Math.round(rawZoom * 100) / 100
+		: CLORINDA_DEFAULT_ZOOM;
+	const bearing = Number.isFinite(rawBearing)
+		? Math.round(rawBearing * 10) / 10
+		: 0;
+
+	const rawCenter =
+		typeof map.getCenter === "function" ? map.getCenter() : null;
+	const center = sanitizeCenter(
+		rawCenter ? [rawCenter.lng, rawCenter.lat] : null,
+		CLORINDA_CENTER,
+	);
+
+	let bounds = computeMercatorViewportBounds(
+		center,
+		zoom,
+		bearing,
+		effectiveSize,
+	);
+
+	if (hasMeasuredContainer && typeof map.getBounds === "function") {
+		const mapBounds = map.getBounds();
+		if (mapBounds) {
+			const candidate = [
+				mapBounds.getWest(),
+				mapBounds.getSouth(),
+				mapBounds.getEast(),
+				mapBounds.getNorth(),
+			];
+			if (isValidViewportBounds(candidate)) {
+				bounds = candidate;
+			}
+		}
+	}
+
+	return {
+		zoom,
+		bearing,
+		center,
+		containerSize,
+		bounds,
+	};
+}
 
 function subscribePrefersDark(onStoreChange: () => void): () => void {
 	if (
@@ -93,18 +198,45 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 
 	const pmtilesUrl = config.pmtilesUrl;
 
+	const syncViewport = useCallback(() => {
+		setViewportState(readMapViewportState(mapRef.current, containerRef.current));
+	}, [setViewportState]);
+
+	useEffect(() => {
+		const container = containerRef.current;
+		syncViewport();
+
+		if (!container) {
+			return;
+		}
+
+		if (typeof ResizeObserver === "function") {
+			const observer = new ResizeObserver(() => {
+				syncViewport();
+			});
+			observer.observe(container);
+			return () => observer.disconnect();
+		}
+
+		if (typeof window !== "undefined") {
+			window.addEventListener("resize", syncViewport);
+			return () => window.removeEventListener("resize", syncViewport);
+		}
+	}, [syncViewport]);
+
 	useEffect(() => {
 		if (pmtilesUrl) {
 			return;
 		}
 		setReady(false);
+		syncViewport();
 		if (!warnedMissingUrlRef.current) {
 			warnedMissingUrlRef.current = true;
 			console.warn(
 				"[rio-clorinda] VITE_MAP_PMTILES_URL no está configurado. Revisá .env.example para conectar el archivo clorinda.pmtiles en R2.",
 			);
 		}
-	}, [pmtilesUrl, setReady]);
+	}, [pmtilesUrl, setReady, syncViewport]);
 
 	useEffect(() => {
 		const container = containerRef.current;
@@ -147,13 +279,6 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 			new AttributionControl({ compact: true }),
 			"bottom-left",
 		);
-
-		const syncViewport = () => {
-			setViewportState({
-				zoom: Math.round(map.getZoom() * 100) / 100,
-				bearing: Math.round(map.getBearing() * 10) / 10,
-			});
-		};
 
 		const handleStyleLoad = () => {
 			styleLoadedRef.current = true;
@@ -223,17 +348,20 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 		map.on("move", syncViewport);
 		map.on("zoom", syncViewport);
 		map.on("rotate", syncViewport);
+		map.on("resize", syncViewport);
 		map.on("click", handleClick);
 		map.on("mousemove", handleMouseMove);
 		map.on("error", handleError);
 
 		mapRef.current = map;
+		syncViewport();
 
 		return () => {
 			map.off("style.load", handleStyleLoad);
 			map.off("move", syncViewport);
 			map.off("zoom", syncViewport);
 			map.off("rotate", syncViewport);
+			map.off("resize", syncViewport);
 			map.off("click", handleClick);
 			map.off("mousemove", handleMouseMove);
 			map.off("error", handleError);
@@ -251,7 +379,7 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 		setError,
 		setReady,
 		setSelectedFeature,
-		setViewportState,
+		syncViewport,
 	]);
 
 	useEffect(() => {

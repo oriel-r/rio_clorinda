@@ -65,7 +65,9 @@ const mockState = vi.hoisted(() => {
 		}),
 		setLayoutProperty: vi.fn(),
 		setPaintProperty: vi.fn(),
-		queryRenderedFeatures: vi.fn(() => []),
+		queryRenderedFeatures: vi.fn<
+			() => Array<{ layer: { id: string }; properties: Record<string, unknown> }>
+		>(() => []),
 		getCanvas: vi.fn(() => ({ style: { cursor: "" } })),
 		getZoom: vi.fn(() => 13.5),
 		getBearing: vi.fn(() => 0),
@@ -322,5 +324,71 @@ describe("MapView & App", () => {
 			screen.queryByRole("button", { name: "Acercar mapa" }),
 		).not.toBeInTheDocument();
 		expect(warnSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it("updates canvas cursor on mousemove over interactive layers and surfaces map error events", () => {
+		const canvas = { style: { cursor: "" } };
+		mockState.mapInstance.getCanvas.mockReturnValue(canvas);
+
+		renderMapPage();
+
+		// Empty layers -> resets cursor
+		act(() => {
+			mockState.mapInstance.emit("mousemove", {
+				point: { x: 10, y: 10 },
+				lngLat: { lng: CLORINDA_CENTER[0], lat: CLORINDA_CENTER[1] },
+			});
+		});
+		expect(canvas.style.cursor).toBe("");
+
+		// Register interactive layer with circle sublayer
+		useMapStore.getState().registerLayer({
+			id: "hydrometry-stations",
+			sourceId: "hydrometry-src",
+			interactive: true,
+			source: {
+				type: "geojson",
+				data: { type: "FeatureCollection", features: [] },
+			},
+			layers: [
+				{
+					id: "hydrometry-circles",
+					type: "circle",
+					source: "hydrometry-src",
+				},
+			],
+		});
+
+		mockState.mapInstance.queryRenderedFeatures.mockReturnValueOnce([
+			{ layer: { id: "hydrometry-circles" }, properties: { stationId: "x" } },
+		]);
+		act(() => {
+			mockState.mapInstance.emit("mousemove", {
+				point: { x: 20, y: 20 },
+				lngLat: { lng: CLORINDA_CENTER[0], lat: CLORINDA_CENTER[1] },
+			});
+		});
+		expect(canvas.style.cursor).toBe("pointer");
+
+		mockState.mapInstance.queryRenderedFeatures.mockReturnValueOnce([]);
+		act(() => {
+			mockState.mapInstance.emit("mousemove", {
+				point: { x: 30, y: 30 },
+				lngLat: { lng: CLORINDA_CENTER[0], lat: CLORINDA_CENTER[1] },
+			});
+		});
+		expect(canvas.style.cursor).toBe("");
+
+		act(() => {
+			mockState.mapInstance.emit("error", {
+				error: new Error("Tile load failed"),
+			});
+		});
+		expect(useMapStore.getState().error).toBe("Tile load failed");
+
+		act(() => {
+			mockState.mapInstance.emit("error", { error: "non-error" });
+		});
+		expect(useMapStore.getState().error).toBe("Error al cargar el mapa");
 	});
 });

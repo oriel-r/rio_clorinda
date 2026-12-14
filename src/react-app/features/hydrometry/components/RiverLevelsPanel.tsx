@@ -1,0 +1,552 @@
+import {
+	type KeyboardEvent,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import IconExpandLess from "~icons/material-symbols/expand-less-rounded";
+import IconExpandMore from "~icons/material-symbols/expand-more-rounded";
+import IconTrendingDown from "~icons/material-symbols/trending-down-rounded";
+import IconTrendingFlat from "~icons/material-symbols/trending-flat-rounded";
+import IconTrendingUp from "~icons/material-symbols/trending-up-rounded";
+import IconWarning from "~icons/material-symbols/warning-rounded";
+import {
+	formatMeters,
+	formatObservationShort,
+	formatObservationTime,
+	formatSignedMeters,
+} from "@/features/hydrometry/hydrometry.format";
+import type { HudExclusionRect } from "@/features/hydrometry/hydrometry.geometry";
+import {
+	FLOOD_STATUS_META,
+	RIVER_LABELS,
+	SYNC_STATUS_META,
+	TREND_DIRECTION_LABELS,
+} from "@/features/hydrometry/hydrometry.labels";
+import {
+	buildRiverLevelRows,
+	RIVER_LEVEL_SECTION_ORDER,
+	type RiverLevelRow,
+} from "@/features/hydrometry/river-levels";
+import { cn } from "@/lib/utils";
+import type {
+	HydrometryStationSnapshot,
+	HydrometryUpstreamTrend,
+	RiverId,
+	TrendDirection,
+} from "../../../../shared/api";
+
+export interface RiverLevelsPanelProps {
+	upstreamTrends: readonly HydrometryUpstreamTrend[];
+	stations?: readonly HydrometryStationSnapshot[];
+	isLoading: boolean;
+	isError: boolean;
+	errorMessage: string | null;
+	lastSuccessfulSyncAt: string | null;
+	onSelectStation: (stationId: string) => void;
+	onBoundsChange?: (rect: HudExclusionRect | null) => void;
+	onExpandedChange?: (expanded: boolean) => void;
+	compact?: boolean;
+	defaultExpanded?: boolean;
+	visibleStationIds?: ReadonlySet<string> | readonly string[];
+	activeRiver?: RiverId;
+	onActiveRiverChange?: (river: RiverId) => void;
+}
+
+export type UpstreamTrendPanelProps = RiverLevelsPanelProps;
+
+function TrendDirectionIcon({
+	direction,
+}: {
+	direction: TrendDirection | null;
+}) {
+	switch (direction) {
+		case "rising":
+			return <IconTrendingUp className="size-4 shrink-0" aria-hidden="true" />;
+		case "falling":
+			return (
+				<IconTrendingDown className="size-4 shrink-0" aria-hidden="true" />
+			);
+		case "steady":
+		default:
+			return (
+				<IconTrendingFlat className="size-4 shrink-0" aria-hidden="true" />
+			);
+	}
+}
+
+export interface RiverLevelsListProps {
+	upstreamTrends: readonly HydrometryUpstreamTrend[];
+	stations?: readonly HydrometryStationSnapshot[];
+	isLoading: boolean;
+	isError: boolean;
+	errorMessage: string | null;
+	lastSuccessfulSyncAt: string | null;
+	onSelectStation: (stationId: string) => void;
+	compact?: boolean;
+	visibleStationIds?: ReadonlySet<string> | readonly string[];
+	activeRiver?: RiverId;
+	onActiveRiverChange?: (river: RiverId) => void;
+}
+
+export type UpstreamTrendListProps = RiverLevelsListProps;
+
+function RiverLevelCard({
+	row,
+	onSelectStation,
+}: {
+	row: RiverLevelRow;
+	onSelectStation: (stationId: string) => void;
+}) {
+	const { station, trend } = row;
+	const reading = station.reading ?? null;
+	const hasOutOfWindowReading =
+		trend !== null &&
+		trend.points.length === 0 &&
+		trend.latestLevelMeters === null &&
+		reading !== null;
+	const directionLabel = trend?.trendDirection
+		? TREND_DIRECTION_LABELS[trend.trendDirection]
+		: trend
+			? "Sin comparación esta semana"
+			: null;
+	const latestText = hasOutOfWindowReading
+		? formatMeters(reading.levelMeters, "S/D")
+		: formatMeters(trend?.latestLevelMeters ?? reading?.levelMeters, "S/D");
+	const comparisonText =
+		trend?.deltaMeters != null
+			? `En la semana: ${formatSignedMeters(trend.deltaMeters, "—")}`
+			: reading?.dailyDeltaMeters != null
+				? `Desde ayer: ${formatSignedMeters(reading.dailyDeltaMeters, "—")}`
+				: null;
+	const syncStatus = station.syncStatus;
+	const syncMeta =
+		syncStatus === "stale" || syncStatus === "error"
+			? SYNC_STATUS_META[syncStatus]
+			: null;
+	const floodStatus = reading?.floodStatus ?? null;
+	const floodMeta = floodStatus ? FLOOD_STATUS_META[floodStatus] : null;
+	const visibilityLabel =
+		row.isVisibleOnMap === null
+			? null
+			: row.isVisibleOnMap
+				? "En el mapa ahora"
+				: "Fuera del mapa";
+	const observedText = row.observedAt
+		? formatObservationShort(
+				row.observedAt,
+				row.observationTimePrecision ?? "instant",
+			)
+		: "Sin medición";
+	const observedFullText = row.observedAt
+		? `medido el ${formatObservationTime(row.observedAt, row.observationTimePrecision ?? "instant")}`
+		: "sin medición";
+	const ariaLabel = [
+		row.displayName,
+		RIVER_LABELS[row.river],
+		`nivel ${latestText}`,
+		observedFullText,
+		directionLabel,
+		comparisonText,
+		row.zoneLabel,
+		visibilityLabel,
+		floodMeta?.label,
+		trend?.floodRiseApproaching ? "Ojo: viene la crecida" : null,
+		syncMeta?.label,
+	]
+		.filter(Boolean)
+		.join(", ");
+
+	return (
+		<li className="min-w-0">
+			<button
+				type="button"
+				data-testid={`level-card-${station.id}`}
+				aria-label={ariaLabel}
+				onClick={() => onSelectStation(station.id)}
+				className="flex h-full w-full touch-manipulation flex-col gap-0.5 rounded-xl border border-border bg-card/80 p-2.5 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted/80"
+			>
+				<span className="flex items-start justify-between gap-1">
+					<span className="line-clamp-2 min-w-0 flex-1 text-xs leading-tight font-semibold text-foreground">
+						{row.displayName}
+					</span>
+					<span className="flex shrink-0 items-center gap-1 pt-px">
+						{trend?.floodRiseApproaching && (
+							<span className="text-amber-600 dark:text-amber-400">
+								<IconWarning className="size-4" aria-hidden="true" />
+							</span>
+						)}
+						{syncMeta && (
+							<span
+								aria-hidden="true"
+								className={cn(
+									"size-2 rounded-full",
+									syncStatus === "error"
+										? "bg-destructive"
+										: "bg-amber-500",
+								)}
+							/>
+						)}
+					</span>
+				</span>
+				<span className="flex items-center gap-1.5 text-muted-foreground">
+					{floodMeta && (
+						<span
+							aria-hidden="true"
+							className="size-2 shrink-0 rounded-full"
+							style={{ backgroundColor: floodMeta.colorHex }}
+						/>
+					)}
+					<span className="text-base font-bold text-foreground tabular-nums">
+						{latestText}
+					</span>
+					{trend && <TrendDirectionIcon direction={trend.trendDirection} />}
+				</span>
+				<span className="truncate text-[0.6875rem] text-muted-foreground tabular-nums">
+					{observedText}
+				</span>
+			</button>
+		</li>
+	);
+}
+
+export function RiverLevelsList({
+	upstreamTrends,
+	stations,
+	isLoading,
+	isError,
+	errorMessage,
+	onSelectStation,
+	visibleStationIds,
+	activeRiver: controlledRiver,
+	onActiveRiverChange,
+}: RiverLevelsListProps) {
+	const [uncontrolledRiver, setUncontrolledRiver] = useState<RiverId>("paraguay");
+	const [transitionDirection, setTransitionDirection] = useState(1);
+	const activeRiver = controlledRiver ?? uncontrolledRiver;
+	const tabsBaseId = useId().replace(/:/g, "");
+	const tabRefs = useRef(new Map<RiverId, HTMLButtonElement | null>());
+
+	const sections = useMemo(
+		() =>
+			buildRiverLevelRows({
+				stations: stations ?? [],
+				upstreamTrends,
+				visibleStationIds: visibleStationIds ?? null,
+			}),
+		[stations, upstreamTrends, visibleStationIds],
+	);
+	const rowCount = sections.reduce(
+		(total, section) => total + section.rows.length,
+		0,
+	);
+	const effectiveRiver =
+		sections.find((section) => section.river === activeRiver)?.river ??
+		sections[0]?.river;
+	const activeSection = sections.find(
+		(section) => section.river === effectiveRiver,
+	);
+
+	const handleSelectRiver = (river: RiverId) => {
+		const availableRivers = RIVER_LEVEL_SECTION_ORDER.filter((candidate) =>
+			sections.some((section) => section.river === candidate),
+		);
+		const currentIndex = effectiveRiver
+			? availableRivers.indexOf(effectiveRiver)
+			: -1;
+		const nextIndex = availableRivers.indexOf(river);
+		if (currentIndex >= 0 && nextIndex >= 0 && nextIndex !== currentIndex) {
+			setTransitionDirection(nextIndex > currentIndex ? 1 : -1);
+		}
+		setUncontrolledRiver(river);
+		onActiveRiverChange?.(river);
+	};
+
+	const handleTabsKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+		if (!effectiveRiver || sections.length === 0) {
+			return;
+		}
+		const availableRivers = RIVER_LEVEL_SECTION_ORDER.filter((river) =>
+			sections.some((section) => section.river === river),
+		);
+		const currentIndex = availableRivers.indexOf(effectiveRiver);
+		if (currentIndex < 0) {
+			return;
+		}
+		let nextIndex: number;
+		switch (event.key) {
+			case "ArrowRight":
+				nextIndex = (currentIndex + 1) % availableRivers.length;
+				break;
+			case "ArrowLeft":
+				nextIndex =
+					(currentIndex - 1 + availableRivers.length) %
+					availableRivers.length;
+				break;
+			case "Home":
+				nextIndex = 0;
+				break;
+			case "End":
+				nextIndex = availableRivers.length - 1;
+				break;
+			default:
+				return;
+		}
+		const nextRiver = availableRivers[nextIndex];
+		if (!nextRiver) {
+			return;
+		}
+		event.preventDefault();
+		handleSelectRiver(nextRiver);
+		tabRefs.current.get(nextRiver)?.focus();
+	};
+
+	return (
+		<>
+			{isLoading && rowCount === 0 ? (
+				<p role="status" className="text-xs text-muted-foreground">
+					Cargando niveles…
+				</p>
+			) : isError && rowCount === 0 ? (
+				<p
+					role="alert"
+					className="rounded-xl border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive dark:text-red-200"
+				>
+					{errorMessage ?? "No se pudo obtener el estado hidrométrico actual."}
+				</p>
+			) : rowCount === 0 || !activeSection || !effectiveRiver ? (
+				<p role="status" className="text-xs text-muted-foreground">
+					Sin datos de niveles por ahora.
+				</p>
+			) : (
+				<div className="space-y-3">
+					<div
+						role="tablist"
+						aria-label="Ríos"
+						className="grid grid-cols-2 gap-1 rounded-full bg-muted p-1"
+						onKeyDown={handleTabsKeyDown}
+					>
+						{sections.map((section) => {
+							const isSelected = section.river === effectiveRiver;
+							return (
+								<button
+									key={section.river}
+									ref={(element) => {
+										tabRefs.current.set(section.river, element);
+									}}
+									type="button"
+									role="tab"
+									id={`${tabsBaseId}-tab-${section.river}`}
+									data-testid={`river-tab-${section.river}`}
+									aria-selected={isSelected}
+									aria-controls={`${tabsBaseId}-panel-${section.river}`}
+									tabIndex={isSelected ? 0 : -1}
+									onClick={() => handleSelectRiver(section.river)}
+									className={cn(
+										"min-h-11 touch-manipulation rounded-full px-3 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 motion-safe:transition-[color,background-color,box-shadow] motion-safe:duration-200 motion-safe:ease-out",
+										isSelected
+											? "bg-background text-foreground shadow-sm"
+											: "text-muted-foreground hover:text-foreground",
+									)}
+								>
+									{RIVER_LABELS[section.river]}
+								</button>
+							);
+						})}
+					</div>
+
+					<div className="relative grid">
+						{sections.map((section) => {
+							const isSelected = section.river === effectiveRiver;
+							return (
+								<div
+									key={section.river}
+									role="tabpanel"
+									id={`${tabsBaseId}-panel-${section.river}`}
+									data-testid={`river-panel-${section.river}`}
+									data-state={isSelected ? "active" : "inactive"}
+									aria-labelledby={`${tabsBaseId}-tab-${section.river}`}
+									aria-hidden={!isSelected}
+									inert={!isSelected}
+									className={cn(
+										"col-start-1 row-start-1 motion-safe:transition-[opacity,transform,visibility] motion-safe:duration-300 motion-safe:ease-out",
+										isSelected
+											? "visible translate-x-0 opacity-100"
+											: cn(
+													"pointer-events-none invisible opacity-0",
+													transitionDirection > 0
+														? "translate-x-3"
+														: "-translate-x-3",
+												),
+									)}
+								>
+									<ul className="grid grid-cols-2 gap-2">
+										{section.rows.map((row) => (
+											<RiverLevelCard
+												key={row.station.id}
+												row={row}
+												onSelectStation={onSelectStation}
+											/>
+										))}
+									</ul>
+								</div>
+							);
+						})}
+					</div>
+				</div>
+			)}
+		</>
+	);
+}
+
+export const UpstreamTrendList = RiverLevelsList;
+
+export function RiverLevelsPanel({
+	upstreamTrends,
+	stations,
+	isLoading,
+	isError,
+	errorMessage,
+	onSelectStation,
+	onBoundsChange,
+	onExpandedChange,
+	compact = false,
+	defaultExpanded = true,
+	visibleStationIds,
+	activeRiver,
+	onActiveRiverChange,
+}: RiverLevelsPanelProps) {
+	const [expanded, setExpanded] = useState(defaultExpanded);
+	const listId = useId();
+	const asideRef = useRef<HTMLElement | null>(null);
+
+	const levelCount = (stations?.length ?? 0) + upstreamTrends.length;
+	useEffect(() => {
+		if (!onBoundsChange) {
+			return;
+		}
+		const el = asideRef.current;
+		if (!el) {
+			return;
+		}
+
+		const reportBounds = () => {
+			const rect = el.getBoundingClientRect();
+			const viewportWidth =
+				typeof window === "undefined" ? 380 : window.innerWidth;
+			const maxPanelWidth = Math.max(380, viewportWidth);
+			const looksLikeMeasuredPanel =
+				Number.isFinite(rect.width) &&
+				Number.isFinite(rect.height) &&
+				rect.width > 0 &&
+				rect.height > 0 &&
+				rect.width <= maxPanelWidth &&
+				!(rect.left === 0 && rect.top === 0 && rect.height >= 450);
+
+			if (looksLikeMeasuredPanel) {
+				onBoundsChange({
+					left: Math.max(0, Math.floor(rect.left)),
+					top: Math.max(0, Math.floor(rect.top)),
+					right: Math.ceil(rect.right),
+					bottom: Math.ceil(rect.bottom),
+				});
+			} else {
+				onBoundsChange(null);
+			}
+		};
+
+		reportBounds();
+
+		let observer: ResizeObserver | null = null;
+		if (typeof ResizeObserver !== "undefined") {
+			observer = new ResizeObserver(() => {
+				reportBounds();
+			});
+			observer.observe(el);
+		}
+		window.addEventListener("resize", reportBounds);
+
+		return () => {
+			observer?.disconnect();
+			window.removeEventListener("resize", reportBounds);
+		};
+	}, [activeRiver, expanded, isError, isLoading, levelCount, onBoundsChange]);
+
+	return (
+		<aside
+			ref={asideRef}
+			aria-label="Niveles del río"
+			data-compact={compact ? "true" : undefined}
+			className={cn(
+				"pointer-events-auto fixed top-[max(0.75rem,env(safe-area-inset-top,0px))] left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(0.75rem,env(safe-area-inset-right,0px))] z-20 flex max-h-[min(22rem,55dvh)] flex-col overflow-hidden rounded-2xl border border-border bg-background/90 text-foreground shadow-md backdrop-blur-md sm:right-auto sm:max-h-[calc(100dvh-8rem)] sm:w-80",
+				compact &&
+					(expanded
+						? "right-auto w-[min(20rem,calc(100dvw-1.5rem))]"
+						: "right-auto w-auto"),
+			)}
+		>
+			<div
+				className={cn(
+					"flex shrink-0 items-center justify-between gap-2 p-3",
+					compact && "py-1.5 pr-1.5 pl-3",
+				)}
+			>
+				<h2
+					className={cn(
+						"min-w-0 flex-1 text-sm font-semibold text-balance text-foreground",
+						compact && "whitespace-nowrap",
+					)}
+				>
+					Niveles del río
+				</h2>
+				<button
+					type="button"
+					aria-expanded={expanded}
+					aria-controls={listId}
+					aria-label={
+						expanded
+							? "Contraer panel de niveles"
+							: "Expandir panel de niveles"
+					}
+					onClick={() => {
+						const next = !expanded;
+						setExpanded(next);
+						onExpandedChange?.(next);
+					}}
+					className="inline-flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-xl border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+				>
+					{expanded ? (
+						<IconExpandLess className="size-5" aria-hidden="true" />
+					) : (
+						<IconExpandMore className="size-5" aria-hidden="true" />
+					)}
+				</button>
+			</div>
+
+			{expanded && (
+				<div
+					id={listId}
+					className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] [scrollbar-width:thin]"
+				>
+					<RiverLevelsList
+						upstreamTrends={upstreamTrends}
+						stations={stations}
+						isLoading={isLoading}
+						isError={isError}
+						errorMessage={errorMessage}
+						lastSuccessfulSyncAt={null}
+						onSelectStation={onSelectStation}
+						compact={compact}
+						visibleStationIds={visibleStationIds}
+						activeRiver={activeRiver}
+						onActiveRiverChange={onActiveRiverChange}
+					/>
+				</div>
+			)}
+		</aside>
+	);
+}
+
+export const UpstreamTrendPanel = RiverLevelsPanel;

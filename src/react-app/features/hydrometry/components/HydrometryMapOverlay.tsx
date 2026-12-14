@@ -1,0 +1,383 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import IconClose from "~icons/material-symbols/close-rounded";
+import { Button } from "@/components/ui/button";
+import {
+	Drawer,
+	DrawerClose,
+	DrawerContent,
+	DrawerDescription,
+	DrawerHeader,
+	DrawerTitle,
+} from "@/components/ui/drawer";
+import {
+	type MobileTab,
+	MobileBottomBar,
+} from "@/components/layout/MobileBottomBar";
+import { ThemeSettingsPanel } from "@/components/layout/ThemeSettingsPanel";
+import { EdgeIndicatorsOverlay } from "@/features/hydrometry/components/EdgeIndicatorsOverlay";
+import { StationDetailDrawer } from "@/features/hydrometry/components/StationDetailDrawer";
+import { StationMarkersOverlay } from "@/features/hydrometry/components/StationMarkersOverlay";
+import {
+	RiverLevelsList,
+	RiverLevelsPanel,
+} from "@/features/hydrometry/components/RiverLevelsPanel";
+import {
+	type HudExclusionRect,
+	partitionStationsByViewport,
+	resolveDefaultTopLeftHudExclusion,
+} from "@/features/hydrometry/hydrometry.geometry";
+import {
+	createHydrometryLayerDefinition,
+	HYDROMETRY_CIRCLE_LAYER_ID,
+	HYDROMETRY_LAYER_ID,
+	stationsToFeatureCollection,
+} from "@/features/hydrometry/hydrometry.layers";
+import { useHydrometrySnapshot } from "@/features/hydrometry/use-hydrometry-snapshot";
+import { useMapStore } from "@/features/map";
+import { useIsCompactViewport } from "@/lib/use-media-query";
+import type {
+	HydrometryStationSnapshot,
+	RiverId,
+} from "../../../../shared/api";
+
+export function HydrometryMapOverlay() {
+	const { data: snapshot, isLoading, isError, error } = useHydrometrySnapshot();
+	const isCompact = useIsCompactViewport();
+	const [measuredHudRect, setMeasuredHudRect] =
+		useState<HudExclusionRect | null>(null);
+	const [isPanelExpanded, setIsPanelExpanded] = useState(!isCompact);
+	const [activeMobileTab, setActiveMobileTab] = useState<MobileTab | null>(null);
+	const [activeRiver, setActiveRiver] = useState<RiverId>("paraguay");
+
+	const [prevIsCompact, setPrevIsCompact] = useState(isCompact);
+	if (prevIsCompact !== isCompact) {
+		setPrevIsCompact(isCompact);
+		if (!isCompact) {
+			setActiveMobileTab(null);
+		}
+	}
+
+	const center = useMapStore((state) => state.center);
+	const zoom = useMapStore((state) => state.zoom);
+	const bearing = useMapStore((state) => state.bearing);
+	const bounds = useMapStore((state) => state.bounds);
+	const containerSize = useMapStore((state) => state.containerSize);
+	const selectedFeature = useMapStore((state) => state.selectedFeature);
+	const registerLayer = useMapStore((state) => state.registerLayer);
+	const unregisterLayer = useMapStore((state) => state.unregisterLayer);
+	const updateGeoJsonData = useMapStore((state) => state.updateGeoJsonData);
+	const setSelectedFeature = useMapStore((state) => state.setSelectedFeature);
+
+	useEffect(() => {
+		registerLayer(createHydrometryLayerDefinition([]));
+		return () => {
+			unregisterLayer(HYDROMETRY_LAYER_ID);
+		};
+	}, [registerLayer, unregisterLayer]);
+
+	const stations = useMemo(
+		() => snapshot?.stations ?? [],
+		[snapshot?.stations],
+	);
+
+	useEffect(() => {
+		updateGeoJsonData(
+			HYDROMETRY_LAYER_ID,
+			stationsToFeatureCollection(stations),
+		);
+	}, [stations, updateGeoJsonData]);
+
+	const stationsById = useMemo(() => {
+		const map = new Map<string, HydrometryStationSnapshot>();
+		for (const station of stations) {
+			map.set(station.id, station);
+		}
+		return map;
+	}, [stations]);
+
+	const selectedStationId =
+		selectedFeature?.layerId === HYDROMETRY_LAYER_ID &&
+		typeof selectedFeature.properties.stationId === "string"
+			? selectedFeature.properties.stationId
+			: null;
+
+	const selectedStation = selectedStationId
+		? (stationsById.get(selectedStationId) ?? null)
+		: null;
+
+	const proxySourceStationName = selectedStation?.proxySourceStationId
+		? (stationsById.get(selectedStation.proxySourceStationId)?.name ?? null)
+		: null;
+
+	const handleSelectStation = useCallback(
+		(stationId: string) => {
+			const station = stationsById.get(stationId);
+			if (!station) {
+				return;
+			}
+			setSelectedFeature({
+				layerId: HYDROMETRY_LAYER_ID,
+				mapLayerId: HYDROMETRY_CIRCLE_LAYER_ID,
+				lngLat: [station.coordinates[0], station.coordinates[1]],
+				properties: {
+					stationId: station.id,
+				},
+				featureId: station.id,
+			});
+		},
+		[setSelectedFeature, stationsById],
+	);
+
+	const handleCloseDrawer = useCallback(() => {
+		setSelectedFeature(null);
+	}, [setSelectedFeature]);
+
+	const handleSelectMobileTab = useCallback((tab: MobileTab) => {
+		setActiveMobileTab((prev) => (prev === tab ? null : tab));
+	}, []);
+
+	const handleSelectStationFromLevels = useCallback(
+		(stationId: string) => {
+			setActiveMobileTab(null);
+			handleSelectStation(stationId);
+		},
+		[handleSelectStation],
+	);
+
+	const handleHudBoundsChange = useCallback((nextRect: HudExclusionRect | null) => {
+		setMeasuredHudRect((prev) => {
+			if (nextRect === null) {
+				return prev === null ? prev : null;
+			}
+			if (
+				prev !== null &&
+				prev.left === nextRect.left &&
+				prev.top === nextRect.top &&
+				prev.right === nextRect.right &&
+				prev.bottom === nextRect.bottom
+			) {
+				return prev;
+			}
+			return nextRect;
+		});
+	}, []);
+
+	const effectiveHudExclusion = useMemo(() => {
+		if (isCompact) {
+			const { width, height } = containerSize;
+			if (width > 0 && height > 0) {
+				return {
+					left: 0,
+					top: Math.max(0, height - 88),
+					right: width,
+					bottom: height,
+				};
+			}
+			return resolveDefaultTopLeftHudExclusion(
+				containerSize,
+				isPanelExpanded,
+			);
+		}
+		return (
+			measuredHudRect ??
+			resolveDefaultTopLeftHudExclusion(containerSize, isPanelExpanded)
+		);
+	}, [containerSize, isCompact, isPanelExpanded, measuredHudRect]);
+
+	const partitioned = useMemo(
+		() =>
+			partitionStationsByViewport(
+				stations,
+				{ center, zoom, bearing, bounds, containerSize },
+				{
+					exclusionRects: [effectiveHudExclusion],
+					horizontalHalfWidth: 72,
+					verticalHalfHeight: 42,
+				},
+			),
+		[
+			bearing,
+			bounds,
+			center,
+			containerSize,
+			effectiveHudExclusion,
+			stations,
+			zoom,
+		],
+	);
+
+	const visibleStationIds = useMemo(
+		() => new Set(partitioned.inBounds.map((point) => point.station.id)),
+		[partitioned.inBounds],
+	);
+
+	return (
+		<>
+			<StationMarkersOverlay
+				stations={partitioned.inBounds}
+				selectedStationId={selectedStationId}
+				onSelectStation={handleSelectStation}
+				viewportSize={partitioned.effectiveSize}
+				compact={isCompact}
+			/>
+
+			{!isCompact && (
+				<EdgeIndicatorsOverlay
+					indicators={partitioned.outOfBounds}
+					selectedStationId={selectedStationId}
+					onSelectStation={handleSelectStation}
+				/>
+			)}
+
+			{isCompact ? (
+				<>
+					{selectedStation === null && (
+						<MobileBottomBar
+							activeTab={activeMobileTab}
+							onSelectTab={handleSelectMobileTab}
+						/>
+					)}
+
+					<Drawer
+						open={activeMobileTab === "levels"}
+						onOpenChange={(open) => {
+							if (!open) {
+								setActiveMobileTab(null);
+							}
+						}}
+						swipeDirection="down"
+						showSwipeHandle
+						modal={true}
+					>
+						<DrawerContent
+							className="flex max-w-none flex-col gap-0"
+							style={{
+								bottom: "calc(var(--mobile-bottom-bar-height, 3.75rem) + env(safe-area-inset-bottom, 0px))",
+							}}
+						>
+							{activeMobileTab === "levels" && (
+								<>
+									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 border-b border-border p-4 text-left">
+										<div className="min-w-0 flex-1 space-y-1 text-left">
+											<DrawerTitle className="text-base font-semibold text-balance text-foreground">
+												Niveles del río
+											</DrawerTitle>
+											<DrawerDescription className="sr-only">
+												Todos los puntos donde se mide · de río arriba
+												hacia río abajo
+											</DrawerDescription>
+										</div>
+										<DrawerClose
+											render={
+												<Button
+													type="button"
+													variant="ghost"
+													size="icon"
+													aria-label="Cerrar niveles"
+													className="size-11 shrink-0 touch-manipulation rounded-xl"
+												/>
+											}
+										>
+											<IconClose className="size-5" aria-hidden="true" />
+										</DrawerClose>
+									</DrawerHeader>
+									<div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+										<RiverLevelsList
+											upstreamTrends={snapshot?.upstreamTrends ?? []}
+											stations={stations}
+											isLoading={isLoading}
+											isError={isError}
+											errorMessage={
+												error instanceof Error ? error.message : null
+											}
+											lastSuccessfulSyncAt={null}
+											onSelectStation={handleSelectStationFromLevels}
+											compact
+											visibleStationIds={visibleStationIds}
+											activeRiver={activeRiver}
+											onActiveRiverChange={setActiveRiver}
+										/>
+									</div>
+								</>
+							)}
+						</DrawerContent>
+					</Drawer>
+
+					<Drawer
+						open={activeMobileTab === "settings"}
+						onOpenChange={(open) => {
+							if (!open) {
+								setActiveMobileTab(null);
+							}
+						}}
+						swipeDirection="down"
+						showSwipeHandle
+						modal={true}
+					>
+						<DrawerContent
+							className="flex max-w-none flex-col gap-0"
+							style={{
+								bottom: "calc(var(--mobile-bottom-bar-height, 3.75rem) + env(safe-area-inset-bottom, 0px))",
+							}}
+						>
+							{activeMobileTab === "settings" && (
+								<>
+									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 border-b border-border p-4 text-left">
+										<div className="min-w-0 flex-1 space-y-1 text-left">
+											<DrawerTitle className="text-base font-semibold text-balance text-foreground">
+												Ajustes
+											</DrawerTitle>
+											<DrawerDescription className="text-xs text-muted-foreground">
+												Modo de apariencia del mapa
+											</DrawerDescription>
+										</div>
+										<DrawerClose
+											render={
+												<Button
+													type="button"
+													variant="ghost"
+													size="icon"
+													aria-label="Cerrar ajustes"
+													className="size-11 shrink-0 touch-manipulation rounded-xl"
+												/>
+											}
+										>
+											<IconClose className="size-5" aria-hidden="true" />
+										</DrawerClose>
+									</DrawerHeader>
+									<div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+										<ThemeSettingsPanel />
+									</div>
+								</>
+							)}
+						</DrawerContent>
+					</Drawer>
+				</>
+			) : (
+				<RiverLevelsPanel
+					upstreamTrends={snapshot?.upstreamTrends ?? []}
+					stations={stations}
+					isLoading={isLoading}
+					isError={isError}
+					errorMessage={error instanceof Error ? error.message : null}
+					lastSuccessfulSyncAt={null}
+					onSelectStation={handleSelectStation}
+					onBoundsChange={handleHudBoundsChange}
+					onExpandedChange={setIsPanelExpanded}
+					compact={false}
+					defaultExpanded
+					visibleStationIds={visibleStationIds}
+					activeRiver={activeRiver}
+					onActiveRiverChange={setActiveRiver}
+				/>
+			)}
+
+			<StationDetailDrawer
+				station={selectedStation}
+				proxySourceStationName={proxySourceStationName}
+				onClose={handleCloseDrawer}
+				compact={isCompact}
+			/>
+		</>
+	);
+}

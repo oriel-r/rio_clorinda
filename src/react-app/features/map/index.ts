@@ -48,6 +48,23 @@ export {
 	resolveMapConfig,
 } from "@/features/map/map.config";
 export {
+	computeMercatorViewportBounds,
+	DEFAULT_VIEWPORT_SIZE,
+	isValidViewportBounds,
+	MAX_MERCATOR_LAT,
+	MERCATOR_TILE_SIZE,
+	mercatorX,
+	mercatorY,
+	projectLngLatToViewport,
+	sanitizeCenter,
+	sanitizeViewportSize,
+	unmercatorLat,
+	unmercatorLng,
+	type ViewportBounds,
+	type ViewportPoint,
+	type ViewportSize,
+} from "@/features/map/map.projection";
+export {
 	type MapViewportState,
 	useMapStore,
 } from "@/features/map/map.store";

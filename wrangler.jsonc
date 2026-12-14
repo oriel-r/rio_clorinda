@@ -27,5 +27,8 @@
 			"migrations_dir": "drizzle",
 			"migrations_pattern": "drizzle/*/migration.sql"
 		}
-	]
+	],
+	"triggers": {
+		"crons": ["0 * * * *"]
+	}
 }

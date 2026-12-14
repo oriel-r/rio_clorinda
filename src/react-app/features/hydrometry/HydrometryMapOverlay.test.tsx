@@ -1,0 +1,1483 @@
+import "@testing-library/jest-dom/vitest";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "@/App";
+import {
+	HydrometryMapOverlay,
+	StationDetailDrawer,
+	RiverLevelsPanel,
+} from "@/features/hydrometry";
+import {
+	HYDROMETRY_CIRCLE_LAYER_ID,
+	HYDROMETRY_LAYER_ID,
+} from "@/features/hydrometry/hydrometry.layers";
+import {
+	CLORINDA_CENTER,
+	DEFAULT_MAP_CONFIG,
+	MapView,
+	useMapStore,
+} from "@/features/map";
+import { createAppQueryClient } from "@/lib/query-client";
+import { useThemeStore } from "@/stores/theme.store";
+import {
+	type HydrometrySnapshotResponse,
+	STATION_CATALOG,
+} from "../../../shared/api";
+
+const { FakeAttributionControl, FakeMap, mapRegistry } = vi.hoisted(() => {
+	interface FakeMapEventHandler {
+		(event?: unknown): void;
+	}
+
+	const registry: {
+		lastInstance: InstanceType<typeof HoistedFakeMap> | null;
+		bounds: [number, number, number, number];
+		zoom: number;
+		bearing: number;
+		center: [number, number];
+		renderedFeatures: Array<{
+			id?: string | number;
+			layer: { id: string };
+			properties?: Record<string, unknown>;
+		}>;
+	} = {
+		lastInstance: null,
+		bounds: [-57.86, -25.4, -57.52, -25.16],
+		zoom: 11.5,
+		bearing: 0,
+		center: [-57.7185, -25.2848],
+		renderedFeatures: [],
+	};
+
+	class HoistedFakeMap {
+		private listeners = new Map<string, Set<FakeMapEventHandler>>();
+		private sources = new Map<string, { setData: (data: unknown) => void }>();
+		private layers = new Map<string, unknown>();
+		private canvas = { style: { cursor: "" } };
+
+		constructor() {
+			registry.lastInstance = this;
+		}
+
+		on(event: string, handler: FakeMapEventHandler) {
+			const set = this.listeners.get(event) ?? new Set();
+			set.add(handler);
+			this.listeners.set(event, set);
+		}
+
+		off(event: string, handler: FakeMapEventHandler) {
+			this.listeners.get(event)?.delete(handler);
+		}
+
+		emit(event: string, payload?: unknown) {
+			for (const handler of this.listeners.get(event) ?? []) {
+				handler(payload);
+			}
+		}
+
+		addControl() {}
+		setStyle() {}
+		zoomIn() {}
+		zoomOut() {}
+		resetNorth() {}
+		flyTo() {}
+		remove() {}
+
+		getZoom() {
+			return registry.zoom;
+		}
+
+		getBearing() {
+			return registry.bearing;
+		}
+
+		getCenter() {
+			return { lng: registry.center[0], lat: registry.center[1] };
+		}
+
+		getBounds() {
+			const [west, south, east, north] = registry.bounds;
+			return {
+				getWest: () => west,
+				getSouth: () => south,
+				getEast: () => east,
+				getNorth: () => north,
+			};
+		}
+
+		getStyle() {
+			return { layers: [] };
+		}
+
+		getSource(id: string) {
+			return this.sources.get(id);
+		}
+
+		addSource(id: string) {
+			this.sources.set(id, { setData: vi.fn() });
+		}
+
+		removeSource(id: string) {
+			this.sources.delete(id);
+		}
+
+		getLayer(id: string) {
+			return this.layers.get(id);
+		}
+
+		addLayer(layer: { id: string }) {
+			this.layers.set(layer.id, layer);
+		}
+
+		removeLayer(id: string) {
+			this.layers.delete(id);
+		}
+
+		setLayoutProperty() {}
+		setPaintProperty() {}
+
+		queryRenderedFeatures() {
+			return registry.renderedFeatures;
+		}
+
+		getCanvas() {
+			return this.canvas;
+		}
+	}
+
+	class HoistedAttributionControl {}
+
+	return {
+		FakeMap: HoistedFakeMap,
+		FakeAttributionControl: HoistedAttributionControl,
+		mapRegistry: registry,
+	};
+});
+
+vi.mock("maplibre-gl", () => ({
+	Map: FakeMap,
+	AttributionControl: FakeAttributionControl,
+}));
+
+vi.mock("@/features/map/pmtiles-protocol", () => ({
+	ensurePmtilesProtocol: vi.fn(),
+	toPmtilesSourceUrl: (url: string) => `pmtiles://${url}`,
+	resetPmtilesProtocolForTests: vi.fn(),
+}));
+
+function buildSampleSnapshot(): HydrometrySnapshotResponse {
+	const nowIso = "2026-12-13T18:00:00.000Z";
+	return {
+		generatedAt: nowIso,
+		lastSyncAt: nowIso,
+		lastSuccessfulSyncAt: nowIso,
+		stations: STATION_CATALOG.map((entry) => {
+			if (entry.id === "ina-puerto-pilcomayo-sat") {
+				return {
+					id: entry.id,
+					name: entry.name,
+					river: entry.river,
+					country: entry.country,
+					agency: entry.agency,
+					role: entry.role,
+					coordinates: [...entry.coordinates],
+					scaleSystem: entry.scaleSystem,
+					isProxied: entry.isProxied,
+					proxySourceStationId: entry.proxySourceStationId,
+					proxyNote: entry.proxyNote,
+					reading: {
+						levelMeters: 7.2,
+						rawValue: 7.2,
+						rawUnit: "m",
+						dailyDeltaMeters: 0.18,
+						floodStatus: "alert",
+						alertMarginMeters: 0.09,
+						alertLevelMeters: entry.alertLevelMeters,
+						evacuationLevelMeters: entry.evacuationLevelMeters,
+						lowWaterLevelMeters: entry.lowWaterLevelMeters,
+						observedAt: "2026-12-13T17:00:00.000Z",
+						fetchedAt: nowIso,
+						timePrecision: "instant",
+					},
+					syncStatus: "ok",
+					lastError: null,
+				};
+			}
+
+			if (entry.id === "dmh-remanso" || entry.id === "dmh-asuncion") {
+				return {
+					id: entry.id,
+					name: entry.name,
+					river: entry.river,
+					country: entry.country,
+					agency: entry.agency,
+					role: entry.role,
+					coordinates: [...entry.coordinates],
+					scaleSystem: entry.scaleSystem,
+					isProxied: entry.isProxied,
+					proxySourceStationId: entry.proxySourceStationId,
+					proxyNote: entry.proxyNote,
+					reading: {
+						levelMeters: 3.12,
+						rawValue: 312,
+						rawUnit: "cm",
+						dailyDeltaMeters: 0.04,
+						floodStatus: "normal",
+						alertMarginMeters: -1.38,
+						alertLevelMeters: entry.alertLevelMeters,
+						evacuationLevelMeters: entry.evacuationLevelMeters,
+						lowWaterLevelMeters: entry.lowWaterLevelMeters,
+						observedAt: "2026-12-13T12:00:00.000Z",
+						fetchedAt: nowIso,
+						timePrecision: "day",
+					},
+					syncStatus: "ok",
+					lastError: null,
+				};
+			}
+
+			if (entry.id === "dmh-villeta") {
+				return {
+					id: entry.id,
+					name: entry.name,
+					river: entry.river,
+					country: entry.country,
+					agency: entry.agency,
+					role: entry.role,
+					coordinates: [...entry.coordinates],
+					scaleSystem: entry.scaleSystem,
+					isProxied: entry.isProxied,
+					proxySourceStationId: entry.proxySourceStationId,
+					proxyNote: entry.proxyNote,
+					reading: {
+						levelMeters: 2.95,
+						rawValue: 295,
+						rawUnit: "cm",
+						dailyDeltaMeters: -0.03,
+						floodStatus: "normal",
+						alertMarginMeters: -2.55,
+						alertLevelMeters: entry.alertLevelMeters,
+						evacuationLevelMeters: entry.evacuationLevelMeters,
+						lowWaterLevelMeters: entry.lowWaterLevelMeters,
+						observedAt: "2026-12-13T12:00:00.000Z",
+						fetchedAt: nowIso,
+						timePrecision: "day",
+					},
+					syncStatus: "stale",
+					lastError: "Timeout temporal al consultar DMH",
+				};
+			}
+
+			return {
+				id: entry.id,
+				name: entry.name,
+				river: entry.river,
+				country: entry.country,
+				agency: entry.agency,
+				role: entry.role,
+				coordinates: [...entry.coordinates],
+				scaleSystem: entry.scaleSystem,
+				isProxied: entry.isProxied,
+				proxySourceStationId: entry.proxySourceStationId,
+				proxyNote: entry.proxyNote,
+				reading: {
+					levelMeters: 3.4,
+					rawValue: 3.4,
+					rawUnit: "m",
+					dailyDeltaMeters: 0.02,
+					floodStatus: "normal",
+					alertMarginMeters:
+						entry.alertLevelMeters !== null
+							? Number((3.4 - entry.alertLevelMeters).toFixed(2))
+							: null,
+					alertLevelMeters: entry.alertLevelMeters,
+					evacuationLevelMeters: entry.evacuationLevelMeters,
+					lowWaterLevelMeters: entry.lowWaterLevelMeters,
+					observedAt: "2026-12-13T16:00:00.000Z",
+					fetchedAt: nowIso,
+					timePrecision: "instant",
+				},
+				syncStatus: "ok",
+				lastError: null,
+			};
+		}),
+		upstreamTrends: [
+			{
+				river: "pilcomayo",
+				stationId: "ina-mision-la-paz",
+				stationName: "Misión La Paz (Upstream Pilcomayo)",
+				country: "AR",
+				agency: "ina_alerta5",
+				coordinates: [-62.523611, -22.3775],
+				scaleSystem: "INA_RHN_SAT_ZERO",
+				rangeDays: 7,
+				latestLevelMeters: 5.15,
+				earliestLevelMeters: 3.9,
+				deltaMeters: 1.25,
+				trendDirection: "rising",
+				floodRiseApproaching: true,
+				alertLevelMeters: 5.5,
+				evacuationLevelMeters: 6.5,
+				points: [
+					{ observedAt: "2026-12-07T12:00:00.000Z", levelMeters: 3.9 },
+					{ observedAt: "2026-12-09T12:00:00.000Z", levelMeters: 4.35 },
+					{ observedAt: "2026-12-11T12:00:00.000Z", levelMeters: 4.8 },
+					{ observedAt: "2026-12-13T12:00:00.000Z", levelMeters: 5.15 },
+				],
+			},
+			{
+				river: "paraguay",
+				stationId: "dmh-concepcion",
+				stationName: "Concepción (Upstream Paraguay)",
+				country: "PY",
+				agency: "dmh_py",
+				coordinates: [-57.4439, -23.45766],
+				scaleSystem: "DMH_ANNP_ZERO",
+				rangeDays: 7,
+				latestLevelMeters: 2.8,
+				earliestLevelMeters: 2.82,
+				deltaMeters: -0.02,
+				trendDirection: "steady",
+				floodRiseApproaching: false,
+				alertLevelMeters: 6.0,
+				evacuationLevelMeters: 7.0,
+				points: [
+					{ observedAt: "2026-12-07T12:00:00.000Z", levelMeters: 2.82 },
+					{ observedAt: "2026-12-10T12:00:00.000Z", levelMeters: 2.81 },
+					{ observedAt: "2026-12-13T12:00:00.000Z", levelMeters: 2.8 },
+				],
+			},
+		],
+	};
+}
+
+function buildColdDbSnapshot(): HydrometrySnapshotResponse {
+	return {
+		generatedAt: "2026-12-13T18:00:00.000Z",
+		lastSyncAt: null,
+		lastSuccessfulSyncAt: null,
+		stations: STATION_CATALOG.map((entry) => ({
+			id: entry.id,
+			name: entry.name,
+			river: entry.river,
+			country: entry.country,
+			agency: entry.agency,
+			role: entry.role,
+			coordinates: [...entry.coordinates],
+			scaleSystem: entry.scaleSystem,
+			isProxied: entry.isProxied,
+			proxySourceStationId: entry.proxySourceStationId,
+			proxyNote: entry.proxyNote,
+			reading: null,
+			syncStatus: "pending",
+			lastError: null,
+		})),
+		upstreamTrends: [
+			{
+				river: "pilcomayo",
+				stationId: "ina-mision-la-paz",
+				stationName: "Misión La Paz (Upstream Pilcomayo)",
+				country: "AR",
+				agency: "ina_alerta5",
+				coordinates: [-62.523611, -22.3775],
+				scaleSystem: "INA_RHN_SAT_ZERO",
+				rangeDays: 7,
+				latestLevelMeters: null,
+				earliestLevelMeters: null,
+				deltaMeters: null,
+				trendDirection: null,
+				floodRiseApproaching: false,
+				alertLevelMeters: 5.5,
+				evacuationLevelMeters: 6.5,
+				points: [],
+			},
+			{
+				river: "paraguay",
+				stationId: "dmh-concepcion",
+				stationName: "Concepción (Upstream Paraguay)",
+				country: "PY",
+				agency: "dmh_py",
+				coordinates: [-57.4439, -23.45766],
+				scaleSystem: "DMH_ANNP_ZERO",
+				rangeDays: 7,
+				latestLevelMeters: null,
+				earliestLevelMeters: null,
+				deltaMeters: null,
+				trendDirection: null,
+				floodRiseApproaching: false,
+				alertLevelMeters: 6.0,
+				evacuationLevelMeters: 7.0,
+				points: [],
+			},
+		],
+	};
+}
+
+function renderWithMapConfig(pmtilesUrl: string | null) {
+	const queryClient = createAppQueryClient({
+		queries: {
+			retry: false,
+		},
+	});
+	return render(
+		<QueryClientProvider client={queryClient}>
+			{pmtilesUrl ? (
+				<main className="relative h-dvh w-full overflow-hidden bg-background text-foreground">
+					<h1 className="sr-only">
+						Monitoreo hidrométrico de Clorinda y ríos Pilcomayo y Paraguay
+					</h1>
+					<MapView
+						config={{
+							...DEFAULT_MAP_CONFIG,
+							pmtilesUrl,
+						}}
+					/>
+					<HydrometryMapOverlay />
+				</main>
+			) : (
+				<App />
+			)}
+		</QueryClientProvider>,
+	);
+}
+
+describe("HydrometryMapOverlay & App integration", () => {
+	let fetchMock: ReturnType<typeof vi.fn>;
+
+	beforeEach(() => {
+		mapRegistry.lastInstance = null;
+		mapRegistry.bounds = [-57.86, -25.4, -57.52, -25.16];
+		mapRegistry.zoom = 11.5;
+		mapRegistry.bearing = 0;
+		mapRegistry.center = [...CLORINDA_CENTER];
+		mapRegistry.renderedFeatures = [];
+
+		class MockResizeObserver {
+			observe() {}
+			disconnect() {}
+			unobserve() {}
+		}
+		vi.stubGlobal("ResizeObserver", MockResizeObserver);
+
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+			width: 1024,
+			height: 768,
+			top: 0,
+			left: 0,
+			right: 1024,
+			bottom: 768,
+			x: 0,
+			y: 0,
+			toJSON: () => ({}),
+		});
+
+		const snapshot = buildSampleSnapshot();
+		fetchMock = vi.fn().mockResolvedValue(
+			new Response(JSON.stringify(snapshot), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			}),
+		);
+		vi.stubGlobal("fetch", fetchMock);
+	});
+
+	afterEach(() => {
+		useMapStore.getState().reset();
+		useThemeStore.setState({ theme: "system" });
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+
+	it("renders in-bounds station markers, perimeter edge indicators, and switches cleanly on map pan/zoom", async () => {
+		renderWithMapConfig("https://example.com/clorinda.pmtiles");
+
+		await waitFor(() => {
+			expect(
+				screen.getByTestId("station-marker-ina-puerto-pilcomayo-sat"),
+			).toBeInTheDocument();
+		});
+
+		// R4 check: snapshot fetched with zero query parameters
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/hydrometry/snapshot");
+
+		// Custom GeoJSON layer registered in useMapStore
+		expect(useMapStore.getState().layers[HYDROMETRY_LAYER_ID]).toBeDefined();
+
+		// 5 stations inside CLORINDA_MAX_BOUNDS render as in-bounds markers
+		const remansoMarker = screen.getByTestId("station-marker-dmh-remanso");
+		expect(remansoMarker).toHaveAttribute("data-proxied", "true");
+		expect(remansoMarker).toHaveTextContent("Correlación Asunción");
+		expect(remansoMarker.style.left).toMatch(/px$/);
+		expect(remansoMarker.style.top).toMatch(/px$/);
+
+		// 5 outer stations render as edge indicators with inline positioning directly on the <button>
+		const villetaEdge = screen.getByTestId("edge-indicator-dmh-villeta");
+		expect(villetaEdge.tagName).toBe("BUTTON");
+		expect(villetaEdge.style.left).toMatch(/px$/);
+		expect(villetaEdge.style.top).toMatch(/px$/);
+		expect(villetaEdge.style.transform).toContain("translate(");
+		expect(villetaEdge.style.left).not.toContain("NaN");
+		expect(villetaEdge.style.top).not.toContain("NaN");
+
+		// Simulate MapLibre zoom/pan into tight Clorinda center so Puente Remanso moves off-screen
+		act(() => {
+			mapRegistry.zoom = 13.5;
+			mapRegistry.bounds = [-57.75, -25.31, -57.68, -25.26];
+			mapRegistry.lastInstance?.emit("move");
+		});
+
+		await waitFor(() => {
+			expect(
+				screen.queryByTestId("station-marker-dmh-remanso"),
+			).not.toBeInTheDocument();
+		});
+		const remansoEdge = screen.getByTestId("edge-indicator-dmh-remanso");
+		expect(remansoEdge).toBeInTheDocument();
+		expect(remansoEdge).toHaveAttribute("data-proxied", "true");
+		expect(remansoEdge).toHaveTextContent("Correlación Asunción");
+		expect(remansoEdge.getAttribute("aria-label")).toContain(
+			"referencia correlacionada con Asunción",
+		);
+		expect(remansoEdge.className).toContain("border-dashed");
+	});
+
+	it("opens StationDetailDrawer via marker click or MapLibre canvas click and shows Remanso proxyNote and stale error", async () => {
+		const user = userEvent.setup();
+		renderWithMapConfig("https://example.com/clorinda.pmtiles");
+
+		const remansoMarker = await screen.findByTestId(
+			"station-marker-dmh-remanso",
+		);
+		await user.click(remansoMarker);
+
+		const dialog = await screen.findByRole("dialog");
+		expect(
+			within(dialog).getByText("Puente Remanso (Correlated via Asunción)"),
+		).toBeInTheDocument();
+		expect(within(dialog).getByText("3.12 m")).toBeInTheDocument();
+		expect(within(dialog).getByText("312 cm")).toBeInTheDocument();
+		expect(within(dialog).getByText(/DMH_ANNP_ZERO/)).toBeInTheDocument();
+		expect(within(dialog).getByText("1.00 m")).toBeInTheDocument();
+		expect(within(dialog).getByText("4.50 m")).toBeInTheDocument();
+		expect(within(dialog).getByText("5.50 m")).toBeInTheDocument();
+
+		const proxyNoteParagraph = within(dialog).getByText(
+			/No independent public hydrometric gauge exists at Puente Remanso/,
+		);
+		expect(proxyNoteParagraph).toHaveAttribute("lang", "en");
+
+		await user.click(
+			within(dialog).getByRole("button", {
+				name: "Cerrar detalle de estación",
+			}),
+		);
+		await waitFor(() => {
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		});
+
+		// Verify MapLibre canvas click syncs selectedFeature -> StationDetailDrawer (showing stale lastError)
+		act(() => {
+			mapRegistry.lastInstance?.emit("style.load");
+			mapRegistry.renderedFeatures = [
+				{
+					id: "dmh-villeta",
+					layer: { id: HYDROMETRY_CIRCLE_LAYER_ID },
+					properties: { stationId: "dmh-villeta" },
+				},
+			];
+			mapRegistry.lastInstance?.emit("click", {
+				point: { x: 100, y: 100 },
+				lngLat: { lng: -57.570908, lat: -25.513139 },
+			});
+		});
+
+		const villetaDialog = await screen.findByRole("dialog");
+		expect(within(villetaDialog).getByText("Villeta")).toBeInTheDocument();
+		expect(within(villetaDialog).getByText("Desactualizado")).toBeInTheDocument();
+		expect(
+			within(villetaDialog).getByText("Timeout temporal al consultar DMH"),
+		).toBeInTheDocument();
+
+		await user.click(
+			within(villetaDialog).getByRole("button", {
+				name: "Cerrar detalle de estación",
+			}),
+		);
+		await waitFor(() => {
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		});
+
+		// Verify meter-native raw readings disambiguate Valor original without duplicating "X.XX m"
+		await user.click(
+			await screen.findByTestId("station-marker-ina-puerto-pilcomayo-sat"),
+		);
+		const pilcomayoDialog = await screen.findByRole("dialog");
+		expect(within(pilcomayoDialog).getByText(/7\.20\s*m/i)).toBeInTheDocument();
+		expect(
+			within(pilcomayoDialog).getByText("7.20 (en metros)"),
+		).toBeInTheDocument();
+	});
+
+	it("displays river levels in per-river tabs as compact cards with name, level and reading date, and zero R4 filter controls", async () => {
+		const user = userEvent.setup();
+		const { container } = renderWithMapConfig(null);
+
+		const aside = await screen.findByRole("complementary", {
+			name: "Niveles del río",
+		});
+		expect(within(aside).queryByText(/Actualizado:/)).not.toBeInTheDocument();
+
+		const paraguayTab = await within(aside).findByRole("tab", {
+			name: "Río Paraguay",
+		});
+		const pilcomayoTab = within(aside).getByRole("tab", {
+			name: "Río Pilcomayo",
+		});
+		expect(paraguayTab).toHaveAttribute("aria-selected", "true");
+		expect(pilcomayoTab).toHaveAttribute("aria-selected", "false");
+
+		const listItems = await within(aside).findAllByRole("listitem");
+		expect(listItems).toHaveLength(8);
+		expect(within(aside).getByText("Concepción")).toBeInTheDocument();
+		expect(within(aside).getByTestId("river-panel-paraguay")).toHaveAttribute(
+			"data-state",
+			"active",
+		);
+		expect(within(aside).getByTestId("river-panel-pilcomayo")).toHaveAttribute(
+			"data-state",
+			"inactive",
+		);
+		expect(within(aside).getByTestId("river-panel-pilcomayo")).toHaveAttribute(
+			"aria-hidden",
+			"true",
+		);
+		const clorindaCard = within(aside).getByTestId(
+			"level-card-ina-puerto-pilcomayo-sat",
+		);
+		expect(clorindaCard).toHaveTextContent("Puerto Pilcomayo · SAT");
+		expect(clorindaCard).toHaveTextContent("7.20 m");
+		expect(clorindaCard).toHaveTextContent("13 dic · 14:00");
+		expect(clorindaCard.getAttribute("aria-label")).toContain(
+			"Acá, en Clorinda",
+		);
+		expect(clorindaCard.getAttribute("aria-label")).toContain(
+			"Desde ayer: +0.18 m",
+		);
+		expect(clorindaCard.getAttribute("aria-label")).toContain("Alerta");
+		expect(clorindaCard).not.toHaveTextContent("Desde ayer");
+		expect(aside.querySelectorAll("polyline")).toHaveLength(0);
+		expect(within(aside).queryByRole("img")).not.toBeInTheDocument();
+
+		await user.click(pilcomayoTab);
+		expect(pilcomayoTab).toHaveAttribute("aria-selected", "true");
+		expect(within(aside).getByTestId("river-panel-pilcomayo")).toHaveAttribute(
+			"data-state",
+			"active",
+		);
+		expect(within(aside).getByTestId("river-panel-paraguay")).toHaveAttribute(
+			"data-state",
+			"inactive",
+		);
+		expect(
+			await within(aside).findAllByRole("listitem"),
+		).toHaveLength(2);
+		expect(within(aside).getByText("Misión La Paz")).toBeInTheDocument();
+		const misionCard = within(aside).getByTestId(
+			"level-card-ina-mision-la-paz",
+		);
+		expect(misionCard).toHaveTextContent("5.15 m");
+		expect(misionCard).toHaveTextContent("13 dic · 09:00");
+		expect(misionCard.getAttribute("aria-label")).toContain(
+			"Río arriba · nos avisa con tiempo",
+		);
+		expect(misionCard.getAttribute("aria-label")).toContain(
+			"En la semana: +1.25 m",
+		);
+		expect(misionCard.getAttribute("aria-label")).toContain("Viene subiendo");
+		expect(misionCard.getAttribute("aria-label")).toContain(
+			"Ojo: viene la crecida",
+		);
+		expect(misionCard).not.toHaveTextContent("En la semana");
+
+		// R4 exclusion: strictly zero filter inputs, searchboxes, comboboxes, or date pickers
+		expect(screen.queryByRole("searchbox")).toBeNull();
+		expect(screen.queryByRole("combobox")).toBeNull();
+		expect(screen.queryByRole("textbox")).toBeNull();
+		expect(container.querySelectorAll("input, select").length).toBe(0);
+
+		// Clicking upstream trend card opens its StationDetailDrawer
+		await user.click(screen.getByTestId("level-card-ina-mision-la-paz"));
+		const dialog = await screen.findByRole("dialog");
+		expect(
+			within(dialog).getByText("Misión La Paz (Upstream Pilcomayo)"),
+		).toBeInTheDocument();
+		await user.click(
+			within(dialog).getByRole("button", {
+				name: "Cerrar detalle de estación",
+			}),
+		);
+		await waitFor(() => {
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		});
+
+		// Clicking an edge indicator opens its StationDetailDrawer
+		await user.click(screen.getByTestId("edge-indicator-ina-formosa-sat"));
+		const formosaDialog = await screen.findByRole("dialog");
+		expect(
+			within(formosaDialog).getByText("Puerto Formosa"),
+		).toBeInTheDocument();
+		await user.click(
+			within(formosaDialog).getByRole("button", {
+				name: "Cerrar detalle de estación",
+			}),
+		);
+
+		// Collapse toggle collapses and expands the levels panel
+		const toggleButton = within(aside).getByRole("button", {
+			name: "Contraer panel de niveles",
+		});
+		expect(toggleButton).toHaveAttribute("aria-expanded", "true");
+		await user.click(toggleButton);
+		expect(toggleButton).toHaveAttribute("aria-expanded", "false");
+		expect(
+			within(aside).queryByTestId("level-card-ina-mision-la-paz"),
+		).not.toBeInTheDocument();
+	});
+
+	it("shows 1-point and flat 7-day trends as dates without NaN and supports window resize fallback", async () => {
+		const user = userEvent.setup();
+		vi.stubGlobal("ResizeObserver", undefined);
+		const snapshot = buildSampleSnapshot();
+		snapshot.upstreamTrends[0].points = [
+			{ observedAt: "2026-12-13T12:00:00.000Z", levelMeters: 4.5 },
+		];
+		snapshot.upstreamTrends[1].points = [
+			{ observedAt: "2026-12-10T12:00:00.000Z", levelMeters: 2.8 },
+			{ observedAt: "2026-12-13T12:00:00.000Z", levelMeters: 2.8 },
+		];
+		fetchMock.mockResolvedValueOnce(
+			new Response(JSON.stringify(snapshot), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			}),
+		);
+
+		renderWithMapConfig(null);
+
+		const aside = await screen.findByRole("complementary", {
+			name: "Niveles del río",
+		});
+		const concepcionCard = await within(aside).findByTestId(
+			"level-card-dmh-concepcion",
+		);
+		expect(concepcionCard).toHaveTextContent("2.80 m");
+		expect(concepcionCard).toHaveTextContent("13 dic · 09:00");
+
+		await user.click(
+			within(aside).getByRole("tab", { name: "Río Pilcomayo" }),
+		);
+		const misionCard = await within(aside).findByTestId(
+			"level-card-ina-mision-la-paz",
+		);
+		expect(misionCard).toHaveTextContent("5.15 m");
+		expect(misionCard).toHaveTextContent("13 dic · 09:00");
+		expect(aside.querySelectorAll("polyline")).toHaveLength(0);
+		expect(aside.textContent).not.toContain("NaN");
+
+		act(() => {
+			window.dispatchEvent(new Event("resize"));
+		});
+		expect(useMapStore.getState().containerSize).toEqual({
+			width: 1024,
+			height: 768,
+		});
+	});
+
+	it("handles cold-DB pending state and fetch errors gracefully without blocking map rendering", async () => {
+		fetchMock.mockResolvedValueOnce(
+			new Response(JSON.stringify(buildColdDbSnapshot()), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			}),
+		);
+
+		const user = userEvent.setup();
+		renderWithMapConfig("https://example.com/clorinda.pmtiles");
+
+		const aside = await screen.findByRole("complementary", {
+			name: "Niveles del río",
+		});
+		expect(
+			await within(aside).findAllByText("Sin medición"),
+		).toHaveLength(10);
+		expect(
+			within(aside).getByTestId("level-card-dmh-concepcion"),
+		).toHaveTextContent("S/D");
+
+		const asuncionMarker = await screen.findByTestId(
+			"station-marker-dmh-asuncion",
+		);
+		expect(asuncionMarker).toHaveTextContent("S/D");
+		await user.click(asuncionMarker);
+
+		const dialog = await screen.findByRole("dialog");
+		expect(
+			within(dialog).getByText(/Sin lectura disponible aún/),
+		).toBeInTheDocument();
+		await user.click(
+			within(dialog).getByRole("button", {
+				name: "Cerrar detalle de estación",
+			}),
+		);
+
+		// Also verify fetch failure state shows alert without crashing map region
+		fetchMock.mockRejectedValueOnce(new Error("Fallo de red"));
+		renderWithMapConfig(null);
+		expect(await screen.findByRole("alert")).toHaveTextContent("Fallo de red");
+		expect(
+			screen.getAllByRole("region", {
+				name: "Mapa de Clorinda y zona aledaña",
+			}).length,
+		).toBeGreaterThan(0);
+	});
+
+	it("keeps edge indicators clear of measured RiverLevelsPanel HUD bounds and bounds horizontal indicator widths", async () => {
+		mapRegistry.zoom = 13.5;
+		mapRegistry.bounds = [-57.75, -25.31, -57.68, -25.26];
+
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+			function (this: HTMLElement) {
+				if (this.tagName === "ASIDE") {
+					return {
+						width: 320,
+						height: 356,
+						top: 12,
+						left: 12,
+						right: 332,
+						bottom: 368,
+						x: 12,
+						y: 12,
+						toJSON: () => ({}),
+					};
+				}
+				return {
+					width: 1024,
+					height: 768,
+					top: 0,
+					left: 0,
+					right: 1024,
+					bottom: 768,
+					x: 0,
+					y: 0,
+					toJSON: () => ({}),
+				};
+			},
+		);
+
+		renderWithMapConfig("https://example.com/clorinda.pmtiles");
+
+		const edgeGroup = await screen.findByRole("group", {
+			name: "Indicadores de estaciones fuera del mapa",
+		});
+		const buttons = within(edgeGroup).getAllByRole("button");
+		expect(buttons.length).toBeGreaterThan(0);
+
+		for (const button of buttons) {
+			const x = Number.parseFloat(button.style.left);
+			const y = Number.parseFloat(button.style.top);
+			expect(Number.isFinite(x)).toBe(true);
+			expect(Number.isFinite(y)).toBe(true);
+			expect(button.style.transform).toContain("translate(");
+
+			const edge = button.getAttribute("data-edge");
+			if (edge === "top" || edge === "bottom") {
+				expect(button.className).toContain("max-w-36");
+				expect(x + 72).toBeLessThanOrEqual(944);
+			}
+
+			// Verify none of the edge indicators sit inside measured HUD [12, 332] x [12, 368]
+			const insideHud = x >= 12 && x <= 332 && y >= 12 && y <= 368;
+			expect(insideHud).toBe(false);
+		}
+	});
+
+	it("surfaces visible and accessible stale/error indicators on markers, edge indicators, and level cards during partial outage with cached readings", async () => {
+		const snapshot = buildSampleSnapshot();
+		snapshot.stations = snapshot.stations.map((station) => {
+			if (station.id === "dmh-asuncion") {
+				return {
+					...station,
+					syncStatus: "stale",
+					lastError: "Timeout temporal DMH Asunción",
+				};
+			}
+			if (station.id === "dmh-remanso") {
+				return {
+					...station,
+					syncStatus: "error",
+					lastError: "Error de correlación DMH",
+				};
+			}
+			if (station.id === "dmh-villeta") {
+				return {
+					...station,
+					syncStatus: "stale",
+					lastError: "Timeout temporal DMH Villeta",
+				};
+			}
+			if (station.id === "ina-formosa-sat") {
+				return {
+					...station,
+					syncStatus: "error",
+					lastError: "HTTP 503 INA Formosa",
+				};
+			}
+			if (station.id === "ina-villa-guemes") {
+				return {
+					...station,
+					reading: null,
+					syncStatus: "error",
+					lastError: "HTTP 503 INA Güemes",
+				};
+			}
+			if (station.id === "dmh-concepcion") {
+				return {
+					...station,
+					syncStatus: "stale",
+					lastError: "Timeout temporal DMH Concepción",
+				};
+			}
+			return station;
+		});
+
+		fetchMock.mockResolvedValueOnce(
+			new Response(JSON.stringify(snapshot), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			}),
+		);
+
+		renderWithMapConfig("https://example.com/clorinda.pmtiles");
+
+		const asuncionMarker = await screen.findByTestId(
+			"station-marker-dmh-asuncion",
+		);
+		expect(asuncionMarker).toHaveTextContent("3.12 m");
+		expect(asuncionMarker).toHaveTextContent("Desactualizado");
+		expect(asuncionMarker.getAttribute("aria-label")).toContain(
+			"Desactualizado",
+		);
+
+		const remansoMarker = screen.getByTestId("station-marker-dmh-remanso");
+		expect(remansoMarker).toHaveTextContent("3.12 m");
+		expect(remansoMarker).toHaveTextContent("Error de sincronización");
+		expect(remansoMarker.getAttribute("aria-label")).toContain(
+			"Error de sincronización",
+		);
+
+		const villetaEdge = screen.getByTestId("edge-indicator-dmh-villeta");
+		expect(villetaEdge).toHaveTextContent("2.95 m");
+		expect(villetaEdge).toHaveTextContent("Desactualizado");
+		expect(villetaEdge.getAttribute("aria-label")).toContain("Desactualizado");
+
+		const formosaEdge = screen.getByTestId("edge-indicator-ina-formosa-sat");
+		expect(formosaEdge).toHaveTextContent("3.40 m");
+		expect(formosaEdge).toHaveTextContent("Error de sincronización");
+		expect(formosaEdge.getAttribute("aria-label")).toContain(
+			"Error de sincronización",
+		);
+
+		// When reading is null, levelText already shows sync status without duplicating the badge
+		const guemesEdge = screen.getByTestId("edge-indicator-ina-villa-guemes");
+		expect(
+			within(guemesEdge).getAllByText("Error de sincronización"),
+		).toHaveLength(1);
+
+		const user = userEvent.setup();
+		const paraguayTrendCard = screen.getByTestId(
+			"level-card-dmh-concepcion",
+		);
+		expect(paraguayTrendCard).toHaveTextContent("2.80 m");
+		expect(paraguayTrendCard.getAttribute("aria-label")).toContain(
+			"Desactualizado",
+		);
+		expect(paraguayTrendCard).not.toHaveTextContent("Desactualizado");
+
+		// Healthy "ok" stations stay clean without degraded sync badges
+		const pilcomayoMarker = screen.getByTestId(
+			"station-marker-ina-puerto-pilcomayo-sat",
+		);
+		expect(pilcomayoMarker).not.toHaveTextContent("Desactualizado");
+		expect(pilcomayoMarker).not.toHaveTextContent("Error de sincronización");
+
+		await user.click(screen.getByRole("tab", { name: "Río Pilcomayo" }));
+		const pilcomayoTrendCard = screen.getByTestId(
+			"level-card-ina-mision-la-paz",
+		);
+		expect(pilcomayoTrendCard).not.toHaveTextContent("Desactualizado");
+		expect(pilcomayoTrendCard.getAttribute("aria-label")).not.toContain(
+			"Desactualizado",
+		);
+		expect(pilcomayoTrendCard.getAttribute("aria-label")).not.toContain(
+			"Error de sincronización",
+		);
+	});
+
+	it("renders StationDetailDrawer correlated-station attribution when isProxied is true and proxyNote is null or blank", () => {
+		const remanso = buildSampleSnapshot().stations.find(
+			(s) => s.id === "dmh-remanso",
+		);
+		expect(remanso).toBeDefined();
+		if (!remanso) {
+			return;
+		}
+
+		const { rerender } = render(
+			<StationDetailDrawer
+				station={{ ...remanso, proxyNote: null }}
+				proxySourceStationName="Asunción"
+				onClose={vi.fn()}
+			/>,
+		);
+
+		const note = screen.getByRole("note", {
+			name: "Nota de estación correlacionada",
+		});
+		expect(note).toHaveTextContent("Estación correlacionada (fuente: Asunción)");
+		expect(note.querySelector('p[lang="en"]')).toBeNull();
+
+		rerender(
+			<StationDetailDrawer
+				station={{ ...remanso, proxyNote: "   " }}
+				proxySourceStationName={null}
+				onClose={vi.fn()}
+			/>,
+		);
+
+		const fallbackNote = screen.getByRole("note", {
+			name: "Nota de estación correlacionada",
+		});
+		expect(fallbackNote).toHaveTextContent(
+			"Estación correlacionada (fuente: dmh-asuncion)",
+		);
+		expect(fallbackNote.querySelector('p[lang="en"]')).toBeNull();
+	});
+
+	it("renders -0 in-memory readings without negative zero in StationDetailDrawer (m and cm)", () => {
+		const guemes = buildSampleSnapshot().stations.find(
+			(s) => s.id === "ina-villa-guemes",
+		)!;
+
+		const { rerender } = render(
+			<StationDetailDrawer
+				station={{
+					...guemes,
+					reading: {
+						...guemes.reading!,
+						levelMeters: -0,
+						rawValue: -0,
+						rawUnit: "m",
+						dailyDeltaMeters: -0,
+						alertMarginMeters: -0,
+					},
+				}}
+				onClose={vi.fn()}
+			/>,
+		);
+
+		const dialog = screen.getByRole("dialog");
+		expect(dialog.textContent).not.toContain("-0.00");
+		expect(within(dialog).getByText("0.00 (en metros)")).toBeInTheDocument();
+
+		rerender(
+			<StationDetailDrawer
+				station={{
+					...guemes,
+					reading: {
+						...guemes.reading!,
+						levelMeters: -0,
+						rawValue: -0,
+						rawUnit: "cm",
+						dailyDeltaMeters: -0,
+						alertMarginMeters: null,
+					},
+				}}
+				onClose={vi.fn()}
+			/>,
+		);
+
+		expect(dialog.textContent).not.toContain("-0 cm");
+		expect(dialog.textContent).not.toContain("-0.00");
+		expect(within(dialog).getByText("0 cm")).toBeInTheDocument();
+	});
+
+	it("shows the mobile bottom bar and opens levels/settings sheets on compact viewports", async () => {
+		const user = userEvent.setup();
+		vi.stubGlobal(
+			"matchMedia",
+			vi.fn((query: string) => ({
+				matches: query === "(max-width: 639px)",
+				media: query,
+				onchange: null,
+				addEventListener: vi.fn(),
+				removeEventListener: vi.fn(),
+				addListener: vi.fn(),
+				removeListener: vi.fn(),
+				dispatchEvent: vi.fn(),
+			})),
+		);
+
+		renderWithMapConfig("https://example.com/clorinda.pmtiles");
+
+		expect(
+			screen.queryByRole("complementary", {
+				name: "Niveles del río",
+			}),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: /Cambiar tema/i }),
+		).not.toBeInTheDocument();
+
+		const bottomBar = await screen.findByTestId("mobile-bottom-bar");
+		const levelsTab = within(bottomBar).getByRole("button", {
+			name: "Niveles",
+		});
+		const settingsTab = within(bottomBar).getByRole("button", {
+			name: "Ajustes",
+		});
+		const addButton = within(bottomBar).getByRole("button", {
+			name: "Agregar punto en el mapa",
+		});
+		expect(levelsTab).toHaveAttribute("aria-pressed", "false");
+		expect(settingsTab).toHaveAttribute("aria-pressed", "false");
+
+		const remansoMarker = await screen.findByTestId(
+			"station-marker-dmh-remanso",
+		);
+		expect(remansoMarker.textContent?.trim()).toBe("3.12 m");
+		expect(remansoMarker).not.toHaveTextContent("Puente Remanso");
+		expect(remansoMarker.getAttribute("aria-label")).toContain(
+			"Puente Remanso",
+		);
+		expect(remansoMarker.className).toContain("rounded-full");
+		expect(remansoMarker.className).toContain("min-h-11");
+		expect(remansoMarker.className).toContain("w-max");
+		expect(within(remansoMarker).getByText("3.12 m")).toHaveClass(
+			"whitespace-nowrap",
+		);
+		expect(
+			document.querySelectorAll('[data-testid^="edge-indicator-"]'),
+		).toHaveLength(0);
+
+		await user.click(addButton);
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(levelsTab).toHaveAttribute("aria-pressed", "false");
+
+		await user.click(levelsTab);
+		expect(levelsTab).toHaveAttribute("aria-pressed", "true");
+		const levelsDialog = await screen.findByRole("dialog");
+		expect(
+			within(levelsDialog).getByText("Niveles del río"),
+		).toBeInTheDocument();
+		expect(
+			within(levelsDialog).queryByText(/Actualizado:/),
+		).not.toBeInTheDocument();
+		expect(
+			within(levelsDialog).getByRole("tab", { name: "Río Paraguay" }),
+		).toHaveAttribute("aria-selected", "true");
+		expect(
+			within(levelsDialog).getByTestId("level-card-dmh-concepcion"),
+		).toBeInTheDocument();
+
+		await user.click(
+			within(levelsDialog).getByRole("tab", { name: "Río Pilcomayo" }),
+		);
+		const pilcomayoCard = within(levelsDialog).getByTestId(
+			"level-card-ina-mision-la-paz",
+		);
+		expect(pilcomayoCard).toBeInTheDocument();
+		expect(pilcomayoCard).toHaveTextContent("5.15 m");
+		expect(pilcomayoCard).toHaveTextContent("13 dic · 09:00");
+		expect(pilcomayoCard.getAttribute("aria-label")).toContain(
+			"viene la crecida",
+		);
+		expect(pilcomayoCard.getAttribute("aria-label")).toContain("Río arriba");
+		expect(pilcomayoCard).not.toHaveTextContent("Ojo: viene la crecida");
+
+		await user.click(levelsTab);
+		await waitFor(() => {
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		});
+		expect(levelsTab).toHaveAttribute("aria-pressed", "false");
+
+		await user.click(settingsTab);
+		expect(settingsTab).toHaveAttribute("aria-pressed", "true");
+		const settingsDialog = await screen.findByRole("dialog");
+		expect(within(settingsDialog).getByText("Ajustes")).toBeInTheDocument();
+		const darkRadio = within(settingsDialog).getByRole("radio", {
+			name: /Oscuro/,
+		});
+		expect(darkRadio).toHaveAttribute("aria-checked", "false");
+		await user.click(darkRadio);
+		expect(useThemeStore.getState().theme).toBe("dark");
+		expect(document.documentElement.classList.contains("dark")).toBe(true);
+		expect(darkRadio).toHaveAttribute("aria-checked", "true");
+
+		const systemRadio = within(settingsDialog).getByRole("radio", {
+			name: /Sistema/,
+		});
+		await user.click(systemRadio);
+		expect(useThemeStore.getState().theme).toBe("system");
+		expect(document.documentElement.classList.contains("dark")).toBe(false);
+
+		await user.click(levelsTab);
+		const levelsDialog2 = await screen.findByRole("dialog");
+		expect(
+			within(levelsDialog2).getByText("Niveles del río"),
+		).toBeInTheDocument();
+		expect(
+			within(levelsDialog2).getByRole("tab", { name: "Río Pilcomayo" }),
+		).toHaveAttribute("aria-selected", "true");
+		await user.click(
+			within(levelsDialog2).getByTestId("level-card-ina-mision-la-paz"),
+		);
+		await waitFor(() => {
+			expect(
+				screen.queryByTestId("level-card-ina-mision-la-paz"),
+			).not.toBeInTheDocument();
+		});
+		const stationDialogFromCard = await screen.findByRole("dialog");
+		expect(
+			within(stationDialogFromCard).getByText("Variación diaria"),
+		).toBeInTheDocument();
+		await user.click(
+			within(stationDialogFromCard).getByRole("button", {
+				name: "Cerrar detalle de estación",
+			}),
+		);
+		await waitFor(() => {
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		});
+
+		await user.click(remansoMarker);
+		const dialog = await screen.findByRole("dialog");
+		expect(
+			document.querySelector('[data-slot="drawer-popup"]'),
+		).toHaveAttribute("data-swipe-axis", "y");
+		expect(within(dialog).getByText("Variación diaria")).toBeInTheDocument();
+		expect(
+			within(dialog).queryByText("Referencia correlacionada"),
+		).not.toBeInTheDocument();
+		expect(
+			within(dialog).getByText(/Estación correlacionada \(fuente:/),
+		).toBeInTheDocument();
+
+		const details = dialog.querySelector("details");
+		expect(details).not.toBeNull();
+		expect(details).not.toHaveAttribute("open");
+		expect(within(details!).getByText("Detalle técnico")).toBeInTheDocument();
+		expect(within(details!).getByText("312 cm")).toBeInTheDocument();
+		expect(within(details!).getByText(/DMH_ANNP_ZERO/)).toBeInTheDocument();
+		expect(within(details!).getByText("DMH Paraguay")).toBeInTheDocument();
+		expect(
+			within(details!).getByText("Niveles de referencia oficiales"),
+		).toBeInTheDocument();
+
+		await user.click(
+			within(dialog).getByRole("button", {
+				name: "Cerrar detalle de estación",
+			}),
+		);
+		await waitFor(() => {
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		});
+
+		act(() => {
+			mapRegistry.zoom = 13.5;
+			mapRegistry.bounds = [-57.75, -25.31, -57.68, -25.26];
+			mapRegistry.lastInstance?.emit("move");
+		});
+
+		await waitFor(() => {
+			expect(
+				screen.queryByTestId("edge-indicator-dmh-remanso"),
+			).not.toBeInTheDocument();
+		});
+		expect(
+			document.querySelectorAll('[data-testid^="edge-indicator-"]'),
+		).toHaveLength(0);
+	});
+
+	it("covers low/evacuation flood icons, falling trends, TrendSparkline alert line, ResizeObserver HUD updates, 7.5d/8d out-of-window río arriba state, and missing-station trend guard", async () => {
+		const observerCallbacks: Array<() => void> = [];
+		class TriggerableResizeObserver {
+			constructor(cb: () => void) {
+				observerCallbacks.push(cb);
+			}
+			observe() {}
+			disconnect() {}
+			unobserve() {}
+		}
+		vi.stubGlobal("ResizeObserver", TriggerableResizeObserver);
+
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+			function (this: HTMLElement) {
+				if (this.tagName === "ASIDE") {
+					return {
+						width: 320,
+						height: 356,
+						top: 12,
+						left: 12,
+						right: 332,
+						bottom: 368,
+						x: 12,
+						y: 12,
+						toJSON: () => ({}),
+					};
+				}
+				return {
+					width: 1024,
+					height: 768,
+					top: 0,
+					left: 0,
+					right: 1024,
+					bottom: 768,
+					x: 0,
+					y: 0,
+					toJSON: () => ({}),
+				};
+			},
+		);
+
+		const snapshot = buildSampleSnapshot();
+		snapshot.stations = snapshot.stations.map((station) => {
+			if (station.id === "dmh-asuncion") {
+				return {
+					...station,
+					reading: { ...station.reading!, floodStatus: "low" },
+				};
+			}
+			if (station.id === "ina-puerto-pilcomayo-pna") {
+				return {
+					...station,
+					reading: { ...station.reading!, floodStatus: "evacuation" },
+				};
+			}
+			return station;
+		});
+		snapshot.upstreamTrends[0].points = [
+			{ observedAt: "2026-12-07T12:00:00.000Z", levelMeters: 4.9 },
+			{ observedAt: "2026-12-13T12:00:00.000Z", levelMeters: 5.8 },
+		];
+		snapshot.upstreamTrends[1].trendDirection = "falling";
+		snapshot.upstreamTrends[1].deltaMeters = -0.35;
+
+		fetchMock.mockResolvedValueOnce(
+			new Response(JSON.stringify(snapshot), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			}),
+		);
+
+		const { unmount } = renderWithMapConfig("https://example.com/clorinda.pmtiles");
+
+		const asuncionMarker = await screen.findByTestId(
+			"station-marker-dmh-asuncion",
+		);
+		expect(asuncionMarker.getAttribute("aria-label")).toContain("Aguas bajas");
+		const pnaMarker = screen.getByTestId(
+			"station-marker-ina-puerto-pilcomayo-pna",
+		);
+		expect(pnaMarker.getAttribute("aria-label")).toContain("Evacuación");
+
+		const aside = screen.getByRole("complementary", {
+			name: "Niveles del río",
+		});
+		const concepcionCard = within(aside).getByTestId(
+			"level-card-dmh-concepcion",
+		);
+		expect(concepcionCard.getAttribute("aria-label")).toContain(
+			"Viene bajando",
+		);
+		expect(concepcionCard).not.toHaveTextContent("Viene bajando");
+		expect(aside.querySelectorAll("polyline")).toHaveLength(0);
+
+		// Trigger ResizeObserver callback on RiverLevelsPanel
+		act(() => {
+			for (const cb of observerCallbacks) {
+				cb();
+			}
+		});
+
+		// Render RiverLevelsPanel without onBoundsChange and with 7.5d/8d out-of-window reading
+		const mlpStation = snapshot.stations.find(
+			(s) => s.id === "ina-mision-la-paz",
+		)!;
+		const { unmount: unmountPanel } = render(
+			<RiverLevelsPanel
+				upstreamTrends={[
+					{
+						...snapshot.upstreamTrends[0],
+						latestLevelMeters: null,
+						earliestLevelMeters: null,
+						deltaMeters: null,
+						trendDirection: null,
+						floodRiseApproaching: false,
+						points: [],
+					},
+				]}
+				stations={[
+					{
+						...mlpStation,
+						reading: {
+							...mlpStation.reading!,
+							levelMeters: 5.8,
+							observedAt: "2026-12-06T07:00:00.000Z",
+						},
+					},
+				]}
+				isLoading={false}
+				isError={false}
+				errorMessage={null}
+				lastSuccessfulSyncAt={snapshot.lastSuccessfulSyncAt}
+				onSelectStation={vi.fn()}
+			/>,
+		);
+		const directAside = screen.getAllByRole("complementary", {
+			name: "Niveles del río",
+		})[1]!;
+		expect(within(directAside).getByText("5.80 m")).toBeInTheDocument();
+		expect(within(directAside).getByText("6 dic · 04:00")).toBeInTheDocument();
+		expect(
+			within(directAside)
+				.getByTestId("level-card-ina-mision-la-paz")
+				.getAttribute("aria-label"),
+		).toContain("Sin comparación esta semana");
+
+		// A trend without its station in the snapshot renders no card and no drawer
+		unmountPanel();
+		unmount();
+		const missingStationSnapshot = buildSampleSnapshot();
+		missingStationSnapshot.stations = missingStationSnapshot.stations.filter(
+			(s) => s.id !== "ina-mision-la-paz",
+		);
+		fetchMock.mockResolvedValueOnce(
+			new Response(JSON.stringify(missingStationSnapshot), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			}),
+		);
+		const user = userEvent.setup();
+		renderWithMapConfig("https://example.com/clorinda.pmtiles");
+		await screen.findByTestId("level-card-dmh-concepcion");
+		await user.click(screen.getByRole("tab", { name: "Río Pilcomayo" }));
+		expect(screen.getByTestId("level-card-ina-villa-guemes")).toBeInTheDocument();
+		expect(
+			screen.queryByTestId("level-card-ina-mision-la-paz"),
+		).not.toBeInTheDocument();
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+});
