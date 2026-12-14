@@ -2,9 +2,11 @@ import type { z } from "zod";
 import {
 	apiErrorResponseSchema,
 	type HealthResponse,
-	healthResponseSchema,
 	type HelloResponse,
+	type HydrometrySnapshotResponse,
+	healthResponseSchema,
 	helloResponseSchema,
+	hydrometrySnapshotResponseSchema,
 	type SystemSettingResponse,
 	systemSettingResponseSchema,
 } from "../../shared/api";
@@ -68,5 +70,15 @@ export function upsertSystemSetting(
 			body: JSON.stringify({ value }),
 			signal,
 		},
+	);
+}
+
+export function getHydrometrySnapshot(
+	signal?: AbortSignal,
+): Promise<HydrometrySnapshotResponse> {
+	return fetchJson(
+		"/api/hydrometry/snapshot",
+		hydrometrySnapshotResponseSchema,
+		{ signal },
 	);
 }

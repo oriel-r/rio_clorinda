@@ -4,11 +4,25 @@ import type {
 	GeoJsonSourceData,
 	SelectedMapFeature,
 } from "@/features/map/layers.types";
-import { CLORINDA_DEFAULT_ZOOM } from "@/features/map/map.config";
+import {
+	CLORINDA_CENTER,
+	CLORINDA_DEFAULT_ZOOM,
+} from "@/features/map/map.config";
+import {
+	computeMercatorViewportBounds,
+	DEFAULT_VIEWPORT_SIZE,
+	isValidViewportBounds,
+	sanitizeCenter,
+	type ViewportBounds,
+	type ViewportSize,
+} from "@/features/map/map.projection";
 
 export interface MapViewportState {
 	zoom: number;
 	bearing: number;
+	center?: readonly [number, number];
+	bounds?: ViewportBounds;
+	containerSize?: ViewportSize;
 }
 
 interface MapStoreState {
@@ -17,6 +31,9 @@ interface MapStoreState {
 	isReady: boolean;
 	zoom: number;
 	bearing: number;
+	center: readonly [number, number];
+	bounds: ViewportBounds;
+	containerSize: ViewportSize;
 	error: string | null;
 	registerLayer: (definition: CustomMapLayerDefinition) => void;
 	unregisterLayer: (layerId: string) => void;
@@ -38,14 +55,44 @@ function clampOpacity(opacity: number): number {
 	return Math.min(1, Math.max(0, opacity));
 }
 
+const INITIAL_BOUNDS: ViewportBounds = computeMercatorViewportBounds(
+	CLORINDA_CENTER,
+	CLORINDA_DEFAULT_ZOOM,
+	0,
+	DEFAULT_VIEWPORT_SIZE,
+);
+
 const INITIAL_STATE = {
 	layers: {} as Record<string, CustomMapLayerDefinition>,
 	selectedFeature: null as SelectedMapFeature | null,
 	isReady: false,
 	zoom: CLORINDA_DEFAULT_ZOOM,
 	bearing: 0,
+	center: CLORINDA_CENTER,
+	bounds: INITIAL_BOUNDS,
+	containerSize: { width: 0, height: 0 } as ViewportSize,
 	error: null as string | null,
 };
+
+function sanitizeContainerSize(
+	size: ViewportSize | undefined,
+	fallback: ViewportSize,
+): ViewportSize {
+	if (
+		size &&
+		Number.isFinite(size.width) &&
+		size.width >= 0 &&
+		Number.isFinite(size.height) &&
+		size.height >= 0
+	) {
+		return { width: size.width, height: size.height };
+	}
+	return fallback;
+}
+
+function areBoundsEqual(a: ViewportBounds, b: ViewportBounds): boolean {
+	return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
+}
 
 export const useMapStore = create<MapStoreState>((set) => ({
 	...INITIAL_STATE,
@@ -153,14 +200,54 @@ export const useMapStore = create<MapStoreState>((set) => ({
 			};
 		}),
 	setSelectedFeature: (selectedFeature) => set({ selectedFeature }),
-	setViewportState: ({ zoom, bearing }) =>
+	setViewportState: (viewport) =>
 		set((state) => {
-			if (state.zoom === zoom && state.bearing === bearing) {
+			const nextZoom = Number.isFinite(viewport.zoom)
+				? viewport.zoom
+				: state.zoom;
+			const nextBearing = Number.isFinite(viewport.bearing)
+				? viewport.bearing
+				: state.bearing;
+			const nextCenter = viewport.center
+				? sanitizeCenter(viewport.center, state.center)
+				: state.center;
+			const nextContainerSize = sanitizeContainerSize(
+				viewport.containerSize,
+				state.containerSize,
+			);
+			const nextBounds = isValidViewportBounds(viewport.bounds)
+				? viewport.bounds
+				: computeMercatorViewportBounds(
+						nextCenter,
+						nextZoom,
+						nextBearing,
+						nextContainerSize,
+					);
+
+			if (
+				state.zoom === nextZoom &&
+				state.bearing === nextBearing &&
+				state.center[0] === nextCenter[0] &&
+				state.center[1] === nextCenter[1] &&
+				state.containerSize.width === nextContainerSize.width &&
+				state.containerSize.height === nextContainerSize.height &&
+				areBoundsEqual(state.bounds, nextBounds)
+			) {
 				return state;
 			}
-			return { zoom, bearing };
+			return {
+				zoom: nextZoom,
+				bearing: nextBearing,
+				center: nextCenter,
+				bounds: nextBounds,
+				containerSize: nextContainerSize,
+			};
 		}),
 	setReady: (isReady) => set({ isReady }),
 	setError: (error) => set({ error }),
-	reset: () => set({ ...INITIAL_STATE }),
+	reset: () =>
+		set({
+			...INITIAL_STATE,
+			containerSize: { ...INITIAL_STATE.containerSize },
+		}),
 }));
