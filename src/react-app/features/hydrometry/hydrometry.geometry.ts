@@ -59,6 +59,8 @@ export const DEFAULT_VERTICAL_EDGE_MIN_GAP = 52;
 export const DEFAULT_HORIZONTAL_EDGE_HALF_WIDTH = 72;
 export const DEFAULT_VERTICAL_EDGE_HALF_HEIGHT = 22;
 const HUD_EXCLUSION_MARGIN = 12;
+const INDICATOR_FOOTPRINT_GAP = 4;
+const INDICATOR_FOOTPRINT_GAP_TIGHT = 1;
 
 export interface EdgeFootprintOptions {
 	horizontalHalfWidth?: number;
@@ -213,8 +215,23 @@ export function resolveDefaultTopLeftHudExclusion(
 	const { width, height } = sanitizeViewportSize(size);
 	const left = 12;
 	const top = 12;
-	const panelWidth =
-		width >= 640 ? 320 : Math.max(160, Math.min(336, width - 84));
+
+	if (width < 640) {
+		const panelWidth = Math.max(160, width - 24);
+		const maxExpandedHeight = Math.max(
+			96,
+			Math.min(352, Math.round(height * 0.55)),
+		);
+		const panelHeight = expanded ? maxExpandedHeight : 64;
+		return {
+			left,
+			top,
+			right: left + panelWidth,
+			bottom: top + panelHeight,
+		};
+	}
+
+	const panelWidth = 320;
 	const maxExpandedHeight = Math.max(120, height - 128);
 	const panelHeight = expanded ? Math.min(356, maxExpandedHeight) : 68;
 	return {
@@ -324,6 +341,15 @@ function resolveHorizontalBounds(
 	return { hMin, hMax };
 }
 
+function resolveVerticalBounds(
+	box: { xMin: number; xMax: number; yMin: number; yMax: number },
+	verticalHalfHeight: number,
+): { vMin: number; vMax: number } {
+	const vMin = Math.min(box.yMax, box.yMin + verticalHalfHeight);
+	const vMax = Math.max(vMin, box.yMax - verticalHalfHeight);
+	return { vMin, vMax };
+}
+
 function applyExclusionRects(
 	x: number,
 	y: number,
@@ -335,11 +361,15 @@ function applyExclusionRects(
 	const hHalf = sanitizeFootprintValue(footprint?.horizontalHalfWidth);
 	const vHalf = sanitizeFootprintValue(footprint?.verticalHalfHeight);
 	const { hMin, hMax } = resolveHorizontalBounds(box, hHalf);
+	const { vMin, vMax } = resolveVerticalBounds(box, vHalf);
 	const initialX =
 		edge === "top" || edge === "bottom"
 			? clampEdgeCoordinate(x, hMin, hMax)
 			: clampEdgeCoordinate(x, box.xMin, box.xMax);
-	const initialY = clampEdgeCoordinate(y, box.yMin, box.yMax);
+	const initialY =
+		edge === "left" || edge === "right"
+			? clampEdgeCoordinate(y, vMin, vMax)
+			: clampEdgeCoordinate(y, box.yMin, box.yMax);
 
 	if (!exclusionRects || exclusionRects.length === 0) {
 		return { x: initialX, y: initialY, edge };
@@ -387,18 +417,18 @@ function applyExclusionRects(
 			}
 		} else {
 			const bottomY = rect.bottom + HUD_EXCLUSION_MARGIN + vHalf;
-			if (bottomY <= box.yMax) {
+			if (bottomY <= vMax) {
 				sameEdgeCandidates.push({
 					x: initialX,
-					y: clampEdgeCoordinate(bottomY, box.yMin, box.yMax),
+					y: clampEdgeCoordinate(bottomY, vMin, vMax),
 					edge,
 				});
 			}
 			const topY = rect.top - HUD_EXCLUSION_MARGIN - vHalf;
-			if (topY >= box.yMin) {
+			if (topY >= vMin) {
 				sameEdgeCandidates.push({
 					x: initialX,
-					y: clampEdgeCoordinate(topY, box.yMin, box.yMax),
+					y: clampEdgeCoordinate(topY, vMin, vMax),
 					edge,
 				});
 			}
@@ -424,7 +454,11 @@ function applyExclusionRects(
 	// shift cleanly onto an unobstructed perimeter edge.
 	const fallbackCandidates: Array<{ x: number; y: number; edge: ViewportEdge }> =
 		[];
-	const sideYCoords = new Set<number>([initialY, box.yMin, box.yMax]);
+	const sideYCoords = new Set<number>([
+		clampEdgeCoordinate(initialY, vMin, vMax),
+		vMin,
+		vMax,
+	]);
 	const horizXCoords = new Set<number>([
 		clampEdgeCoordinate(initialX, hMin, hMax),
 		hMin,
@@ -441,12 +475,12 @@ function applyExclusionRects(
 			horizXCoords.add(clampEdgeCoordinate(leftX, hMin, hMax));
 		}
 		const bottomY = rect.bottom + HUD_EXCLUSION_MARGIN + vHalf;
-		if (bottomY <= box.yMax) {
-			sideYCoords.add(clampEdgeCoordinate(bottomY, box.yMin, box.yMax));
+		if (bottomY <= vMax) {
+			sideYCoords.add(clampEdgeCoordinate(bottomY, vMin, vMax));
 		}
 		const topY = rect.top - HUD_EXCLUSION_MARGIN - vHalf;
-		if (topY >= box.yMin) {
-			sideYCoords.add(clampEdgeCoordinate(topY, box.yMin, box.yMax));
+		if (topY >= vMin) {
+			sideYCoords.add(clampEdgeCoordinate(topY, vMin, vMax));
 		}
 	}
 
@@ -682,6 +716,47 @@ function subtractForbiddenIntervals(
 	return intervals;
 }
 
+interface ExclusionWithMargin {
+	rect: HudExclusionRect;
+	margin: number;
+}
+
+function buildForbiddenFromExclusions(
+	edge: ViewportEdge,
+	fixedCoord: number,
+	exclusions: readonly ExclusionWithMargin[],
+	padH: number,
+	padV: number,
+): Array<[number, number]> {
+	const isHorizontal = edge === "top" || edge === "bottom";
+	const forbidden: Array<[number, number]> = [];
+	for (const { rect, margin } of exclusions) {
+		if (!isValidExclusionRect(rect)) {
+			continue;
+		}
+		if (isHorizontal) {
+			const y0 = edge === "top" ? fixedCoord : fixedCoord - padV * 2;
+			const y1 = edge === "top" ? fixedCoord + padV * 2 : fixedCoord;
+			if (y1 >= rect.top && y0 <= rect.bottom) {
+				forbidden.push([
+					rect.left - margin - padH,
+					rect.right + margin + padH,
+				]);
+			}
+		} else {
+			const x0 = edge === "left" ? fixedCoord : fixedCoord - padH * 2;
+			const x1 = edge === "left" ? fixedCoord + padH * 2 : fixedCoord;
+			if (x1 >= rect.left && x0 <= rect.right) {
+				forbidden.push([
+					rect.top - margin - padV,
+					rect.bottom + margin + padV,
+				]);
+			}
+		}
+	}
+	return forbidden;
+}
+
 function resolveEdgeFreeIntervals(
 	edge: ViewportEdge,
 	fixedCoord: number,
@@ -691,51 +766,80 @@ function resolveEdgeFreeIntervals(
 	hHalf: number,
 	vHalf: number,
 ): Array<[number, number]> {
-	const isHorizontal = edge === "top" || edge === "bottom";
-	const buildForbidden = (padH: number, padV: number) => {
-		const forbidden: Array<[number, number]> = [];
-		for (const rect of exclusionRects) {
-			if (!isValidExclusionRect(rect)) {
-				continue;
-			}
-			if (isHorizontal) {
-				const y0 = edge === "top" ? fixedCoord : fixedCoord - padV * 2;
-				const y1 = edge === "top" ? fixedCoord + padV * 2 : fixedCoord;
-				if (y1 >= rect.top && y0 <= rect.bottom) {
-					forbidden.push([
-						rect.left - HUD_EXCLUSION_MARGIN - padH,
-						rect.right + HUD_EXCLUSION_MARGIN + padH,
-					]);
-				}
-			} else {
-				const x0 = edge === "left" ? fixedCoord : fixedCoord - padH * 2;
-				const x1 = edge === "left" ? fixedCoord + padH * 2 : fixedCoord;
-				if (x1 >= rect.left && x0 <= rect.right) {
-					forbidden.push([
-						rect.top - HUD_EXCLUSION_MARGIN - padV,
-						rect.bottom + HUD_EXCLUSION_MARGIN + padV,
-					]);
-				}
-			}
-		}
-		return forbidden;
-	};
+	const exclusions: ExclusionWithMargin[] = exclusionRects.map((rect) => ({
+		rect,
+		margin: HUD_EXCLUSION_MARGIN,
+	}));
 
 	const withFootprint = subtractForbiddenIntervals(
 		baseMin,
 		baseMax,
-		buildForbidden(hHalf, vHalf),
+		buildForbiddenFromExclusions(edge, fixedCoord, exclusions, hHalf, vHalf),
 	);
 	if (withFootprint.length > 0) {
 		return withFootprint;
 	}
 
-	const anchorOnly = subtractForbiddenIntervals(
+	return subtractForbiddenIntervals(
 		baseMin,
 		baseMax,
-		buildForbidden(0, 0),
+		buildForbiddenFromExclusions(edge, fixedCoord, exclusions, 0, 0),
 	);
-	return anchorOnly;
+}
+
+function computeIntervalCapacity(
+	interval: readonly [number, number],
+	requiredSpacing: number,
+): number {
+	const [a, b] = interval;
+	if (b < a) {
+		return 0;
+	}
+	if (requiredSpacing <= 0) {
+		return Number.POSITIVE_INFINITY;
+	}
+	return 1 + Math.floor((b - a) / requiredSpacing);
+}
+
+function distanceToInterval(
+	coord: number,
+	interval: readonly [number, number],
+): number {
+	const [a, b] = interval;
+	const clamped = Math.min(b, Math.max(a, coord));
+	return Math.abs(coord - clamped);
+}
+
+function getFixedCoordForEdge(
+	edge: ViewportEdge,
+	box: { xMin: number; xMax: number; yMin: number; yMax: number },
+): number {
+	switch (edge) {
+		case "top":
+			return box.yMin;
+		case "bottom":
+			return box.yMax;
+		case "left":
+			return box.xMin;
+		case "right":
+			return box.xMax;
+	}
+}
+
+function getSpillTargetOrder(
+	sourceEdge: ViewportEdge,
+	itemX: number,
+	box: { xMin: number; xMax: number; yMin: number; yMax: number },
+): ViewportEdge[] {
+	if (sourceEdge === "top" || sourceEdge === "bottom") {
+		const midX = (box.xMin + box.xMax) / 2;
+		const verticalOrder: ViewportEdge[] =
+			itemX < midX ? ["left", "right"] : ["right", "left"];
+		return [...verticalOrder, sourceEdge === "top" ? "bottom" : "top"];
+	}
+	const oppositeVertical: ViewportEdge =
+		sourceEdge === "right" ? "left" : "right";
+	return [oppositeVertical, "bottom", "top"];
 }
 
 export function deoverlapEdgeIndicators<T extends ClampedEdgePoint>(
@@ -801,102 +905,660 @@ export function deoverlapEdgeIndicators<T extends ClampedEdgePoint>(
 
 	const box = resolveClampBox(size, padding);
 	const { hMin, hMax } = resolveHorizontalBounds(box, horizontalHalfWidth);
+	const { vMin, vMax } = resolveVerticalBounds(box, verticalHalfHeight);
 
 	const indexed = items.map((item, originalIndex) => ({
 		item,
 		originalIndex,
 	}));
 	const output = new Array<T>(items.length);
+	const hasFootprint = horizontalHalfWidth > 0 || verticalHalfHeight > 0;
 
-	const edges: readonly ViewportEdge[] = ["top", "right", "bottom", "left"];
-	for (const edge of edges) {
-		const group = indexed.filter((entry) => entry.item.edge === edge);
-		if (group.length === 0) {
-			continue;
-		}
-		const isHorizontal = edge === "top" || edge === "bottom";
-		group.sort((a, b) =>
-			isHorizontal ? a.item.x - b.item.x : a.item.y - b.item.y,
-		);
+	if (!hasFootprint) {
+		const legacyEdges: readonly ViewportEdge[] = [
+			"top",
+			"right",
+			"bottom",
+			"left",
+		];
+		for (const edge of legacyEdges) {
+			const group = indexed.filter((entry) => entry.item.edge === edge);
+			if (group.length === 0) {
+				continue;
+			}
+			const isHorizontal = edge === "top" || edge === "bottom";
+			group.sort((a, b) =>
+				isHorizontal ? a.item.x - b.item.x : a.item.y - b.item.y,
+			);
 
-		const edgeMinGap = isHorizontal ? horizontalMinGap : verticalMinGap;
-		const fixedCoord =
-			edge === "top"
-				? box.yMin
-				: edge === "bottom"
-					? box.yMax
-					: edge === "left"
-						? box.xMin
-						: box.xMax;
-		const fullMin = isHorizontal ? box.xMin : box.yMin;
-		const fullMax = isHorizontal ? box.xMax : box.yMax;
-		const insetMin = isHorizontal ? hMin : box.yMin;
-		const insetMax = isHorizontal ? hMax : box.yMax;
+			const edgeMinGap = isHorizontal ? horizontalMinGap : verticalMinGap;
+			const fixedCoord = getFixedCoordForEdge(edge, box);
+			const fullMin = isHorizontal ? box.xMin : box.yMin;
+			const fullMax = isHorizontal ? box.xMax : box.yMax;
+			const insetMin = isHorizontal ? hMin : vMin;
+			const insetMax = isHorizontal ? hMax : vMax;
 
-		let freeIntervals = resolveEdgeFreeIntervals(
-			edge,
-			fixedCoord,
-			insetMin,
-			insetMax,
-			exclusionRects,
-			horizontalHalfWidth,
-			verticalHalfHeight,
-		);
-		if (freeIntervals.length === 0) {
-			freeIntervals = resolveEdgeFreeIntervals(
+			let freeIntervals = resolveEdgeFreeIntervals(
 				edge,
 				fixedCoord,
-				fullMin,
-				fullMax,
+				insetMin,
+				insetMax,
 				exclusionRects,
 				0,
 				0,
 			);
-		}
-		if (freeIntervals.length === 0) {
-			freeIntervals = [[insetMin, insetMax]];
+			if (freeIntervals.length === 0) {
+				freeIntervals = [[fullMin, fullMax]];
+			}
+
+			const buckets = freeIntervals.map(() => [] as typeof group);
+			for (const entry of group) {
+				const coord = isHorizontal ? entry.item.x : entry.item.y;
+				let bestIdx = 0;
+				let bestDist = Number.POSITIVE_INFINITY;
+				for (let idx = 0; idx < freeIntervals.length; idx += 1) {
+					const dist = distanceToInterval(coord, freeIntervals[idx]);
+					if (dist < bestDist) {
+						bestDist = dist;
+						bestIdx = idx;
+					}
+				}
+				buckets[bestIdx].push(entry);
+			}
+
+			buckets.forEach((bucket, bucketIdx) => {
+				if (bucket.length === 0) {
+					return;
+				}
+				const [intervalMin, intervalMax] = freeIntervals[bucketIdx];
+				const rawCoords = bucket.map((entry) =>
+					isHorizontal ? entry.item.x : entry.item.y,
+				);
+				const spreadCoords = spreadSortedPositions(
+					rawCoords,
+					intervalMin,
+					intervalMax,
+					edgeMinGap,
+				);
+				bucket.forEach((entry, itemIdx) => {
+					const coord = spreadCoords[itemIdx];
+					output[entry.originalIndex] = {
+						...entry.item,
+						x: isHorizontal ? coord : entry.item.x,
+						y: isHorizontal ? entry.item.y : coord,
+					};
+				});
+			});
 		}
 
-		const buckets = freeIntervals.map(() => [] as typeof group);
-		for (const entry of group) {
+		return output;
+	}
+
+	const hudExclusions: ExclusionWithMargin[] = exclusionRects.map((rect) => ({
+		rect,
+		margin: HUD_EXCLUSION_MARGIN,
+	}));
+	const edgeOrder: readonly ViewportEdge[] = ["top", "bottom", "right", "left"];
+
+	const getInsetRange = (edge: ViewportEdge): [number, number] =>
+		edge === "top" || edge === "bottom" ? [hMin, hMax] : [vMin, vMax];
+
+	const getFootprintSpacing = (edge: ViewportEdge): number =>
+		edge === "top" || edge === "bottom"
+			? horizontalHalfWidth * 2
+			: verticalHalfHeight * 2;
+
+	const getEdgeIntervals = (
+		edge: ViewportEdge,
+		indicatorMargin: number,
+		footprints: readonly HudExclusionRect[],
+	): Array<[number, number]> => {
+		const [insetMin, insetMax] = getInsetRange(edge);
+		const fixedCoord = getFixedCoordForEdge(edge, box);
+		const exclusions: ExclusionWithMargin[] =
+			footprints.length > 0
+				? [
+						...hudExclusions,
+						...footprints.map((rect) => ({
+							rect,
+							margin: indicatorMargin,
+						})),
+					]
+				: hudExclusions;
+		return subtractForbiddenIntervals(
+			insetMin,
+			insetMax,
+			buildForbiddenFromExclusions(
+				edge,
+				fixedCoord,
+				exclusions,
+				horizontalHalfWidth,
+				verticalHalfHeight,
+			),
+		);
+	};
+
+	const hudIntervalsByEdge = new Map<ViewportEdge, Array<[number, number]>>();
+	const hudCapByEdge = new Map<ViewportEdge, number>();
+	for (const edge of edgeOrder) {
+		const intervals = getEdgeIntervals(edge, 0, []);
+		hudIntervalsByEdge.set(edge, intervals);
+		const spacing = getFootprintSpacing(edge);
+		const capacity = intervals.reduce(
+			(sum, iv) => sum + computeIntervalCapacity(iv, spacing),
+			0,
+		);
+		hudCapByEdge.set(edge, capacity);
+	}
+
+	type IndexedEntry = (typeof indexed)[number];
+	type PlacedEntry = {
+		entry: IndexedEntry;
+		edge: ViewportEdge;
+		x: number;
+		y: number;
+	};
+	type LayoutResult = {
+		placements: PlacedEntry[];
+		placedFootprints: HudExclusionRect[];
+		rejected: IndexedEntry[];
+	};
+
+	const selectEntriesForCapacity = (
+		group: readonly IndexedEntry[],
+		edge: ViewportEdge,
+		intervals: ReadonlyArray<readonly [number, number]>,
+		capacity: number,
+	): { kept: IndexedEntry[]; overflow: IndexedEntry[] } => {
+		if (capacity <= 0) {
+			return { kept: [], overflow: [...group] };
+		}
+		if (capacity >= group.length) {
+			return { kept: [...group], overflow: [] };
+		}
+		const isHorizontal = edge === "top" || edge === "bottom";
+		const scored = group.map((entry) => {
 			const coord = isHorizontal ? entry.item.x : entry.item.y;
-			let bestIdx = 0;
 			let bestDist = Number.POSITIVE_INFINITY;
-			for (let idx = 0; idx < freeIntervals.length; idx += 1) {
-				const [a, b] = freeIntervals[idx];
-				const clamped = Math.min(b, Math.max(a, coord));
-				const dist = Math.abs(coord - clamped);
-				if (dist < bestDist) {
+			let bestMidDist = Number.POSITIVE_INFINITY;
+			for (const iv of intervals) {
+				const dist = distanceToInterval(coord, iv);
+				const midDist = Math.abs(coord - (iv[0] + iv[1]) / 2);
+				if (
+					dist < bestDist - 1e-6 ||
+					(Math.abs(dist - bestDist) <= 1e-6 && midDist < bestMidDist)
+				) {
 					bestDist = dist;
-					bestIdx = idx;
+					bestMidDist = midDist;
 				}
 			}
-			buckets[bestIdx].push(entry);
+			return { entry, bestDist, bestMidDist };
+		});
+		scored.sort(
+			(a, b) =>
+				a.bestDist - b.bestDist ||
+				a.bestMidDist - b.bestMidDist ||
+				a.entry.originalIndex - b.entry.originalIndex,
+		);
+		return {
+			kept: scored.slice(0, capacity).map((s) => s.entry),
+			overflow: scored.slice(capacity).map((s) => s.entry),
+		};
+	};
+
+	const layoutEdges = (
+		candidateBuckets: ReadonlyMap<ViewportEdge, readonly IndexedEntry[]>,
+	): LayoutResult => {
+		const nonEmptyEdges = edgeOrder.filter(
+			(edge) => (candidateBuckets.get(edge)?.length ?? 0) > 0,
+		);
+
+		const runOrder = (orderedEdges: readonly ViewportEdge[]): LayoutResult => {
+			const placedFootprints: HudExclusionRect[] = [];
+			const placements: PlacedEntry[] = [];
+			const rejected: IndexedEntry[] = [];
+
+			for (const edge of orderedEdges) {
+				const group = candidateBuckets.get(edge) ?? [];
+				const isHorizontal = edge === "top" || edge === "bottom";
+				const edgeMinGap = isHorizontal ? horizontalMinGap : verticalMinGap;
+				const fixedCoord = getFixedCoordForEdge(edge, box);
+				const footprintSpacing = getFootprintSpacing(edge);
+				const spreadGap = Math.max(edgeMinGap, footprintSpacing);
+
+				let freeIntervals = getEdgeIntervals(
+					edge,
+					INDICATOR_FOOTPRINT_GAP,
+					placedFootprints,
+				);
+				let totalCap = freeIntervals.reduce(
+					(sum, iv) => sum + computeIntervalCapacity(iv, footprintSpacing),
+					0,
+				);
+				for (const margin of [INDICATOR_FOOTPRINT_GAP_TIGHT, 0]) {
+					if (totalCap >= group.length) {
+						break;
+					}
+					const tighterIntervals = getEdgeIntervals(
+						edge,
+						margin,
+						placedFootprints,
+					);
+					const tighterCap = tighterIntervals.reduce(
+						(sum, iv) => sum + computeIntervalCapacity(iv, footprintSpacing),
+						0,
+					);
+					if (tighterCap > totalCap) {
+						freeIntervals = tighterIntervals;
+						totalCap = tighterCap;
+					}
+				}
+
+				const { kept, overflow } = selectEntriesForCapacity(
+					group,
+					edge,
+					freeIntervals,
+					totalCap,
+				);
+				rejected.push(...overflow);
+
+				if (kept.length === 0 || freeIntervals.length === 0) {
+					continue;
+				}
+
+				const sortedKept = [...kept].sort((a, b) =>
+					isHorizontal ? a.item.x - b.item.x : a.item.y - b.item.y,
+				);
+				const caps = freeIntervals.map((iv) =>
+					computeIntervalCapacity(iv, footprintSpacing),
+				);
+				const buckets = freeIntervals.map(() => [] as IndexedEntry[]);
+				for (const entry of sortedKept) {
+					const coord = isHorizontal ? entry.item.x : entry.item.y;
+					let bestIdx = -1;
+					let bestDist = Number.POSITIVE_INFINITY;
+					for (let idx = 0; idx < freeIntervals.length; idx += 1) {
+						if (buckets[idx].length >= caps[idx]) {
+							continue;
+						}
+						const dist = distanceToInterval(coord, freeIntervals[idx]);
+						if (dist < bestDist) {
+							bestDist = dist;
+							bestIdx = idx;
+						}
+					}
+					if (bestIdx !== -1) {
+						buckets[bestIdx].push(entry);
+					}
+				}
+
+				buckets.forEach((bucket, bucketIdx) => {
+					if (bucket.length === 0) {
+						return;
+					}
+					bucket.sort((a, b) =>
+						isHorizontal ? a.item.x - b.item.x : a.item.y - b.item.y,
+					);
+					const [intervalMin, intervalMax] = freeIntervals[bucketIdx];
+					const rawCoords = bucket.map((entry) =>
+						isHorizontal ? entry.item.x : entry.item.y,
+					);
+					const spreadCoords = spreadSortedPositions(
+						rawCoords,
+						intervalMin,
+						intervalMax,
+						spreadGap,
+					);
+					bucket.forEach((entry, itemIdx) => {
+						const coord = spreadCoords[itemIdx];
+						const x = isHorizontal ? coord : fixedCoord;
+						const y = isHorizontal ? fixedCoord : coord;
+						placements.push({ entry, edge, x, y });
+						placedFootprints.push(
+							getIndicatorFootprint(
+								x,
+								y,
+								edge,
+								horizontalHalfWidth,
+								verticalHalfHeight,
+							),
+						);
+					});
+				});
+			}
+
+			return { placements, placedFootprints, rejected };
+		};
+
+		const slackOrder = [...nonEmptyEdges].sort((a, b) => {
+			const capA = hudCapByEdge.get(a) ?? 0;
+			const capB = hudCapByEdge.get(b) ?? 0;
+			const lenA = candidateBuckets.get(a)?.length ?? 0;
+			const lenB = candidateBuckets.get(b)?.length ?? 0;
+			const slackA = capA - lenA;
+			const slackB = capB - lenB;
+			if (slackA !== slackB) {
+				return slackA - slackB;
+			}
+			if (capA !== capB) {
+				return capA - capB;
+			}
+			return EDGE_PRIORITY[a] - EDGE_PRIORITY[b];
+		});
+
+		const primaryResult = runOrder(slackOrder);
+		if (primaryResult.rejected.length === 0 || nonEmptyEdges.length <= 1) {
+			return primaryResult;
 		}
 
-		buckets.forEach((bucket, bucketIdx) => {
-			if (bucket.length === 0) {
-				return;
+		const fewestFirstOrder = [...nonEmptyEdges].sort((a, b) => {
+			const lenA = candidateBuckets.get(a)?.length ?? 0;
+			const lenB = candidateBuckets.get(b)?.length ?? 0;
+			if (lenA !== lenB) {
+				return lenA - lenB;
 			}
-			const [intervalMin, intervalMax] = freeIntervals[bucketIdx];
-			const rawCoords = bucket.map((entry) =>
-				isHorizontal ? entry.item.x : entry.item.y,
-			);
-			const spreadCoords = spreadSortedPositions(
-				rawCoords,
-				intervalMin,
-				intervalMax,
-				edgeMinGap,
-			);
-			bucket.forEach((entry, itemIdx) => {
-				const coord = spreadCoords[itemIdx];
-				output[entry.originalIndex] = {
-					...entry.item,
-					x: isHorizontal ? coord : entry.item.x,
-					y: isHorizontal ? entry.item.y : coord,
-				};
-			});
+			const capA = hudCapByEdge.get(a) ?? 0;
+			const capB = hudCapByEdge.get(b) ?? 0;
+			if (capA !== capB) {
+				return capA - capB;
+			}
+			return EDGE_PRIORITY[a] - EDGE_PRIORITY[b];
 		});
+
+		const alternateResult = runOrder(fewestFirstOrder);
+		return alternateResult.rejected.length < primaryResult.rejected.length
+			? alternateResult
+			: primaryResult;
+	};
+
+	const cloneBuckets = (
+		source: ReadonlyMap<ViewportEdge, readonly IndexedEntry[]>,
+	): Map<ViewportEdge, IndexedEntry[]> =>
+		new Map(edgeOrder.map((edge) => [edge, [...(source.get(edge) ?? [])]]));
+
+	const initialBuckets = new Map<ViewportEdge, IndexedEntry[]>(
+		edgeOrder.map((edge) => [edge, []]),
+	);
+	const spillQueue: IndexedEntry[] = [];
+
+	for (const edge of edgeOrder) {
+		const rawGroup = indexed.filter((entry) => entry.item.edge === edge);
+		if (rawGroup.length === 0) {
+			continue;
+		}
+		const hudIntervals = hudIntervalsByEdge.get(edge) ?? [];
+		const hudCap = hudCapByEdge.get(edge) ?? 0;
+		const { kept, overflow } = selectEntriesForCapacity(
+			rawGroup,
+			edge,
+			hudIntervals,
+			hudCap,
+		);
+		initialBuckets.set(edge, kept);
+		spillQueue.push(...overflow);
+	}
+
+	let activeLayout = layoutEdges(initialBuckets);
+	const activeBuckets = new Map<ViewportEdge, IndexedEntry[]>(
+		edgeOrder.map((edge) => [edge, []]),
+	);
+	for (const placement of activeLayout.placements) {
+		activeBuckets.get(placement.edge)?.push(placement.entry);
+	}
+	spillQueue.push(...activeLayout.rejected);
+
+	const unplacedOverflow: IndexedEntry[] = [];
+
+	for (const entry of spillQueue) {
+		const targetOrder = getSpillTargetOrder(
+			entry.item.edge,
+			entry.item.x,
+			box,
+		);
+		let placed = false;
+
+		for (const targetEdge of targetOrder) {
+			if ((hudCapByEdge.get(targetEdge) ?? 0) <= 0) {
+				continue;
+			}
+			const targetFixed = getFixedCoordForEdge(targetEdge, box);
+			const targetIsHoriz =
+				targetEdge === "top" || targetEdge === "bottom";
+			const suggestedX = targetIsHoriz
+				? clampEdgeCoordinate(entry.item.x, hMin, hMax)
+				: targetFixed;
+			const suggestedY = targetIsHoriz
+				? targetFixed
+				: entry.item.edge === "top"
+					? vMin
+					: entry.item.edge === "bottom"
+						? vMax
+						: clampEdgeCoordinate(entry.item.y, vMin, vMax);
+
+			const trialBuckets = cloneBuckets(activeBuckets);
+			trialBuckets.get(targetEdge)?.push({
+				originalIndex: entry.originalIndex,
+				item: {
+					...entry.item,
+					edge: targetEdge,
+					x: suggestedX,
+					y: suggestedY,
+				},
+			});
+
+			const trialLayout = layoutEdges(trialBuckets);
+			if (trialLayout.rejected.length === 0) {
+				activeBuckets.clear();
+				for (const edge of edgeOrder) {
+					activeBuckets.set(edge, trialBuckets.get(edge) ?? []);
+				}
+				activeLayout = trialLayout;
+				placed = true;
+				break;
+			}
+		}
+
+		if (!placed) {
+			unplacedOverflow.push(entry);
+		}
+	}
+
+	for (const placement of activeLayout.placements) {
+		output[placement.entry.originalIndex] = {
+			...placement.entry.item,
+			edge: placement.edge,
+			x: placement.x,
+			y: placement.y,
+		};
+	}
+
+	if (unplacedOverflow.length > 0) {
+		const hudClearEdges = edgeOrder.filter(
+			(edge) => (hudIntervalsByEdge.get(edge)?.length ?? 0) > 0,
+		);
+		const placedCountByEdge = new Map<ViewportEdge, number>(
+			edgeOrder.map((edge) => [edge, activeBuckets.get(edge)?.length ?? 0]),
+		);
+		const overflowFootprints = [...activeLayout.placedFootprints];
+		const overflowByEdge = new Map<ViewportEdge, IndexedEntry[]>(
+			edgeOrder.map((edge) => [edge, []]),
+		);
+
+		for (const entry of unplacedOverflow) {
+			if (hudClearEdges.length === 0) {
+				overflowByEdge.get(entry.item.edge)?.push(entry);
+				continue;
+			}
+
+			let bestEdge = hudClearEdges[0];
+			let bestHasFree = false;
+			let bestCrowding = Number.POSITIVE_INFINITY;
+			let bestDist = Number.POSITIVE_INFINITY;
+
+			for (const candidateEdge of hudClearEdges) {
+				const candidateIsHoriz =
+					candidateEdge === "top" || candidateEdge === "bottom";
+				const candidateFixed = getFixedCoordForEdge(candidateEdge, box);
+				const candidateCoord = candidateIsHoriz
+					? clampEdgeCoordinate(entry.item.x, hMin, hMax)
+					: entry.item.edge === "top"
+						? vMin
+						: entry.item.edge === "bottom"
+							? vMax
+							: clampEdgeCoordinate(entry.item.y, vMin, vMax);
+				const spareIntervals = getEdgeIntervals(
+					candidateEdge,
+					0,
+					overflowFootprints,
+				);
+				const hasFree = spareIntervals.some(([a, b]) => b >= a);
+				const crowding =
+					((placedCountByEdge.get(candidateEdge) ?? 0) + 1) /
+					Math.max(1, hudCapByEdge.get(candidateEdge) ?? 1);
+				const hudIntervals = hudIntervalsByEdge.get(candidateEdge) ?? [];
+				let dist = Number.POSITIVE_INFINITY;
+				for (const iv of hudIntervals) {
+					const d = distanceToInterval(candidateCoord, iv);
+					if (d < dist) {
+						dist = d;
+					}
+				}
+				const totalDist =
+					dist +
+					Math.abs(
+						(candidateIsHoriz ? entry.item.y : entry.item.x) - candidateFixed,
+					) *
+						0.001;
+
+				const betterFree = hasFree && !bestHasFree;
+				const sameFree = hasFree === bestHasFree;
+				if (
+					betterFree ||
+					(sameFree &&
+						(crowding < bestCrowding - 1e-6 ||
+							(Math.abs(crowding - bestCrowding) <= 1e-6 &&
+								(totalDist < bestDist - 1e-6 ||
+									(Math.abs(totalDist - bestDist) <= 1e-6 &&
+										EDGE_PRIORITY[candidateEdge] <
+											EDGE_PRIORITY[bestEdge])))))
+				) {
+					bestEdge = candidateEdge;
+					bestHasFree = hasFree;
+					bestCrowding = crowding;
+					bestDist = totalDist;
+				}
+			}
+
+			placedCountByEdge.set(
+				bestEdge,
+				(placedCountByEdge.get(bestEdge) ?? 0) + 1,
+			);
+			const bestIsHoriz = bestEdge === "top" || bestEdge === "bottom";
+			const bestFixed = getFixedCoordForEdge(bestEdge, box);
+			overflowByEdge.get(bestEdge)?.push({
+				originalIndex: entry.originalIndex,
+				item: {
+					...entry.item,
+					edge: bestEdge,
+					x: bestIsHoriz
+						? clampEdgeCoordinate(entry.item.x, hMin, hMax)
+						: bestFixed,
+					y: bestIsHoriz
+						? bestFixed
+						: entry.item.edge === "top"
+							? vMin
+							: entry.item.edge === "bottom"
+								? vMax
+								: clampEdgeCoordinate(entry.item.y, vMin, vMax),
+				},
+			});
+		}
+
+		for (const edge of edgeOrder) {
+			const group = overflowByEdge.get(edge) ?? [];
+			if (group.length === 0) {
+				continue;
+			}
+			const isHorizontal = edge === "top" || edge === "bottom";
+			const edgeMinGap = isHorizontal ? horizontalMinGap : verticalMinGap;
+			const fixedCoord = getFixedCoordForEdge(edge, box);
+			const [insetMin, insetMax] = getInsetRange(edge);
+			const fullMin = isHorizontal ? box.xMin : box.yMin;
+			const fullMax = isHorizontal ? box.xMax : box.yMax;
+
+			let freeIntervals = getEdgeIntervals(edge, 0, overflowFootprints);
+			if (freeIntervals.length === 0) {
+				freeIntervals = hudIntervalsByEdge.get(edge) ?? [];
+			}
+			if (freeIntervals.length === 0) {
+				freeIntervals = resolveEdgeFreeIntervals(
+					edge,
+					fixedCoord,
+					fullMin,
+					fullMax,
+					exclusionRects,
+					0,
+					0,
+				);
+			}
+			if (freeIntervals.length === 0) {
+				freeIntervals = [[insetMin, insetMax]];
+			}
+
+			group.sort((a, b) =>
+				isHorizontal ? a.item.x - b.item.x : a.item.y - b.item.y,
+			);
+			const buckets = freeIntervals.map(() => [] as IndexedEntry[]);
+			for (const entry of group) {
+				const coord = isHorizontal ? entry.item.x : entry.item.y;
+				let bestIdx = 0;
+				let bestDist = Number.POSITIVE_INFINITY;
+				for (let idx = 0; idx < freeIntervals.length; idx += 1) {
+					const dist = distanceToInterval(coord, freeIntervals[idx]);
+					if (dist < bestDist) {
+						bestDist = dist;
+						bestIdx = idx;
+					}
+				}
+				buckets[bestIdx].push(entry);
+			}
+
+			buckets.forEach((bucket, bucketIdx) => {
+				if (bucket.length === 0) {
+					return;
+				}
+				const [intervalMin, intervalMax] = freeIntervals[bucketIdx];
+				const rawCoords = bucket.map((entry) =>
+					isHorizontal ? entry.item.x : entry.item.y,
+				);
+				const spreadCoords = spreadSortedPositions(
+					rawCoords,
+					intervalMin,
+					intervalMax,
+					edgeMinGap,
+				);
+				bucket.forEach((entry, itemIdx) => {
+					const coord = spreadCoords[itemIdx];
+					const x = isHorizontal ? coord : fixedCoord;
+					const y = isHorizontal ? fixedCoord : coord;
+					output[entry.originalIndex] = {
+						...entry.item,
+						edge,
+						x,
+						y,
+					};
+					overflowFootprints.push(
+						getIndicatorFootprint(
+							x,
+							y,
+							edge,
+							horizontalHalfWidth,
+							verticalHalfHeight,
+						),
+					);
+				});
+			});
+		}
 	}
 
 	return output;
