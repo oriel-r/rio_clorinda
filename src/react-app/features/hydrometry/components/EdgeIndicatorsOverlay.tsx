@@ -53,17 +53,23 @@ export function EdgeIndicatorsOverlay({
 				const { station, x, y, edge, bearingDeg } = indicator;
 				const floodStatus = station.reading?.floodStatus ?? "unknown";
 				const statusMeta = FLOOD_STATUS_META[floodStatus];
+				const isDegradedSync =
+					station.syncStatus === "stale" || station.syncStatus === "error";
+				const syncMeta = isDegradedSync
+					? SYNC_STATUS_META[station.syncStatus]
+					: null;
 				const levelText =
 					station.reading !== null
 						? formatMeters(station.reading.levelMeters)
 						: SYNC_STATUS_META[station.syncStatus].label;
 				const isSelected = selectedStationId === station.id;
-				const isHorizontalEdge = edge === "top" || edge === "bottom";
 				const roundedBearing = Math.round(bearingDeg);
+				const syncLabel =
+					station.reading !== null && syncMeta ? `, ${syncMeta.label}` : "";
 				const proxyLabel = station.isProxied
 					? ", referencia correlacionada con Asunción"
 					: "";
-				const ariaLabel = `${station.name}, ${RIVER_LABELS[station.river]}, ${levelText}, fuera del mapa hacia el ${EDGE_LABELS[edge]}${proxyLabel}`;
+				const ariaLabel = `${station.name}, ${RIVER_LABELS[station.river]}, ${levelText}, fuera del mapa hacia el ${EDGE_LABELS[edge]}${syncLabel}${proxyLabel}`;
 
 				return (
 					<button
@@ -83,8 +89,7 @@ export function EdgeIndicatorsOverlay({
 							transform: EDGE_TRANSFORM[edge],
 						}}
 						className={cn(
-							"pointer-events-auto absolute inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-xs shadow-md backdrop-blur-md transition-colors hover:z-20 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
-							isHorizontalEdge ? "max-w-36" : "max-w-44",
+							"pointer-events-auto absolute inline-flex min-h-11 max-w-36 touch-manipulation items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-xs shadow-md backdrop-blur-md transition-colors hover:z-20 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-[0.98]",
 							statusMeta.markerClass,
 							station.isProxied && "border-dashed",
 							isSelected && "z-20 ring-2 ring-ring ring-offset-1",
@@ -96,22 +101,53 @@ export function EdgeIndicatorsOverlay({
 							aria-hidden="true"
 						/>
 						<span className="flex min-w-0 flex-col leading-tight">
-							<span className="flex items-center gap-1 font-medium text-foreground">
+							<span className="flex min-w-0 items-center gap-1 font-medium text-foreground">
 								<FloodStatusIcon
 									status={floodStatus}
 									className="size-3 shrink-0"
 								/>
-								<span>{station.name}</span>
+								<span className="truncate">{station.name}</span>
 							</span>
 							<span className="flex flex-wrap items-center gap-1 text-[0.6875rem] text-muted-foreground">
-								<span>{RIVER_LABELS[station.river]}</span>
-								<span aria-hidden="true">·</span>
+								<span className="hidden sm:inline">
+									{RIVER_LABELS[station.river]}
+								</span>
+								<span className="hidden sm:inline" aria-hidden="true">
+									·
+								</span>
 								<span className="font-semibold text-foreground tabular-nums">
 									{levelText}
 								</span>
+								{syncMeta && (
+									<span
+										aria-hidden="true"
+										className={cn(
+											"size-1.5 shrink-0 rounded-full sm:hidden",
+											station.syncStatus === "error"
+												? "bg-destructive"
+												: "bg-amber-500",
+										)}
+									/>
+								)}
+								{station.isProxied && (
+									<IconLink
+										className="size-3 shrink-0 text-foreground sm:hidden"
+										aria-hidden="true"
+									/>
+								)}
 							</span>
+							{station.reading !== null && syncMeta && (
+								<span
+									className={cn(
+										"mt-0.5 hidden w-fit items-center rounded-full border px-1.5 py-0.5 text-[0.625rem] leading-none font-medium sm:inline-flex",
+										syncMeta.badgeClass,
+									)}
+								>
+									{syncMeta.label}
+								</span>
+							)}
 							{station.isProxied && (
-								<span className="mt-0.5 inline-flex w-fit items-center gap-0.5 rounded-full border border-border bg-muted px-1.5 py-0.5 text-[0.625rem] font-medium text-foreground">
+								<span className="mt-0.5 hidden w-fit items-center gap-0.5 rounded-full border border-border bg-muted px-1.5 py-0.5 text-[0.625rem] leading-none font-medium text-foreground sm:inline-flex">
 									<IconLink className="size-3 shrink-0" aria-hidden="true" />
 									<span>Correlación Asunción</span>
 								</span>

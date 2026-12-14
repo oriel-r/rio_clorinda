@@ -1,5 +1,6 @@
 import IconClose from "~icons/material-symbols/close-rounded";
 import IconError from "~icons/material-symbols/error-rounded";
+import IconExpandMore from "~icons/material-symbols/expand-more-rounded";
 import IconInfo from "~icons/material-symbols/info-rounded";
 import IconLink from "~icons/material-symbols/link-rounded";
 import { Button } from "@/components/ui/button";
@@ -38,12 +39,14 @@ export interface StationDetailDrawerProps {
 	station: HydrometryStationSnapshot | null;
 	proxySourceStationName?: string | null;
 	onClose: () => void;
+	compact?: boolean;
 }
 
 export function StationDetailDrawer({
 	station,
 	proxySourceStationName,
 	onClose,
+	compact = false,
 }: StationDetailDrawerProps) {
 	const catalogEntry = station ? getStationCatalogEntry(station.id) : undefined;
 	const reading = station?.reading ?? null;
@@ -60,6 +63,68 @@ export function StationDetailDrawer({
 		catalogEntry?.evacuationLevelMeters ??
 		null;
 
+	const hasProxyNote = Boolean(
+		station?.isProxied &&
+			(Boolean(station.proxyNote?.trim()) ||
+				Boolean(proxySourceStationName ?? station.proxySourceStationId)),
+	);
+
+	const referenceLevels = [
+		{ label: "Aguas bajas", value: lowWaterLevelMeters },
+		{ label: "Alerta", value: alertLevelMeters },
+		{ label: "Evacuación", value: evacuationLevelMeters },
+	];
+
+	const technicalItems = station
+		? [
+				...(reading
+					? [
+							{
+								label: "Valor original",
+								value: (
+									<>
+										{reading.rawUnit === "m" &&
+										Number.isFinite(reading.rawValue)
+											? `${formatMetersValue(reading.rawValue)} (en metros)`
+											: formatRawReading(
+													reading.rawValue,
+													reading.rawUnit,
+												)}
+									</>
+								),
+							},
+						]
+					: []),
+				{
+					label: "Sistema de escala",
+					value: (
+						<>
+							{SCALE_SYSTEM_LABELS[station.scaleSystem]}{" "}
+							<span className="block text-[0.6875rem] text-muted-foreground">
+								{station.scaleSystem}
+							</span>
+						</>
+					),
+				},
+				{
+					label: "Organismo",
+					value: <>{AGENCY_LABELS[station.agency]}</>,
+				},
+				...(reading
+					? [
+							{
+								label: "Sincronizado",
+								value: (
+									<time dateTime={reading.fetchedAt}>
+										{formatInstant(reading.fetchedAt)}
+									</time>
+								),
+							},
+						]
+					: []),
+			]
+		: [];
+
 	return (
 		<Drawer
 			open={station !== null}
@@ -68,21 +133,38 @@ export function StationDetailDrawer({
 					onClose();
 				}
 			}}
-			swipeDirection="right"
+			swipeDirection={compact ? "down" : "right"}
+			showSwipeHandle={compact}
 			modal={true}
 		>
-			<DrawerContent className="flex flex-col gap-0 sm:max-w-md">
+			<DrawerContent
+				className={cn(
+					"flex flex-col gap-0",
+					compact ? "max-w-none" : "sm:max-w-md",
+				)}
+			>
 				{station && (
 					<>
-						<DrawerHeader className="flex flex-row items-start justify-between gap-3 border-b border-border p-4">
-							<div className="min-w-0 flex-1 space-y-1">
-								<DrawerTitle className="text-base font-semibold text-balance text-foreground">
+						<DrawerHeader
+							className={cn(
+								"flex shrink-0 flex-row items-start justify-between gap-3 border-b border-border p-4 text-left",
+								!compact &&
+									"pt-[max(1rem,env(safe-area-inset-top,0px))]",
+							)}
+						>
+							<div className="min-w-0 flex-1 space-y-1 text-left">
+								<DrawerTitle className="break-words text-base font-semibold text-balance text-foreground">
 									{station.name}
 								</DrawerTitle>
-								<DrawerDescription className="text-xs text-muted-foreground">
+								<DrawerDescription className="break-words text-xs text-muted-foreground">
 									{RIVER_LABELS[station.river]} ·{" "}
-									{COUNTRY_LABELS[station.country]} ·{" "}
-									{AGENCY_LABELS[station.agency]}
+									{COUNTRY_LABELS[station.country]}
+									{!compact && (
+										<>
+											{" · "}
+											{AGENCY_LABELS[station.agency]}
+										</>
+									)}
 								</DrawerDescription>
 							</div>
 							<DrawerClose
@@ -92,7 +174,7 @@ export function StationDetailDrawer({
 										variant="ghost"
 										size="icon"
 										aria-label="Cerrar detalle de estación"
-										className="size-11 shrink-0 rounded-xl"
+										className="size-11 shrink-0 touch-manipulation rounded-xl"
 									/>
 								}
 							>
@@ -100,7 +182,7 @@ export function StationDetailDrawer({
 							</DrawerClose>
 						</DrawerHeader>
 
-						<div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+						<div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
 							<div className="flex flex-wrap items-center gap-2">
 								<span
 									className={cn(
@@ -126,7 +208,7 @@ export function StationDetailDrawer({
 									</span>
 								)}
 
-								{station.isProxied && (
+								{station.isProxied && (!compact || !hasProxyNote) && (
 									<span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">
 										<IconLink
 											className="size-3.5 shrink-0"
@@ -137,7 +219,7 @@ export function StationDetailDrawer({
 								)}
 							</div>
 
-							{station.isProxied && station.proxyNote && (
+							{hasProxyNote && (
 								<div
 									role="note"
 									aria-label="Nota de estación correlacionada"
@@ -152,15 +234,18 @@ export function StationDetailDrawer({
 											Estación correlacionada (fuente:{" "}
 											{proxySourceStationName ?? station.proxySourceStationId})
 										</p>
-										<p
-											lang="en"
-											className="wrap-break-word text-muted-foreground"
-										>
-											{station.proxyNote}
-										</p>
+										{station.proxyNote &&
+											station.proxyNote.trim().length > 0 && (
+												<p
+													lang="en"
+													className="wrap-break-word text-muted-foreground"
+												>
+													{station.proxyNote}
+												</p>
+											)}
 									</div>
 								</div>
-							)}
+								)}
 
 							<section className="space-y-3">
 								<h3 className="text-sm font-semibold text-foreground">
@@ -169,35 +254,39 @@ export function StationDetailDrawer({
 
 								{reading ? (
 									<>
-										<p className="text-3xl font-semibold tracking-tight text-foreground tabular-nums">
+										<p className="text-3xl font-semibold tracking-tight text-foreground tabular-nums sm:text-4xl">
 											{formatMeters(reading.levelMeters)}
 										</p>
-										<dl className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-card p-3 text-sm tabular-nums">
-											<div>
-												<dt className="text-xs text-muted-foreground">
-													Valor original
-												</dt>
-												<dd className="font-medium text-foreground">
-													{reading.rawUnit === "m" &&
-													Number.isFinite(reading.rawValue)
-														? `${formatMetersValue(reading.rawValue)} (en metros)`
-														: formatRawReading(
-																reading.rawValue,
-																reading.rawUnit,
-															)}
-												</dd>
-											</div>
-											<div>
-												<dt className="text-xs text-muted-foreground">
-													Sistema de escala
-												</dt>
-												<dd className="font-medium text-foreground">
-													{SCALE_SYSTEM_LABELS[station.scaleSystem]}{" "}
-													<span className="block text-[0.6875rem] text-muted-foreground">
-														{station.scaleSystem}
-													</span>
-												</dd>
-											</div>
+										<dl className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-card p-3 text-sm tabular-nums min-[360px]:grid-cols-2">
+											{!compact && (
+												<>
+													<div>
+														<dt className="text-xs text-muted-foreground">
+															Valor original
+														</dt>
+													<dd className="font-medium text-foreground">
+														{reading.rawUnit === "m" &&
+														Number.isFinite(reading.rawValue)
+															? `${formatMetersValue(reading.rawValue)} (en metros)`
+															: formatRawReading(
+																	reading.rawValue,
+																	reading.rawUnit,
+																)}
+													</dd>
+												</div>
+												<div>
+													<dt className="text-xs text-muted-foreground">
+														Sistema de escala
+													</dt>
+													<dd className="font-medium text-foreground">
+														{SCALE_SYSTEM_LABELS[station.scaleSystem]}{" "}
+															<span className="block text-[0.6875rem] text-muted-foreground">
+																{station.scaleSystem}
+															</span>
+														</dd>
+													</div>
+												</>
+											)}
 											<div>
 												<dt className="text-xs text-muted-foreground">
 													Variación diaria
@@ -230,16 +319,18 @@ export function StationDetailDrawer({
 													</time>
 												</dd>
 											</div>
-											<div>
-												<dt className="text-xs text-muted-foreground">
-													Sincronizado
-												</dt>
-												<dd className="font-medium text-foreground">
-													<time dateTime={reading.fetchedAt}>
-														{formatInstant(reading.fetchedAt)}
-													</time>
-												</dd>
-											</div>
+											{!compact && (
+												<div>
+													<dt className="text-xs text-muted-foreground">
+														Sincronizado
+													</dt>
+													<dd className="font-medium text-foreground">
+														<time dateTime={reading.fetchedAt}>
+															{formatInstant(reading.fetchedAt)}
+														</time>
+													</dd>
+												</div>
+											)}
 										</dl>
 									</>
 								) : (
@@ -254,39 +345,82 @@ export function StationDetailDrawer({
 										<p>
 											Sistema de escala:{" "}
 											<span className="font-medium text-foreground">
-												{SCALE_SYSTEM_LABELS[station.scaleSystem]} (
-												{station.scaleSystem})
+												{SCALE_SYSTEM_LABELS[station.scaleSystem]}
+												{!compact && <> ({station.scaleSystem})</>}
 											</span>
 										</p>
 									</div>
 								)}
 							</section>
 
-							<section className="space-y-2">
-								<h3 className="text-sm font-semibold text-foreground">
-									Niveles de referencia oficiales
-								</h3>
-								<dl className="grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
-									<div className="rounded-xl border border-border bg-card p-2.5">
-										<dt className="text-muted-foreground">Aguas bajas</dt>
-										<dd className="mt-1 font-semibold text-foreground">
-											{formatMeters(lowWaterLevelMeters, "—")}
-										</dd>
+							{compact && (
+								<details className="group rounded-xl border border-border bg-card">
+									<summary className="flex min-h-11 cursor-pointer touch-manipulation items-center justify-between gap-2 px-3 text-sm font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2">
+										Detalle técnico
+										<IconExpandMore
+											className="size-5 shrink-0 transition-transform group-open:rotate-180"
+											aria-hidden="true"
+										/>
+									</summary>
+									<div className="space-y-3 px-3 pb-3">
+										<dl className="grid grid-cols-1 gap-3 text-sm tabular-nums min-[360px]:grid-cols-2">
+											{technicalItems.map((item) => (
+												<div key={item.label}>
+													<dt className="text-xs text-muted-foreground">
+														{item.label}
+													</dt>
+													<dd className="font-medium text-foreground">
+														{item.value}
+													</dd>
+												</div>
+											))}
+										</dl>
+										<div className="space-y-2">
+											<h3 className="text-sm font-semibold text-foreground">
+												Niveles de referencia oficiales
+											</h3>
+											<dl className="grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
+												{referenceLevels.map((level) => (
+													<div
+														key={level.label}
+														className="rounded-xl border border-border bg-card p-2.5"
+													>
+														<dt className="text-muted-foreground">
+															{level.label}
+														</dt>
+														<dd className="mt-1 font-semibold text-foreground">
+															{formatMeters(level.value, "—")}
+														</dd>
+													</div>
+												))}
+											</dl>
+										</div>
 									</div>
-									<div className="rounded-xl border border-border bg-card p-2.5">
-										<dt className="text-muted-foreground">Alerta</dt>
-										<dd className="mt-1 font-semibold text-foreground">
-											{formatMeters(alertLevelMeters, "—")}
-										</dd>
-									</div>
-									<div className="rounded-xl border border-border bg-card p-2.5">
-										<dt className="text-muted-foreground">Evacuación</dt>
-										<dd className="mt-1 font-semibold text-foreground">
-											{formatMeters(evacuationLevelMeters, "—")}
-										</dd>
-									</div>
-								</dl>
-							</section>
+								</details>
+							)}
+
+							{!compact && (
+								<section className="space-y-2">
+									<h3 className="text-sm font-semibold text-foreground">
+										Niveles de referencia oficiales
+									</h3>
+									<dl className="grid grid-cols-1 gap-2 text-center text-xs tabular-nums min-[360px]:grid-cols-3">
+										{referenceLevels.map((level) => (
+											<div
+												key={level.label}
+												className="rounded-xl border border-border bg-card p-2.5"
+											>
+												<dt className="text-muted-foreground">
+													{level.label}
+												</dt>
+												<dd className="mt-1 font-semibold text-foreground">
+													{formatMeters(level.value, "—")}
+												</dd>
+											</div>
+										))}
+									</dl>
+								</section>
+							)}
 
 							{station.lastError && (
 								<div
