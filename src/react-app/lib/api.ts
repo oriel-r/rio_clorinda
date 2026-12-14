@@ -10,6 +10,13 @@ import {
 	type SystemSettingResponse,
 	systemSettingResponseSchema,
 } from "../../shared/api";
+import {
+	type MarkerListResponse,
+	type MarkerPosition,
+	type MarkerResponse,
+	markerListResponseSchema,
+	markerResponseSchema,
+} from "../../shared/markers";
 
 async function fetchJson<T>(
 	url: string,
@@ -81,4 +88,46 @@ export function getHydrometrySnapshot(
 		hydrometrySnapshotResponseSchema,
 		{ signal },
 	);
+}
+
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
+export function listMarkers(signal?: AbortSignal): Promise<MarkerListResponse> {
+	return fetchJson("/api/markers", markerListResponseSchema, { signal });
+}
+
+export function createMarker(position: MarkerPosition): Promise<MarkerResponse> {
+	return fetchJson("/api/markers", markerResponseSchema, {
+		method: "POST",
+		headers: JSON_HEADERS,
+		body: JSON.stringify(position),
+	});
+}
+
+export function moveMarker(
+	id: string,
+	position: MarkerPosition,
+): Promise<MarkerResponse> {
+	return fetchJson(
+		`/api/markers/${encodeURIComponent(id)}`,
+		markerResponseSchema,
+		{
+			method: "PATCH",
+			headers: JSON_HEADERS,
+			body: JSON.stringify(position),
+		},
+	);
+}
+
+export async function deleteMarker(id: string): Promise<void> {
+	const response = await fetch(`/api/markers/${encodeURIComponent(id)}`, {
+		method: "DELETE",
+	});
+	if (!response.ok) {
+		const rawBody = await response.json().catch(() => null);
+		const parsed = apiErrorResponseSchema.safeParse(rawBody);
+		throw new Error(
+			parsed.success ? parsed.data.error : `Error HTTP ${response.status}`,
+		);
+	}
 }

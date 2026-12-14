@@ -1,5 +1,6 @@
 import { HydrometryMapOverlay } from "@/features/hydrometry";
 import { MapView } from "@/features/map";
+import { MarkersMapOverlay } from "@/features/markers";
 
 export function App() {
 	return (
@@ -9,6 +10,7 @@ export function App() {
 			</h1>
 			<MapView />
 			<HydrometryMapOverlay />
+			<MarkersMapOverlay />
 		</main>
 	);
 }

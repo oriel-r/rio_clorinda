@@ -34,6 +34,7 @@ import {
 } from "@/features/hydrometry/hydrometry.layers";
 import { useHydrometrySnapshot } from "@/features/hydrometry/use-hydrometry-snapshot";
 import { useMapStore } from "@/features/map";
+import { useMarkerPlacementStore } from "@/features/markers";
 import { useIsCompactViewport } from "@/lib/use-media-query";
 import type {
 	HydrometryStationSnapshot,
@@ -57,6 +58,10 @@ export function HydrometryMapOverlay() {
 		}
 	}
 
+	const isPlacingMarker = useMarkerPlacementStore((state) => state.isPlacing);
+	const togglePlacingMarker = useMarkerPlacementStore(
+		(state) => state.togglePlacing,
+	);
 	const center = useMapStore((state) => state.center);
 	const zoom = useMapStore((state) => state.zoom);
 	const bearing = useMapStore((state) => state.bearing);
@@ -131,6 +136,12 @@ export function HydrometryMapOverlay() {
 	const handleCloseDrawer = useCallback(() => {
 		setSelectedFeature(null);
 	}, [setSelectedFeature]);
+
+	const handleAddMarker = useCallback(() => {
+		setActiveMobileTab(null);
+		setSelectedFeature(null);
+		togglePlacingMarker();
+	}, [setSelectedFeature, togglePlacingMarker]);
 
 	const handleSelectMobileTab = useCallback((tab: MobileTab) => {
 		setActiveMobileTab((prev) => (prev === tab ? null : tab));
@@ -231,10 +242,12 @@ export function HydrometryMapOverlay() {
 
 			{isCompact ? (
 				<>
-					{selectedStation === null && (
+					{selectedFeature === null && (
 						<MobileBottomBar
 							activeTab={activeMobileTab}
 							onSelectTab={handleSelectMobileTab}
+							onAddPoint={handleAddMarker}
+							isAddingPoint={isPlacingMarker}
 						/>
 					)}
 
