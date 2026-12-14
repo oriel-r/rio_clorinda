@@ -39,12 +39,16 @@ export const FLOOD_RISE_MIN_DELTA_METERS = 0.75;
 const MS_PER_DAY = 86_400_000;
 const PNA_FALLBACK_STATION_ID = "ina-puerto-pilcomayo-pna";
 
+function normalizeZero(value: number): number {
+	return Object.is(value, -0) ? 0 : value;
+}
+
 export function roundMeters(value: number): number {
 	if (!Number.isFinite(value)) {
 		throw new RangeError(`Expected finite meter value, got ${value}`);
 	}
 	const rounded = Math.round(value * 1000) / 1000;
-	return Object.is(rounded, -0) ? 0 : rounded;
+	return normalizeZero(rounded);
 }
 
 export function convertToMeters(value: number, unit: RawUnit): number {
@@ -136,6 +140,30 @@ export function isFloodRiseApproaching(params: {
 	);
 }
 
+function isSampleInFuture(sample: RawObservationSample, nowDate: Date): boolean {
+	const observedAtMs = Date.parse(sample.observedAt);
+	if (!Number.isFinite(observedAtMs)) {
+		return true;
+	}
+	const nowMs = nowDate.getTime();
+	if (!Number.isFinite(nowMs)) {
+		return false;
+	}
+	const maxAllowedMs =
+		sample.timePrecision === "day"
+			? Date.UTC(
+					nowDate.getUTCFullYear(),
+					nowDate.getUTCMonth(),
+					nowDate.getUTCDate(),
+					23,
+					59,
+					59,
+					999,
+				)
+			: nowMs;
+	return observedAtMs > maxAllowedMs;
+}
+
 export function normalizeStationReading(
 	entry: ReadonlyStationCatalogEntry,
 	raw: RawAgencyPayload,
@@ -145,10 +173,35 @@ export function normalizeStationReading(
 		return null;
 	}
 
-	const levelMeters = convertToMeters(raw.latest.rawValue, raw.latest.rawUnit);
+	const fetchedAtDate = new Date(fetchedAt);
+	let selectedSample: RawObservationSample | null = raw.latest;
+	let selectedDailyDelta = raw.dailyDeltaRaw;
+
+	if (
+		entry.role === "upstream" &&
+		Number.isFinite(fetchedAtDate.getTime()) &&
+		isSampleInFuture(raw.latest, fetchedAtDate)
+	) {
+		selectedSample = null;
+		selectedDailyDelta = null;
+		for (let i = raw.series.length - 1; i >= 0; i -= 1) {
+			if (!isSampleInFuture(raw.series[i], fetchedAtDate)) {
+				selectedSample = raw.series[i];
+				break;
+			}
+		}
+		if (selectedSample === null) {
+			return null;
+		}
+	}
+
+	const levelMeters = convertToMeters(
+		selectedSample.rawValue,
+		selectedSample.rawUnit,
+	);
 	const dailyDeltaMeters =
-		raw.dailyDeltaRaw !== null
-			? convertToMeters(raw.dailyDeltaRaw.value, raw.dailyDeltaRaw.unit)
+		selectedDailyDelta !== null
+			? convertToMeters(selectedDailyDelta.value, selectedDailyDelta.unit)
 			: null;
 
 	const thresholds = {
@@ -159,8 +212,8 @@ export function normalizeStationReading(
 
 	return hydrometryReadingSchema.parse({
 		levelMeters,
-		rawValue: raw.latest.rawValue,
-		rawUnit: raw.latest.rawUnit,
+		rawValue: normalizeZero(selectedSample.rawValue),
+		rawUnit: selectedSample.rawUnit,
 		dailyDeltaMeters,
 		floodStatus: computeFloodStatus(levelMeters, thresholds),
 		alertMarginMeters: computeAlertMarginMeters(
@@ -170,9 +223,9 @@ export function normalizeStationReading(
 		alertLevelMeters: entry.alertLevelMeters,
 		evacuationLevelMeters: entry.evacuationLevelMeters,
 		lowWaterLevelMeters: entry.lowWaterLevelMeters,
-		observedAt: raw.latest.observedAt,
+		observedAt: selectedSample.observedAt,
 		fetchedAt,
-		timePrecision: raw.latest.timePrecision,
+		timePrecision: selectedSample.timePrecision,
 	});
 }
 

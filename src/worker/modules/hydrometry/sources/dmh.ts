@@ -84,9 +84,13 @@ export function parseDmhDateToUtcIso(ddMmYyyy: string): string | null {
 	}
 }
 
+function normalizeZero(value: number): number {
+	return Object.is(value, -0) ? 0 : value;
+}
+
 function parseDmhLevelMeters(raw: unknown): number | null {
 	if (typeof raw === "number") {
-		return Number.isFinite(raw) ? raw : null;
+		return Number.isFinite(raw) ? normalizeZero(raw) : null;
 	}
 	if (typeof raw !== "string") {
 		return null;
@@ -107,7 +111,7 @@ function parseDmhLevelMeters(raw: unknown): number | null {
 	}
 
 	const parsed = Number(match[1].replace(",", "."));
-	return Number.isFinite(parsed) ? parsed : null;
+	return Number.isFinite(parsed) ? normalizeZero(parsed) : null;
 }
 
 function parseDmhDailyDeltaCm(cellHtml: string): number | null {

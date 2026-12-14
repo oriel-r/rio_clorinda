@@ -331,4 +331,44 @@ describe("PNA HTML fallback adapter", () => {
 		expect(parsed.latest?.rawValue).toBe(6.86);
 		expect(parsed.dailyDeltaRaw).toEqual({ value: 0.12, unit: "m" });
 	});
+
+	it("normalizes -0 readings to +0 and exercises empty target, short rows, missing columns, and empty body guards", async () => {
+		const tenColumnNegZeroHtml = `
+			<table>
+				<tbody>
+					<tr><td>Header-like short row</td></tr>
+					<tr>
+						<td>PILCOMAYO</td>
+						<td>PARAGUAY</td>
+						<td>-0,00</td>
+						<td>-0,00</td>
+						<td>24</td>
+						<td>13/DEC/26 - 1800</td>
+						<td>ESTABLE</td>
+						<td>0,00</td>
+						<td>12/DEC/26 - 1800</td>
+						<td><a href="?page=historico&amp;id=490">H</a></td>
+					</tr>
+				</tbody>
+			</table>
+		`;
+		const parsed = parsePnaCurrentTable(tenColumnNegZeroHtml, "PILCOMAYO");
+		expect(parsed.latest?.rawValue).toBe(0);
+		expect(Object.is(parsed.latest?.rawValue, -0)).toBe(false);
+		expect(parsed.dailyDeltaRaw?.value).toBe(0);
+		expect(Object.is(parsed.dailyDeltaRaw?.value, -0)).toBe(false);
+		expect(parsed.sourceThresholds).toBeUndefined();
+
+		expect(() => parsePnaCurrentTable("<table></table>", "   ")).toThrow(
+			PnaSourceError,
+		);
+
+		await expect(
+			fetchPnaPortReading("PILCOMAYO", {
+				fetchFn: async () => new Response("   ", { status: 200 }),
+			}),
+		).rejects.toMatchObject({
+			name: "PnaSourceError",
+		});
+	});
 });

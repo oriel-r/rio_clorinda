@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	DmhSourceError,
+	fetchDmhIndexSummary,
 	fetchDmhStationSeries,
 	parseDmhDateToUtcIso,
 	parseDmhIndexConvencionalHtml,
@@ -596,5 +597,57 @@ var php_vars = {"nombre":"InsideTemplateCode","categories":["01-12-2026"],"data"
 		expect(
 			parseDmhVermasHtml(nestedCaseTernaryHtml, "2000086218").latest?.rawValue,
 		).toBe(3.17);
+	});
+
+	it("normalizes -0 levels to +0 and guards empty DMH code, empty HTML body, and fetchDmhIndexSummary errors", async () => {
+		const negZeroHtml = `
+			<script>
+				var php_vars = {"porPagina":"15","nombre":"Asunción","categories":["12-12-2026","13-12-2026"],"data":[-0,"-0.00"]};
+			</script>
+		`;
+		const parsedNegZero = parseDmhVermasHtml(negZeroHtml, "2000086218");
+		expect(parsedNegZero.latest?.rawValue).toBe(0);
+		expect(Object.is(parsedNegZero.latest?.rawValue, -0)).toBe(false);
+		expect(Object.is(parsedNegZero.series[0]?.rawValue, -0)).toBe(false);
+		expect(Object.is(parsedNegZero.dailyDeltaRaw?.value, -0)).toBe(false);
+
+		const indexSummary = await fetchDmhIndexSummary({
+			fetchFn: async () => new Response(SAMPLE_INDEX_HTML, { status: 200 }),
+		});
+		expect(indexSummary.get("2000086218")?.levelMeters).toBe(6.63);
+
+		await expect(
+			fetchDmhIndexSummary({
+				fetchFn: async () => new Response("Index down", { status: 503 }),
+			}),
+		).rejects.toMatchObject({
+			name: "DmhSourceError",
+			code: "indexconvencional",
+			status: 503,
+		});
+
+		await expect(
+			fetchDmhIndexSummary({
+				fetchFn: async () => {
+					throw new Error("Socket reset");
+				},
+			}),
+		).rejects.toMatchObject({
+			name: "DmhSourceError",
+			code: "indexconvencional",
+		});
+
+		await expect(fetchDmhStationSeries("   ")).rejects.toMatchObject({
+			name: "DmhSourceError",
+		});
+
+		await expect(
+			fetchDmhStationSeries("2000086218", {
+				fetchFn: async () => new Response("   ", { status: 200 }),
+			}),
+		).rejects.toMatchObject({
+			name: "DmhSourceError",
+			code: "2000086218",
+		});
 	});
 });

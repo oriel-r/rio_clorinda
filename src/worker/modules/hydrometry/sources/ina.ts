@@ -86,9 +86,13 @@ function resolveInaUnit(
 	return "m";
 }
 
+function normalizeZero(value: number): number {
+	return Object.is(value, -0) ? 0 : value;
+}
+
 function parseFiniteNumericValor(valor: unknown): number | null {
 	if (typeof valor === "number") {
-		return Number.isFinite(valor) ? valor : null;
+		return Number.isFinite(valor) ? normalizeZero(valor) : null;
 	}
 	if (typeof valor === "string") {
 		const trimmed = valor.trim();
@@ -96,7 +100,7 @@ function parseFiniteNumericValor(valor: unknown): number | null {
 			return null;
 		}
 		const parsed = Number(trimmed);
-		return Number.isFinite(parsed) ? parsed : null;
+		return Number.isFinite(parsed) ? normalizeZero(parsed) : null;
 	}
 	return null;
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	computeTrendDirection,
 	getStationCatalogEntry,
 	getUpstreamStationForRiver,
 	hydrometryReadingSchema,
@@ -579,5 +580,307 @@ describe("Cross-agency normalization & trend engine", () => {
 
 		await batchPromise;
 		expect(inaStartedBeforeDmhIndexResolved).toBe(true);
+	});
+
+	it("normalizes -0 rawValue to +0 and validates numeric guards", () => {
+		const guemesEntry = getStationCatalogEntry("ina-villa-guemes")!;
+		const fetchedAt = "2026-12-13T19:00:00.000Z";
+		const reading = normalizeStationReading(
+			guemesEntry,
+			{
+				sourceAgency: "ina_alerta5",
+				externalRef: "33396",
+				latest: {
+					rawValue: -0,
+					rawUnit: "m",
+					observedAt: "2026-12-13T18:00:00.000Z",
+					timePrecision: "instant",
+				},
+				dailyDeltaRaw: { value: -0, unit: "cm" },
+				series: [],
+			},
+			fetchedAt,
+		);
+		expect(reading).not.toBeNull();
+		expect(Object.is(reading?.rawValue, -0)).toBe(false);
+		expect(Object.is(reading?.levelMeters, -0)).toBe(false);
+		expect(Object.is(reading?.dailyDeltaMeters, -0)).toBe(false);
+		expect(reading?.rawValue).toBe(0);
+		expect(reading?.levelMeters).toBe(0);
+		expect(reading?.dailyDeltaMeters).toBe(0);
+
+		expect(
+			normalizeStationReading(
+				guemesEntry,
+				{
+					sourceAgency: "ina_alerta5",
+					externalRef: "33396",
+					latest: null,
+					dailyDeltaRaw: null,
+					series: [],
+				},
+				fetchedAt,
+			),
+		).toBeNull();
+
+		expect(() => roundMeters(Number.NaN)).toThrow(RangeError);
+		expect(() => convertToMeters(Number.POSITIVE_INFINITY, "m")).toThrow(
+			RangeError,
+		);
+		expect(() => computeTrendDirection(Number.NaN)).toThrow(RangeError);
+		expect(
+			isFloodRiseApproaching({
+				latestLevelMeters: 3.0,
+				deltaMeters: 0.75,
+				trendDirection: "rising",
+				alertLevelMeters: null,
+			}),
+		).toBe(true);
+	});
+
+	it("handles 7.5d/8d out-of-window observations and filters future-timestamped observations consistently between reading and trend", async () => {
+		const misionEntry = getUpstreamStationForRiver("pilcomayo")!;
+		const concepcionEntry = getUpstreamStationForRiver("paraguay")!;
+		const now = new Date("2026-12-13T19:00:00.000Z");
+
+		// 7.5 days old instant observation: reading exists while 7d trend is empty
+		const obs75d = new Date(now.getTime() - 7.5 * 86_400_000).toISOString();
+		const oldInaPayload: RawAgencyPayload = {
+			sourceAgency: "ina_alerta5",
+			externalRef: "32025",
+			latest: {
+				rawValue: 5.8,
+				rawUnit: "m",
+				observedAt: obs75d,
+				timePrecision: "instant",
+			},
+			dailyDeltaRaw: null,
+			series: [
+				{
+					rawValue: 5.8,
+					rawUnit: "m",
+					observedAt: obs75d,
+					timePrecision: "instant",
+				},
+			],
+		};
+		expect(normalizeStationReading(misionEntry, oldInaPayload, now.toISOString())?.levelMeters).toBe(
+			5.8,
+		);
+		const oldInaTrend = normalizeUpstreamTrend(misionEntry, oldInaPayload, now);
+		expect(oldInaTrend.points).toEqual([]);
+		expect(oldInaTrend.latestLevelMeters).toBeNull();
+
+		// Future-timestamped observation (> now) is excluded from both reading and trend
+		const futureObs = new Date(now.getTime() + 3_600_000).toISOString();
+		const validObs = new Date(now.getTime() - 3_600_000).toISOString();
+		const mixedFuturePayload: RawAgencyPayload = {
+			sourceAgency: "ina_alerta5",
+			externalRef: "32025",
+			latest: {
+				rawValue: 9.9,
+				rawUnit: "m",
+				observedAt: futureObs,
+				timePrecision: "instant",
+			},
+			dailyDeltaRaw: { value: 4.1, unit: "m" },
+			series: [
+				{
+					rawValue: 5.8,
+					rawUnit: "m",
+					observedAt: validObs,
+					timePrecision: "instant",
+				},
+				{
+					rawValue: 9.9,
+					rawUnit: "m",
+					observedAt: futureObs,
+					timePrecision: "instant",
+				},
+			],
+		};
+		const filteredReading = normalizeStationReading(
+			misionEntry,
+			mixedFuturePayload,
+			now.toISOString(),
+		);
+		expect(filteredReading?.levelMeters).toBe(5.8);
+		expect(filteredReading?.observedAt).toBe(validObs);
+		expect(filteredReading?.dailyDeltaMeters).toBeNull();
+		const filteredTrend = normalizeUpstreamTrend(
+			misionEntry,
+			mixedFuturePayload,
+			now,
+		);
+		expect(filteredTrend.points).toEqual([
+			{ observedAt: validObs, levelMeters: 5.8 },
+		]);
+
+		// All-future observations return null reading and empty trend
+		const allFutureReading = normalizeStationReading(
+			concepcionEntry,
+			{
+				sourceAgency: "dmh_py",
+				externalRef: "2000086134",
+				latest: {
+					rawValue: 6.4,
+					rawUnit: "m",
+					observedAt: "2026-12-14T03:00:00.000Z",
+					timePrecision: "day",
+				},
+				dailyDeltaRaw: null,
+				series: [
+					{
+						rawValue: 6.4,
+						rawUnit: "m",
+						observedAt: "2026-12-14T03:00:00.000Z",
+						timePrecision: "day",
+					},
+				],
+			},
+			now.toISOString(),
+		);
+		expect(allFutureReading).toBeNull();
+
+		expect(normalizeUpstreamTrend(concepcionEntry, null, now).points).toEqual([]);
+
+		// Verify ingestHydrometrySources marks all-future INA series as error with empty trendPoints
+		const futureBatch = await ingestHydrometrySources({
+			now: () => now,
+			fetchFn: async (input) => {
+				const url = String(input);
+				if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/32025`)) {
+					return new Response(
+						JSON.stringify(buildInaJson("32025", [[futureObs, 9.5]])),
+					);
+				}
+				return new Response("Not Found", { status: 404 });
+			},
+		});
+		const mlpResult = futureBatch.stationResults.find(
+			(r) => r.station.id === "ina-mision-la-paz",
+		);
+		expect(mlpResult?.syncStatus).toBe("error");
+		expect(mlpResult?.reading).toBeNull();
+		expect(mlpResult?.trendPoints).toEqual([]);
+	});
+
+	it("marks empty non-PNA INA (6950) and DMH (2000086218) latest readings and normalization failures as error with source isolation", async () => {
+		const now = () => new Date("2026-12-13T19:00:00.000Z");
+
+		const emptyBatch = await ingestHydrometrySources({
+			now,
+			fetchFn: async (input) => {
+				const url = String(input);
+				if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/6950`)) {
+					return new Response(
+						JSON.stringify({
+							id: 6950,
+							unidades: { abrev: "m", nombre: "metros" },
+							observaciones: [],
+						}),
+					);
+				}
+				if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/6951`)) {
+					return new Response(
+						JSON.stringify(
+							buildInaJson("6951", [["2026-12-13T19:00:00.000Z", 7.22]]),
+						),
+					);
+				}
+				if (url === DMH_INDEX_CONVENCIONAL_URL) {
+					return new Response("Not Found", { status: 404 });
+				}
+				if (url === `${DMH_VERMAS_CONVENCIONAL_URL}?code=2000086218`) {
+					return new Response(
+						`<script>var php_vars = ${JSON.stringify({
+							nombre: "Asunción",
+							periodo: "mock",
+							categories: ["13-12-2026"],
+							data: ["S/D"],
+						})};</script>`,
+					);
+				}
+				return new Response("Not Found", { status: 404 });
+			},
+		});
+
+		const sat6950 = emptyBatch.stationResults.find(
+			(r) => r.station.id === "ina-puerto-pilcomayo-sat",
+		);
+		const asuncionEmpty = emptyBatch.stationResults.find(
+			(r) => r.station.id === "dmh-asuncion",
+		);
+		const remansoEmpty = emptyBatch.stationResults.find(
+			(r) => r.station.id === "dmh-remanso",
+		);
+		const formosaOk = emptyBatch.stationResults.find(
+			(r) => r.station.id === "ina-formosa-sat",
+		);
+
+		expect(sat6950?.syncStatus).toBe("error");
+		expect(sat6950?.reading).toBeNull();
+		expect(sat6950?.error).toContain("No valid observations returned for INA series 6950");
+
+		expect(asuncionEmpty?.syncStatus).toBe("error");
+		expect(asuncionEmpty?.reading).toBeNull();
+		expect(asuncionEmpty?.error).toContain("No valid observations returned for DMH station 2000086218");
+
+		expect(remansoEmpty?.syncStatus).toBe("error");
+		expect(remansoEmpty?.reading).toBeNull();
+		expect(formosaOk?.syncStatus).toBe("ok");
+
+		// Overflowing numeric payloads (1e307 -> Infinity after *1000 rounding) trigger Zod validation catch paths
+		const catchBatch = await ingestHydrometrySources({
+			now,
+			fetchFn: async (input) => {
+				const url = String(input);
+				if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/6950`)) {
+					return new Response(
+						JSON.stringify(
+							buildInaJson("6950", [["2026-12-13T19:00:00.000Z", 1e307]]),
+						),
+					);
+				}
+				if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/6951`)) {
+					return new Response(
+						JSON.stringify(
+							buildInaJson("6951", [["2026-12-13T19:00:00.000Z", 7.22]]),
+						),
+					);
+				}
+				if (url === DMH_INDEX_CONVENCIONAL_URL) {
+					return new Response("Not Found", { status: 404 });
+				}
+				if (url === `${DMH_VERMAS_CONVENCIONAL_URL}?code=2000086218`) {
+					return new Response(
+						buildDmhVermasHtml("Asunción", [["13-12-2026", 1e307]]),
+					);
+				}
+				return new Response("Not Found", { status: 404 });
+			},
+		});
+
+		const satCatch = catchBatch.stationResults.find(
+			(r) => r.station.id === "ina-puerto-pilcomayo-sat",
+		);
+		const asuncionCatch = catchBatch.stationResults.find(
+			(r) => r.station.id === "dmh-asuncion",
+		);
+		const formosaCatchOk = catchBatch.stationResults.find(
+			(r) => r.station.id === "ina-formosa-sat",
+		);
+
+		expect(satCatch?.syncStatus).toBe("error");
+		expect(satCatch?.reading).toBeNull();
+		expect(satCatch?.trendPoints).toEqual([]);
+		expect(satCatch?.error).toBeTruthy();
+
+		expect(asuncionCatch?.syncStatus).toBe("error");
+		expect(asuncionCatch?.reading).toBeNull();
+		expect(asuncionCatch?.trendPoints).toEqual([]);
+		expect(asuncionCatch?.error).toBeTruthy();
+
+		expect(formosaCatchOk?.syncStatus).toBe("ok");
 	});
 });

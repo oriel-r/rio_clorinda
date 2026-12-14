@@ -105,7 +105,10 @@ function parseStrictPnaDecimal(raw: string): number | null {
 		return null;
 	}
 	const parsed = Number(cleaned.replace(",", "."));
-	return Number.isFinite(parsed) ? parsed : null;
+	if (!Number.isFinite(parsed)) {
+		return null;
+	}
+	return Object.is(parsed, -0) ? 0 : parsed;
 }
 
 function parsePnaPeriodoHours(raw: string): number | null {

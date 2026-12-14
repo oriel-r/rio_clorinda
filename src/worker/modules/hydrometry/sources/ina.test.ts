@@ -225,4 +225,50 @@ describe("INA Alerta5 adapter", () => {
 			}),
 		).rejects.toBeInstanceOf(InaSourceError);
 	});
+
+	it("normalizes -0 readings to +0, detects cm from unidades.nombre, skips blank timestart, and handles empty seriesId or unread error bodies", async () => {
+		const negZeroPayload = {
+			id: 33396,
+			unidades: { abrev: null, nombre: "centímetros" },
+			observaciones: [
+				{ timestart: "", valor: 10 },
+				{ timestart: 123, valor: 20 },
+				{ timestart: "2026-12-12T19:00:00.000Z", valor: -0 },
+				{ timestart: "2026-12-13T19:00:00.000Z", valor: "-0.00" },
+			],
+		};
+
+		const parsed = parseInaSeriesPayload(negZeroPayload, "33396");
+		expect(parsed.series).toHaveLength(2);
+		expect(parsed.latest?.rawUnit).toBe("cm");
+		expect(parsed.latest?.rawValue).toBe(0);
+		expect(Object.is(parsed.latest?.rawValue, -0)).toBe(false);
+		expect(Object.is(parsed.series[0]?.rawValue, -0)).toBe(false);
+		expect(Object.is(parsed.dailyDeltaRaw?.value, -0)).toBe(false);
+
+		const invalidSchemaPayload = { id: 6950 };
+		expect(() => parseInaSeriesPayload(invalidSchemaPayload, "6950")).toThrow(
+			InaSourceError,
+		);
+
+		await expect(fetchInaSeries("   ")).rejects.toMatchObject({
+			name: "InaSourceError",
+		});
+
+		await expect(
+			fetchInaSeries("6950", {
+				fetchFn: async () =>
+					({
+						ok: false,
+						status: 502,
+						text: async () => {
+							throw new Error("unreadable error body");
+						},
+					}) as unknown as Response,
+			}),
+		).rejects.toMatchObject({
+			name: "InaSourceError",
+			status: 502,
+		});
+	});
 });
