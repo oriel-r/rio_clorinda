@@ -20,6 +20,23 @@ const DAY_FORMATTER = new Intl.DateTimeFormat("es-AR", {
 	timeZone: "America/Argentina/Buenos_Aires",
 });
 
+const SHORT_DAY_FORMATTER = new Intl.DateTimeFormat("es-AR", {
+	day: "numeric",
+	month: "short",
+	timeZone: "America/Argentina/Buenos_Aires",
+});
+
+const SHORT_TIME_FORMATTER = new Intl.DateTimeFormat("es-AR", {
+	hour: "2-digit",
+	minute: "2-digit",
+	hourCycle: "h23",
+	timeZone: "America/Argentina/Buenos_Aires",
+});
+
+function normalizeZero(value: number): number {
+	return Object.is(value, -0) ? 0 : value;
+}
+
 export function formatMetersValue(
 	value: number | null | undefined,
 	fallback = "S/D",
@@ -27,7 +44,7 @@ export function formatMetersValue(
 	if (typeof value !== "number" || !Number.isFinite(value)) {
 		return fallback;
 	}
-	return METERS_FORMATTER.format(value);
+	return METERS_FORMATTER.format(normalizeZero(value));
 }
 
 export function formatMeters(
@@ -37,7 +54,7 @@ export function formatMeters(
 	if (typeof value !== "number" || !Number.isFinite(value)) {
 		return fallback;
 	}
-	return `${METERS_FORMATTER.format(value)} m`;
+	return `${METERS_FORMATTER.format(normalizeZero(value))} m`;
 }
 
 export function formatSignedMeters(
@@ -47,18 +64,20 @@ export function formatSignedMeters(
 	if (typeof value !== "number" || !Number.isFinite(value)) {
 		return fallback;
 	}
-	const sign = value > 0 ? "+" : value < 0 ? "-" : "";
-	return `${sign}${METERS_FORMATTER.format(Math.abs(value))} m`;
+	const normalized = normalizeZero(value);
+	const sign = normalized > 0 ? "+" : normalized < 0 ? "-" : "";
+	return `${sign}${METERS_FORMATTER.format(Math.abs(normalized))} m`;
 }
 
 export function formatRawReading(rawValue: number, rawUnit: RawUnit): string {
 	if (!Number.isFinite(rawValue)) {
 		return "S/D";
 	}
+	const normalized = normalizeZero(rawValue);
 	if (rawUnit === "cm") {
-		return `${CM_FORMATTER.format(rawValue)} cm`;
+		return `${CM_FORMATTER.format(normalized)} cm`;
 	}
-	return `${METERS_FORMATTER.format(rawValue)} m`;
+	return `${METERS_FORMATTER.format(normalized)} m`;
 }
 
 export function formatInstant(isoUtc: string | null | undefined): string {
@@ -70,6 +89,25 @@ export function formatInstant(isoUtc: string | null | undefined): string {
 		return isoUtc;
 	}
 	return INSTANT_FORMATTER.format(parsed);
+}
+
+export function formatObservationShort(
+	isoUtc: string | null | undefined,
+	precision: TimePrecision = "instant",
+	fallback = "S/D",
+): string {
+	if (!isoUtc) {
+		return fallback;
+	}
+	const parsed = new Date(isoUtc);
+	if (Number.isNaN(parsed.getTime())) {
+		return isoUtc;
+	}
+	const day = SHORT_DAY_FORMATTER.format(parsed).replace(/\.$/, "").trim();
+	if (precision === "day") {
+		return day;
+	}
+	return `${day} · ${SHORT_TIME_FORMATTER.format(parsed)}`;
 }
 
 export function formatObservationTime(
