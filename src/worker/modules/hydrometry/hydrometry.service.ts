@@ -11,7 +11,6 @@ import {
 	RIVER_IDS,
 	STATION_CATALOG,
 	type StationSyncStatus,
-	type TimePrecision,
 	UPSTREAM_TREND_RANGE_DAYS,
 } from "../../../shared/hydrometry";
 import { createLogger, type Logger } from "../../platform/cloudflare/logger";
@@ -101,10 +100,6 @@ function getUpstreamStations(): ReadonlyStationCatalogEntry[] {
 	return RIVER_IDS.map((river) => getUpstreamStationForRiver(river)).filter(
 		(entry): entry is ReadonlyStationCatalogEntry => entry !== undefined,
 	);
-}
-
-function getDefaultTimePrecision(entry: ReadonlyStationCatalogEntry): TimePrecision {
-	return entry.agency === "dmh_py" ? "day" : "instant";
 }
 
 function toReadingFromRow(row: HydrometryStationRow): HydrometryReading | null {
@@ -281,16 +276,20 @@ export function createHydrometryService(options: HydrometryServiceOptions) {
 			);
 
 			const trendPoints: UpsertTrendPointInput[] = [];
+			const pruneStationIds: string[] = [];
 			for (const result of batch.stationResults) {
 				if (
 					!upstreamStationIds.has(result.station.id) ||
-					result.trendPoints.length === 0
+					result.syncStatus !== "ok" ||
+					result.reading === null
 				) {
 					continue;
 				}
-				const timePrecision =
-					result.reading?.timePrecision ??
-					getDefaultTimePrecision(result.station);
+				pruneStationIds.push(result.station.id);
+				if (result.trendPoints.length === 0) {
+					continue;
+				}
+				const { timePrecision } = result.reading;
 				for (const point of result.trendPoints) {
 					trendPoints.push({
 						stationId: result.station.id,
@@ -332,6 +331,7 @@ export function createHydrometryService(options: HydrometryServiceOptions) {
 					instantCutoffIso,
 					dayCutoffIso,
 					allowedUpstreamStationIds: Array.from(upstreamStationIds),
+					pruneStationIds,
 				},
 				syncRun: {
 					trigger,
@@ -401,13 +401,22 @@ export function createHydrometryService(options: HydrometryServiceOptions) {
 				toStationSnapshot(entry, rowsByStationId.get(entry.id)),
 			);
 
-			const upstreamTrends = upstreamStations.map((entry) =>
-				buildUpstreamTrend(
+			const upstreamTrends = upstreamStations.map((entry) => {
+				const stationRow = rowsByStationId.get(entry.id);
+				const staleFetchedAtMs =
+					stationRow?.syncStatus === "stale" && stationRow.fetchedAt !== null
+						? Date.parse(stationRow.fetchedAt)
+						: Number.NaN;
+				const trendWindowBounds = Number.isFinite(staleFetchedAtMs)
+					? computeSevenDayWindowBoundaries(new Date(staleFetchedAtMs))
+					: windowBounds;
+
+				return buildUpstreamTrend(
 					entry,
 					trendRowsByStationId.get(entry.id) ?? [],
-					windowBounds,
-				),
-			);
+					trendWindowBounds,
+				);
+			});
 
 			return hydrometrySnapshotResponseSchema.parse({
 				generatedAt: windowBounds.nowIso,

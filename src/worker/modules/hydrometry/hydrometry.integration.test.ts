@@ -15,6 +15,7 @@ import {
 import worker, { type AppType } from "../../index";
 import { createDb } from "../../platform/cloudflare/db";
 import { createHydrometryModule } from "./hydrometry.module";
+import { createHydrometryRepository } from "./hydrometry.repository";
 import {
 	hydrometryStations,
 	hydrometrySyncRuns,
@@ -799,5 +800,437 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 			await rpcSnapshotRes.json(),
 		);
 		expect(rpcSnapshot.stations).toHaveLength(STATION_CATALOG.length);
+	});
+
+	it("preserves cached upstream trend points and snapshot metrics across multi-day partial outages (+2d and +8d) and prunes pre-outage rows upon recovery", async () => {
+		let currentTime = new Date(BASE_NOW.getTime());
+		const day0Config = buildDefaultMockConfig(currentTime);
+		const day0Module = createHydrometryModule({
+			db,
+			now: () => currentTime,
+			fetchFn: createMockFetch(day0Config),
+		});
+
+		const day0Run = await day0Module.syncLatestData("manual");
+		expect(day0Run.status).toBe("ok");
+
+		const day0Snapshot = await day0Module.getSnapshot();
+		const day0ParaguayTrend = day0Snapshot.upstreamTrends.find(
+			(t) => t.river === "paraguay",
+		);
+		expect(day0ParaguayTrend?.points).toHaveLength(8);
+		expect(day0ParaguayTrend?.latestLevelMeters).toBe(4.6);
+		expect(day0ParaguayTrend?.deltaMeters).toBe(0.8);
+
+		const day0ConcepcionRows = await db
+			.select()
+			.from(hydrometryTrendPoints)
+			.where(eq(hydrometryTrendPoints.stationId, "dmh-concepcion"))
+			.orderBy(asc(hydrometryTrendPoints.observedAt));
+		expect(day0ConcepcionRows).toHaveLength(8);
+
+		// Day +2: DMH outage (500) while INA stays live
+		currentTime = new Date(BASE_NOW.getTime() + 2 * 86_400_000);
+		const day2Config = buildDefaultMockConfig(currentTime);
+		day2Config.dmhIndexStatus = 500;
+		for (const key of Object.keys(day2Config.dmhStations)) {
+			day2Config.dmhStations[key] = "error";
+		}
+
+		const day2Module = createHydrometryModule({
+			db,
+			now: () => currentTime,
+			fetchFn: createMockFetch(day2Config),
+		});
+		const day2Run = await day2Module.syncLatestData("cron");
+		expect(day2Run.status).toBe("partial");
+
+		const day2InstantCutoffIso = new Date(
+			currentTime.getTime() - 7 * 86_400_000,
+		).toISOString();
+		const day2MlpRows = await db
+			.select()
+			.from(hydrometryTrendPoints)
+			.where(eq(hydrometryTrendPoints.stationId, "ina-mision-la-paz"))
+			.orderBy(asc(hydrometryTrendPoints.observedAt));
+		expect(day2MlpRows.length).toBe(29);
+		expect(
+			day2MlpRows.every((row) => row.observedAt >= day2InstantCutoffIso),
+		).toBe(true);
+		expect(day2MlpRows[day2MlpRows.length - 1]?.observedAt).toBe(
+			currentTime.toISOString(),
+		);
+
+		const day2ConcepcionRows = await db
+			.select()
+			.from(hydrometryTrendPoints)
+			.where(eq(hydrometryTrendPoints.stationId, "dmh-concepcion"))
+			.orderBy(asc(hydrometryTrendPoints.observedAt));
+		expect(day2ConcepcionRows).toEqual(day0ConcepcionRows);
+
+		const day2Snapshot = await day2Module.getSnapshot();
+		const day2ConcepcionStation = day2Snapshot.stations.find(
+			(s) => s.id === "dmh-concepcion",
+		);
+		const day2ParaguayTrend = day2Snapshot.upstreamTrends.find(
+			(t) => t.river === "paraguay",
+		);
+		expect(day2ConcepcionStation?.syncStatus).toBe("stale");
+		expect(day2ParaguayTrend?.points).toEqual(day0ParaguayTrend?.points);
+		expect(day2ParaguayTrend?.latestLevelMeters).toBe(
+			day0ParaguayTrend?.latestLevelMeters,
+		);
+		expect(day2ParaguayTrend?.deltaMeters).toBe(day0ParaguayTrend?.deltaMeters);
+
+		// Day +8: DMH still down — cached D1 rows and snapshot trend remain intact
+		currentTime = new Date(BASE_NOW.getTime() + 8 * 86_400_000);
+		const day8OutageConfig = buildDefaultMockConfig(currentTime);
+		day8OutageConfig.dmhIndexStatus = 500;
+		for (const key of Object.keys(day8OutageConfig.dmhStations)) {
+			day8OutageConfig.dmhStations[key] = "error";
+		}
+
+		const day8OutageModule = createHydrometryModule({
+			db,
+			now: () => currentTime,
+			fetchFn: createMockFetch(day8OutageConfig),
+		});
+		const day8OutageRun = await day8OutageModule.syncLatestData("cron");
+		expect(day8OutageRun.status).toBe("partial");
+
+		const day8ConcepcionRows = await db
+			.select()
+			.from(hydrometryTrendPoints)
+			.where(eq(hydrometryTrendPoints.stationId, "dmh-concepcion"))
+			.orderBy(asc(hydrometryTrendPoints.observedAt));
+		expect(day8ConcepcionRows).toEqual(day0ConcepcionRows);
+
+		const day8OutageSnapshot = await day8OutageModule.getSnapshot();
+		const day8ParaguayTrend = day8OutageSnapshot.upstreamTrends.find(
+			(t) => t.river === "paraguay",
+		);
+		expect(day8ParaguayTrend?.points).toEqual(day0ParaguayTrend?.points);
+		expect(day8ParaguayTrend?.latestLevelMeters).toBe(4.6);
+		expect(day8ParaguayTrend?.deltaMeters).toBe(0.8);
+
+		// Day +8 recovery: DMH returns fresh 8-day series, prunes pre-outage rows, and restores syncStatus="ok"
+		const day8RecoveryConfig = buildDefaultMockConfig(currentTime);
+		const day8Dates = Array.from({ length: 8 }, (_, idx) =>
+			formatDmhDateFromIsoDayOffset(currentTime, idx - 7),
+		);
+		day8RecoveryConfig.dmhStations["2000086134"] = {
+			name: "Concepción",
+			categories: day8Dates,
+			data: [3.5, 3.6, 3.7, 3.8, 3.9, 4.0, 4.1, 4.2],
+		};
+		const concepcionIndexEntry = day8RecoveryConfig.dmhIndexEntries.find(
+			(entry) => entry.code === "2000086134",
+		);
+		if (concepcionIndexEntry) {
+			concepcionIndexEntry.level = "4.20";
+			concepcionIndexEntry.dateStr = day8Dates[day8Dates.length - 1];
+		}
+
+		const day8RecoveryModule = createHydrometryModule({
+			db,
+			now: () => currentTime,
+			fetchFn: createMockFetch(day8RecoveryConfig),
+		});
+		const day8RecoveryRun = await day8RecoveryModule.syncLatestData("cron");
+		expect(day8RecoveryRun.status).toBe("ok");
+
+		const day8CutoffDate = new Date(currentTime.getTime() - 7 * 86_400_000);
+		const day8CutoffIso = new Date(
+			Date.UTC(
+				day8CutoffDate.getUTCFullYear(),
+				day8CutoffDate.getUTCMonth(),
+				day8CutoffDate.getUTCDate(),
+				0,
+				0,
+				0,
+				0,
+			),
+		).toISOString();
+
+		const recoveredConcepcionRows = await db
+			.select()
+			.from(hydrometryTrendPoints)
+			.where(eq(hydrometryTrendPoints.stationId, "dmh-concepcion"))
+			.orderBy(asc(hydrometryTrendPoints.observedAt));
+		expect(recoveredConcepcionRows).toHaveLength(8);
+		expect(
+			recoveredConcepcionRows.every((row) => row.observedAt >= day8CutoffIso),
+		).toBe(true);
+
+		const recoveredSnapshot = await day8RecoveryModule.getSnapshot();
+		const recoveredConcepcionStation = recoveredSnapshot.stations.find(
+			(s) => s.id === "dmh-concepcion",
+		);
+		const recoveredParaguayTrend = recoveredSnapshot.upstreamTrends.find(
+			(t) => t.river === "paraguay",
+		);
+		expect(recoveredConcepcionStation?.syncStatus).toBe("ok");
+		expect(recoveredParaguayTrend?.points).toHaveLength(8);
+		expect(recoveredParaguayTrend?.latestLevelMeters).toBe(4.2);
+		expect(recoveredParaguayTrend?.deltaMeters).toBe(0.7);
+	});
+
+	it("preserves 100% of D1 trend points and snapshot trends for both rivers during a multi-day total outage (+2d)", async () => {
+		let currentTime = new Date(BASE_NOW.getTime());
+		const healthyConfig = buildDefaultMockConfig(currentTime);
+		const healthyModule = createHydrometryModule({
+			db,
+			now: () => currentTime,
+			fetchFn: createMockFetch(healthyConfig),
+		});
+
+		await healthyModule.syncLatestData("manual");
+		const day0Rows = await db
+			.select()
+			.from(hydrometryTrendPoints)
+			.orderBy(
+				asc(hydrometryTrendPoints.stationId),
+				asc(hydrometryTrendPoints.observedAt),
+			);
+		expect(day0Rows).toHaveLength(32);
+
+		const day0Snapshot = await healthyModule.getSnapshot();
+		const day0PilcomayoTrend = day0Snapshot.upstreamTrends.find(
+			(t) => t.river === "pilcomayo",
+		);
+		const day0ParaguayTrend = day0Snapshot.upstreamTrends.find(
+			(t) => t.river === "paraguay",
+		);
+
+		currentTime = new Date(BASE_NOW.getTime() + 2 * 86_400_000);
+		const totalOutageConfig: Required<MockUpstreamConfig> = {
+			inaSeries: {
+				"6950": "error",
+				"55": "error",
+				"6951": "error",
+				"33396": "error",
+				"32025": "error",
+			},
+			dmhIndexStatus: 500,
+			dmhIndexEntries: [],
+			dmhStations: {
+				"2000086218": "error",
+				"2000086219": "error",
+				"2000086211": "error",
+				"2000086134": "error",
+			},
+			pnaStatus: 500,
+			pnaHtml: "",
+		};
+
+		const outageModule = createHydrometryModule({
+			db,
+			now: () => currentTime,
+			fetchFn: createMockFetch(totalOutageConfig),
+		});
+		const outageRun = await outageModule.syncLatestData("cron");
+		expect(outageRun.status).toBe("error");
+		expect(outageRun.succeededCount).toBe(0);
+
+		const day2Rows = await db
+			.select()
+			.from(hydrometryTrendPoints)
+			.orderBy(
+				asc(hydrometryTrendPoints.stationId),
+				asc(hydrometryTrendPoints.observedAt),
+			);
+		expect(day2Rows).toEqual(day0Rows);
+
+		const day2Snapshot = await outageModule.getSnapshot();
+		expect(
+			day2Snapshot.stations.every((station) => station.syncStatus === "stale"),
+		).toBe(true);
+		expect(
+			day2Snapshot.upstreamTrends.find((t) => t.river === "pilcomayo"),
+		).toEqual(day0PilcomayoTrend);
+		expect(
+			day2Snapshot.upstreamTrends.find((t) => t.river === "paraguay"),
+		).toEqual(day0ParaguayTrend);
+	});
+
+	it("logs and rethrows when worker.scheduled fails to persist to D1", async () => {
+		const now = new Date();
+		const mockConfig = buildDefaultMockConfig(now);
+		const fetchSpy = vi
+			.spyOn(globalThis, "fetch")
+			.mockImplementation(createMockFetch(mockConfig) as typeof fetch);
+		const consoleErrorSpy = vi
+			.spyOn(console, "error")
+			.mockImplementation(() => {});
+
+		const failingDb = {
+			prepare() {
+				throw new Error("D1 write failure");
+			},
+			batch() {
+				return Promise.reject(new Error("D1 batch failure"));
+			},
+		} as unknown as D1Database;
+
+		try {
+			const controller = createScheduledController({
+				cron: "0 * * * *",
+				scheduledTime: now.getTime(),
+			});
+			const ctx = createExecutionContext();
+
+			await expect(
+				worker.scheduled(controller, { ...env, DB: failingDb }, ctx),
+			).rejects.toThrow();
+
+			expect(consoleErrorSpy).toHaveBeenCalledWith(
+				expect.stringContaining("Scheduled hydrometry sync failed"),
+			);
+		} finally {
+			consoleErrorSpy.mockRestore();
+			fetchSpy.mockRestore();
+		}
+	});
+
+	it("handles repository empty stationIds and unknown stationId guards cleanly", async () => {
+		const repository = createHydrometryRepository({ db });
+		expect(await repository.getTrendPointsForStations([])).toEqual([]);
+
+		await expect(
+			repository.persistSyncBatch({
+				stationUpdates: [
+					{
+						stationId: "non-existent-station",
+						syncStatus: "error",
+						lastError: "test",
+						reading: null,
+						updatedAt: BASE_NOW.toISOString(),
+					},
+				],
+				trendPoints: [],
+				pruneCutoffs: {
+					instantCutoffIso: BASE_NOW.toISOString(),
+					dayCutoffIso: BASE_NOW.toISOString(),
+					allowedUpstreamStationIds: ["ina-mision-la-paz", "dmh-concepcion"],
+				},
+				syncRun: {
+					trigger: "manual",
+					status: "error",
+					succeededCount: 0,
+					failedCount: 1,
+					startedAt: BASE_NOW.toISOString(),
+					completedAt: BASE_NOW.toISOString(),
+					errorSummary: "test",
+				},
+			}),
+		).rejects.toThrow("Unknown stationId in persistSyncBatch: non-existent-station");
+	});
+
+	it("handles 7.5d / 8d single-observation upstream boundary via empty trendPoints sync path and prunes older D1 trend rows", async () => {
+		const initialConfig = buildDefaultMockConfig(BASE_NOW);
+		const hydrometry = createHydrometryModule({
+			db,
+			now: () => BASE_NOW,
+			fetchFn: createMockFetch(initialConfig),
+		});
+		await hydrometry.syncLatestData("manual");
+
+		// Next sync +8 days later returns only 7.5d-old INA Misión La Paz and 8d-old DMH Concepción readings
+		const laterTime = new Date(BASE_NOW.getTime() + 8 * 86_400_000);
+		const boundaryConfig = buildDefaultMockConfig(laterTime);
+		const obs75dIso = new Date(
+			laterTime.getTime() - 7.5 * 86_400_000,
+		).toISOString();
+		const obs8dDmhDate = formatDmhDateFromIsoDayOffset(laterTime, -8);
+
+		boundaryConfig.inaSeries["32025"] = {
+			unit: "m",
+			observations: [{ timestart: obs75dIso, valor: 5.8 }],
+		};
+		boundaryConfig.dmhStations["2000086134"] = {
+			name: "Concepción",
+			categories: [obs8dDmhDate],
+			data: [6.4],
+		};
+
+		const boundaryModule = createHydrometryModule({
+			db,
+			now: () => laterTime,
+			fetchFn: createMockFetch(boundaryConfig),
+		});
+		const syncResult = await boundaryModule.syncLatestData("cron");
+		expect(syncResult.status).toBe("ok");
+
+		// Both upstream stations remain "ok" with their latest reading while D1 trend points are empty
+		const remainingTrendRows = await db.select().from(hydrometryTrendPoints);
+		expect(remainingTrendRows).toEqual([]);
+
+		const snapshot = await boundaryModule.getSnapshot();
+		const mlpStation = snapshot.stations.find(
+			(s) => s.id === "ina-mision-la-paz",
+		);
+		const concepcionStation = snapshot.stations.find(
+			(s) => s.id === "dmh-concepcion",
+		);
+		expect(mlpStation?.syncStatus).toBe("ok");
+		expect(mlpStation?.reading?.levelMeters).toBe(5.8);
+		expect(concepcionStation?.syncStatus).toBe("ok");
+		expect(concepcionStation?.reading?.levelMeters).toBe(6.4);
+
+		for (const trend of snapshot.upstreamTrends) {
+			expect(trend.points).toEqual([]);
+			expect(trend.latestLevelMeters).toBeNull();
+			expect(trend.deltaMeters).toBeNull();
+			expect(trend.trendDirection).toBeNull();
+		}
+	});
+
+	it("computes deltaMeters: 0 and trendDirection: steady in D1 buildUpstreamTrend when exactly 1 trend point exists in the 7-day window", async () => {
+		const singlePointConfig = buildDefaultMockConfig(BASE_NOW);
+		singlePointConfig.inaSeries["32025"] = {
+			unit: "m",
+			observations: [
+				{
+					timestart: new Date(BASE_NOW.getTime() - 3_600_000).toISOString(),
+					valor: 4.15,
+				},
+			],
+		};
+		singlePointConfig.dmhStations["2000086134"] = {
+			name: "Concepción",
+			categories: [formatDmhDateFromIsoDayOffset(BASE_NOW, 0)],
+			data: [6.05],
+		};
+
+		const hydrometry = createHydrometryModule({
+			db,
+			now: () => BASE_NOW,
+			fetchFn: createMockFetch(singlePointConfig),
+		});
+
+		const syncResult = await hydrometry.syncLatestData("manual");
+		expect(syncResult.status).toBe("ok");
+
+		const snapshot = await hydrometry.getSnapshot();
+		const pilcomayoTrend = snapshot.upstreamTrends.find(
+			(t) => t.river === "pilcomayo",
+		);
+		const paraguayTrend = snapshot.upstreamTrends.find(
+			(t) => t.river === "paraguay",
+		);
+
+		expect(pilcomayoTrend?.points).toHaveLength(1);
+		expect(pilcomayoTrend?.latestLevelMeters).toBe(4.15);
+		expect(pilcomayoTrend?.earliestLevelMeters).toBe(4.15);
+		expect(pilcomayoTrend?.deltaMeters).toBe(0);
+		expect(pilcomayoTrend?.trendDirection).toBe("steady");
+		expect(pilcomayoTrend?.floodRiseApproaching).toBe(false);
+
+		expect(paraguayTrend?.points).toHaveLength(1);
+		expect(paraguayTrend?.latestLevelMeters).toBe(6.05);
+		expect(paraguayTrend?.earliestLevelMeters).toBe(6.05);
+		expect(paraguayTrend?.deltaMeters).toBe(0);
+		expect(paraguayTrend?.trendDirection).toBe("steady");
+		expect(paraguayTrend?.floodRiseApproaching).toBe(true);
 	});
 });

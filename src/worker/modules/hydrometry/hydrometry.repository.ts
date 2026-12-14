@@ -45,6 +45,7 @@ export interface TrendPruneCutoffs {
 	instantCutoffIso: string;
 	dayCutoffIso: string;
 	allowedUpstreamStationIds: readonly string[];
+	pruneStationIds?: readonly string[];
 }
 
 export interface RecordSyncRunInput {
@@ -276,33 +277,38 @@ export function createHydrometryRepository(
 				}
 			}
 
-			statements.push(
-				db
-					.delete(hydrometryTrendPoints)
-					.where(
-						and(
-							sql`${hydrometryTrendPoints.timePrecision} = 'instant'`,
-							lt(
-								hydrometryTrendPoints.observedAt,
-								input.pruneCutoffs.instantCutoffIso,
+			const pruneStationIds = [...(input.pruneCutoffs.pruneStationIds ?? [])];
+			if (pruneStationIds.length > 0) {
+				statements.push(
+					db
+						.delete(hydrometryTrendPoints)
+						.where(
+							and(
+								inArray(hydrometryTrendPoints.stationId, pruneStationIds),
+								sql`${hydrometryTrendPoints.timePrecision} = 'instant'`,
+								lt(
+									hydrometryTrendPoints.observedAt,
+									input.pruneCutoffs.instantCutoffIso,
+								),
 							),
 						),
-					),
-			);
+				);
 
-			statements.push(
-				db
-					.delete(hydrometryTrendPoints)
-					.where(
-						and(
-							sql`${hydrometryTrendPoints.timePrecision} = 'day'`,
-							lt(
-								hydrometryTrendPoints.observedAt,
-								input.pruneCutoffs.dayCutoffIso,
+				statements.push(
+					db
+						.delete(hydrometryTrendPoints)
+						.where(
+							and(
+								inArray(hydrometryTrendPoints.stationId, pruneStationIds),
+								sql`${hydrometryTrendPoints.timePrecision} = 'day'`,
+								lt(
+									hydrometryTrendPoints.observedAt,
+									input.pruneCutoffs.dayCutoffIso,
+								),
 							),
 						),
-					),
-			);
+				);
+			}
 
 			if (input.pruneCutoffs.allowedUpstreamStationIds.length > 0) {
 				statements.push(
