@@ -86,8 +86,9 @@ describe("React Hydrometry E2E — Tier 3 (Pairwise UI Combinations)", () => {
 		expect(within(satDialog).getByText(/7\.19\s*m/i)).toBeInTheDocument();
 		expect(within(satDialog).getByText(/7\.11/)).toBeInTheDocument();
 		expect(
-			within(satDialog).getByText(/INA_RHN_SAT_ZERO|RHN-SAT/i),
-		).toBeInTheDocument();
+			within(satDialog).getAllByText(/INA_RHN_SAT_ZERO|RHN-SAT/i).length,
+		).toBeGreaterThanOrEqual(2);
+		expect(within(satDialog).getByText("INA_RHN_SAT_ZERO")).toBeInTheDocument();
 
 		const closeBtn = within(satDialog).queryByRole("button", {
 			name: /cerrar|close/i,
@@ -103,8 +104,9 @@ describe("React Hydrometry E2E — Tier 3 (Pairwise UI Combinations)", () => {
 		expect(within(pnaDialog).getByText(/6\.86\s*m/i)).toBeInTheDocument();
 		expect(within(pnaDialog).getByText(/5\.35/)).toBeInTheDocument();
 		expect(
-			within(pnaDialog).getByText(/PNA_PORT_ZERO|PNA/i),
-		).toBeInTheDocument();
+			within(pnaDialog).getAllByText(/PNA_PORT_ZERO|PNA/i).length,
+		).toBeGreaterThanOrEqual(2);
+		expect(within(pnaDialog).getByText("PNA_PORT_ZERO")).toBeInTheDocument();
 	});
 
 	it("T3-03-R: Remanso proxy update propagation (4.20 m -> 5.60 m) updates map & drawer while preserving Asunción note", async () => {
@@ -136,7 +138,12 @@ describe("React Hydrometry E2E — Tier 3 (Pairwise UI Combinations)", () => {
 		});
 		const dialog1 = await screen.findByRole("dialog");
 		expect(within(dialog1).getByText(/4\.20\s*m/i)).toBeInTheDocument();
-		expect(within(dialog1).getByText(/Asunción/i)).toBeInTheDocument();
+		expect(
+			within(dialog1).getAllByText(/Asunción/i).length,
+		).toBeGreaterThanOrEqual(2);
+		expect(
+			within(dialog1).getByText(/Correlated via DMH Asunción/i),
+		).toBeInTheDocument();
 
 		app.setSnapshot(
 			buildSnapshotResponse({
@@ -151,7 +158,12 @@ describe("React Hydrometry E2E — Tier 3 (Pairwise UI Combinations)", () => {
 		await waitFor(() => {
 			const dialog2 = screen.getByRole("dialog");
 			expect(within(dialog2).getByText(/5\.60\s*m/i)).toBeInTheDocument();
-			expect(within(dialog2).getByText(/Asunción/i)).toBeInTheDocument();
+			expect(
+				within(dialog2).getAllByText(/Asunción/i).length,
+			).toBeGreaterThanOrEqual(2);
+			expect(
+				within(dialog2).getByText(/Correlated via DMH Asunción/i),
+			).toBeInTheDocument();
 		});
 	});
 
@@ -423,7 +435,12 @@ describe("React Hydrometry E2E — Tier 4 (Realistic Application Scenarios)", ()
 		});
 		const dialog = await screen.findByRole("dialog");
 		expect(within(dialog).getByText(/5\.10\s*m/i)).toBeInTheDocument();
-		expect(within(dialog).getByText(/Asunción/i)).toBeInTheDocument();
+		expect(
+			within(dialog).getAllByText(/Asunción/i).length,
+		).toBeGreaterThanOrEqual(2);
+		expect(
+			within(dialog).getByText(/Correlated via DMH Asunción/i),
+		).toBeInTheDocument();
 	});
 
 	it("T4-03-UI: Paraguay DMH outage preserves cached PY readings with stale status while AR stations stay live", async () => {
@@ -587,7 +604,12 @@ describe("React Hydrometry E2E — Tier 4 (Realistic Application Scenarios)", ()
 		});
 		const remansoDialog = await screen.findByRole("dialog");
 		expect(within(remansoDialog).getByText(/Remanso/i)).toBeInTheDocument();
-		expect(within(remansoDialog).getByText(/Asunción/i)).toBeInTheDocument();
+		expect(
+			within(remansoDialog).getAllByText(/Asunción/i).length,
+		).toBeGreaterThanOrEqual(2);
+		expect(
+			within(remansoDialog).getByText(/Correlated via DMH Asunción/i),
+		).toBeInTheDocument();
 
 		// R4 DOM & network audit
 		expect(

@@ -672,6 +672,7 @@ export function getEdgeIndicatorButtons(namePattern?: RegExp): HTMLElement[] {
 	).filter((btn) => {
 		if (
 			btn.closest('[role="dialog"]') !== null ||
+			btn.closest('[role="toolbar"]') !== null ||
 			btn.closest(".maplibregl-marker") !== null ||
 			btn.closest('[role="group"][aria-label*="visibles en el mapa" i]') !== null
 		) {
@@ -685,7 +686,9 @@ export function getEdgeIndicatorButtons(namePattern?: RegExp): HTMLElement[] {
 		}
 		const label = `${btn.textContent ?? ""} ${btn.getAttribute("aria-label") ?? ""}`;
 		if (
-			/Cambiar tema|Acercar|Alejar|Orientar|Recentrar|Zoom|Recenter/i.test(label)
+			/Cambiar tema|Acercar|Alejar|Orientar|Recentrar|Centrar|Zoom|Recenter/i.test(
+				label,
+			)
 		) {
 			return false;
 		}
@@ -695,16 +698,11 @@ export function getEdgeIndicatorButtons(namePattern?: RegExp): HTMLElement[] {
 		return true;
 	});
 
-	if (buttons.length <= 1) {
-		return buttons;
-	}
-
-	const positioned = buttons.filter(
+	return buttons.filter(
 		(btn) =>
 			hasInlinePositionStyle(btn) ||
 			(!isDisallowedPositionWrapper(btn.parentElement) &&
 				btn.parentElement !== null &&
 				hasInlinePositionStyle(btn.parentElement)),
 	);
-	return positioned.length > 0 ? positioned : buttons;
 }
