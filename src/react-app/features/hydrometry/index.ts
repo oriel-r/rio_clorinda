@@ -20,12 +20,29 @@ export {
 	type TrendSparklineProps,
 } from "@/features/hydrometry/components/TrendSparkline";
 export {
+	RiverLevelsList,
+	type RiverLevelsListProps,
+	RiverLevelsPanel,
+	type RiverLevelsPanelProps,
+	UpstreamTrendList,
+	type UpstreamTrendListProps,
 	UpstreamTrendPanel,
 	type UpstreamTrendPanelProps,
-} from "@/features/hydrometry/components/UpstreamTrendPanel";
+} from "@/features/hydrometry/components/RiverLevelsPanel";
+export {
+	buildRiverLevelRows,
+	getRiverLevelObservedAt,
+	getRiverLevelStationDisplayName,
+	getRiverLevelZoneLabel,
+	RIVER_LEVEL_SECTION_ORDER,
+	type RiverLevelRow,
+	type RiverLevelSection,
+	STATION_ORDER_BY_RIVER,
+} from "@/features/hydrometry/river-levels";
 export {
 	formatInstant,
 	formatMeters,
+	formatObservationShort,
 	formatObservationTime,
 	formatRawReading,
 	formatSignedMeters,

@@ -5,6 +5,7 @@ export interface TrendSparklineProps {
 	points: readonly HydrometryTrendPoint[];
 	stationName: string;
 	alertLevelMeters?: number | null;
+	compact?: boolean;
 }
 
 const SVG_WIDTH = 120;
@@ -16,6 +17,7 @@ export function TrendSparkline({
 	points,
 	stationName,
 	alertLevelMeters = null,
+	compact = false,
 }: TrendSparklineProps) {
 	const finitePoints = points.filter(
 		(point) =>
@@ -25,21 +27,26 @@ export function TrendSparkline({
 
 	if (finitePoints.length === 0) {
 		return (
-			<p className="text-xs text-muted-foreground">
-				Sin serie de 7 días disponible
+			<p
+				className={
+					compact ? "sr-only" : "text-xs text-muted-foreground"
+				}
+			>
+				Sin datos esta semana
 			</p>
 		);
 	}
 
 	if (finitePoints.length === 1) {
 		const single = finitePoints[0];
-		const label = `Serie de 7 días para ${stationName}: 1 lectura registrada de ${formatMeters(single.levelMeters)}`;
+		const label = `Últimos 7 días en ${stationName}: solo hay una medición de ${formatMeters(single.levelMeters)}`;
 		return (
 			<div className="space-y-1">
 				<svg
 					role="img"
 					aria-label={label}
 					viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
+					preserveAspectRatio="none"
 					className="h-8 w-full overflow-visible text-primary"
 				>
 					<line
@@ -59,8 +66,14 @@ export function TrendSparkline({
 						fill="currentColor"
 					/>
 				</svg>
-				<p className="text-[0.6875rem] text-muted-foreground">
-					1 lectura registrada en los últimos 7 días
+				<p
+					className={
+						compact
+							? "sr-only"
+							: "text-[0.6875rem] text-muted-foreground"
+					}
+				>
+					Solo hay una medición esta semana
 				</p>
 			</div>
 		);
@@ -114,13 +127,14 @@ export function TrendSparkline({
 		);
 	}
 
-	const summaryLabel = `Serie de 7 días para ${stationName}: mínimo ${formatMeters(minVal)}, máximo ${formatMeters(maxVal)}, último ${formatMeters(latestVal)}`;
+	const summaryLabel = `Últimos 7 días en ${stationName}: mínimo ${formatMeters(minVal)}, máximo ${formatMeters(maxVal)}, último ${formatMeters(latestVal)}`;
 
 	return (
 		<svg
 			role="img"
 			aria-label={summaryLabel}
 			viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
+			preserveAspectRatio="none"
 			className="h-8 w-full overflow-visible text-primary"
 		>
 			{alertLineY !== null && (
@@ -133,6 +147,7 @@ export function TrendSparkline({
 					strokeOpacity={0.6}
 					strokeWidth={1}
 					strokeDasharray="3 2"
+					vectorEffect="non-scaling-stroke"
 				/>
 			)}
 			<polyline

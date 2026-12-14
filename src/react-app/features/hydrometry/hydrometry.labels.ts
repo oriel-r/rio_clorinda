@@ -106,7 +106,7 @@ export const SYNC_STATUS_META: Record<StationSyncStatus, SyncStatusMeta> = {
 };
 
 export const TREND_DIRECTION_LABELS: Record<TrendDirection, string> = {
-	rising: "En ascenso",
-	falling: "En descenso",
-	steady: "Estable",
+	rising: "Viene subiendo",
+	falling: "Viene bajando",
+	steady: "Se mantiene",
 };

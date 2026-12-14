@@ -134,9 +134,22 @@
 	}
 }
 
+:root {
+	--mobile-bottom-bar-height: 3.75rem;
+}
+
 .maplibregl-ctrl-bottom-left {
 	bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
 	left: max(0.75rem, env(safe-area-inset-left, 0px));
+}
+
+@media (max-width: 639px) {
+	.maplibregl-ctrl-bottom-left {
+		bottom: calc(
+			var(--mobile-bottom-bar-height) + env(safe-area-inset-bottom, 0px) +
+			0.75rem
+		);
+	}
 }
 
 .maplibregl-ctrl-attrib {
