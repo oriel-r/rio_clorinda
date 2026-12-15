@@ -15,6 +15,25 @@ export {
 } from "@/features/map/components/MapControls";
 export { MapLayersPanel } from "@/features/map/components/MapLayersPanel";
 export {
+	buildGoogleMapsDirectionsUrl,
+	type DirectionsWindow,
+	type GoogleMapsDirectionsUrlOptions,
+	type LatLngPosition,
+	openDirectionsUrl,
+	type TravelMode,
+} from "@/features/map/directions";
+export {
+	DirectionsButton,
+	type DirectionsButtonProps,
+} from "@/features/map/components/DirectionsButton";
+export {
+	getCurrentUserPosition,
+	USER_LOCATION_OPTIONS,
+	type UserLocationErrorCode,
+	UserLocationError,
+	type UserPosition,
+} from "@/features/map/user-location";
+export {
 	MAP_LAYER_VISIBILITY_STORAGE_KEY,
 	type MarkerTypeVisibility,
 	useMapLayerVisibilityStore,

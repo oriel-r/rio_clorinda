@@ -10,6 +10,7 @@ import {
 	DrawerHeader,
 	DrawerTitle,
 } from "@/components/ui/drawer";
+import { DirectionsButton } from "@/features/map/components/DirectionsButton";
 import { cn } from "@/lib/utils";
 import { getMarkerTypeMeta } from "@/features/markers/marker-types";
 import type { MarkerResponse, MarkerStatus } from "../../../../shared/markers";
@@ -258,7 +259,11 @@ export function MarkerDetailDrawer({
 									</Button>
 								</div>
 							) : (
-								<div className="flex items-center gap-2">
+								<div className="flex flex-col gap-2">
+									<DirectionsButton
+										destination={{ lat: marker.lat, lng: marker.lng }}
+										destinationLabel={meta.label}
+									/>
 									{showStatusActions && (
 										<div
 											role="group"

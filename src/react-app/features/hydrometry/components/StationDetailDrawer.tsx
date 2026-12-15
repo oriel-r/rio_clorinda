@@ -33,6 +33,7 @@ import {
 	compareToReferenceLevel,
 	getReferenceLevelsForStation,
 } from "@/features/hydrometry/river-levels";
+import { DirectionsButton } from "@/features/map/components/DirectionsButton";
 import { cn } from "@/lib/utils";
 import {
 	getStationCatalogEntry,
@@ -229,6 +230,14 @@ export function StationDetailDrawer({
 									</span>
 								)}
 							</div>
+
+							<DirectionsButton
+								destination={{
+									lat: station.coordinates[1],
+									lng: station.coordinates[0],
+								}}
+								destinationLabel={station.name}
+							/>
 
 							{hasProxyNote && (
 								<div
