@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router";
 import { registerSW } from "virtual:pwa-register";
+import { startPWAUpdateChecker } from "@/features/pwa/pwa-update-checker";
 import { usePWAUpdateStore } from "@/features/pwa/pwa-update.store";
 import { createAppQueryClient } from "@/lib/query-client";
 import { createAppRouter } from "@/routes/router";
@@ -17,6 +18,11 @@ const updateServiceWorker = registerSW({
 		usePWAUpdateStore
 			.getState()
 			.markUpdateReady(() => serviceWorkerUpdater.current?.(true) ?? Promise.resolve());
+	},
+	onRegisteredSW(_swScriptUrl, registration) {
+		if (registration) {
+			startPWAUpdateChecker(registration);
+		}
 	},
 });
 serviceWorkerUpdater.current = updateServiceWorker;

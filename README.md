@@ -181,7 +181,7 @@ La app es una Progressive Web App instalable desde el navegador (Android/Chrome,
 - En **Android/Chrome y desktop**, el botón dispara el diálogo nativo de instalación. En **iOS**, el banner y Ajustes indican los pasos manuales (*Compartir → Agregar a pantalla de inicio*); la app arranca en modo standalone, sin la chrome del navegador.
 - `vite-plugin-pwa` (Workbox, modo `generateSW`) precachea el app shell y cachea en runtime solo los `GET /api/hydrometry/snapshot` y `GET /api/markers` (NetworkFirst, con fallback offline). Las mutaciones nunca se cachean.
 - El **mapa no funciona offline**: las tiles PMTiles (R2) y los glyphs/sprites se siguen pidiendo a la red. Sin conexión se ven los últimos datos hidrométricos cacheados, pero el fondo del mapa queda vacío.
-- Cuando hay una versión nueva, la app muestra un aviso para recargar; el service worker (`/sw.js`) se sirve sin caché HTTP para no quedar atrapado en versiones viejas (ver `public/_headers`).
+- Cuando hay una versión nueva, la app muestra un aviso para recargar. Como el navegador solo busca novedades al abrir la app, el chequeo se fuerza periódicamente mientras está visible y al volver a primer plano (con un mínimo de 60 s entre chequeos), para que el aviso aparezca sin cerrar y reabrir. El service worker (`/sw.js`) se sirve sin caché HTTP para no quedar atrapado en versiones viejas (ver `public/_headers`).
 - Los iconos PNG se generan desde `public/favicon.svg` con `pnpm pwa:icons` (script `scripts/generate-pwa-icons.mjs`).
 
 ## Contribuir
