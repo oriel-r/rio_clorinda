@@ -211,18 +211,28 @@ export function resolveClampBox(
 export function resolveDefaultTopLeftHudExclusion(
 	size?: Partial<ViewportSize> | null,
 	expanded: boolean = true,
+	fontScale: number = 1,
 ): HudExclusionRect {
 	const { width, height } = sanitizeViewportSize(size);
-	const left = 12;
-	const top = 12;
+	const scale =
+		typeof fontScale === "number" &&
+		Number.isFinite(fontScale) &&
+		fontScale > 0
+			? fontScale
+			: 1;
+	const left = 12 * scale;
+	const top = 12 * scale;
 
 	if (width < 640) {
-		const panelWidth = Math.max(160, width - 24);
-		const maxExpandedHeight = Math.max(
-			96,
-			Math.min(352, Math.round(height * 0.55)),
+		const panelWidth = Math.min(
+			Math.max(160 * scale, width - 24 * scale),
+			Math.max(0, width - 24 * scale),
 		);
-		const panelHeight = expanded ? maxExpandedHeight : 64;
+		const maxExpandedHeight = Math.max(
+			96 * scale,
+			Math.min(352 * scale, Math.round(height * 0.55)),
+		);
+		const panelHeight = expanded ? maxExpandedHeight : 64 * scale;
 		return {
 			left,
 			top,
@@ -231,9 +241,11 @@ export function resolveDefaultTopLeftHudExclusion(
 		};
 	}
 
-	const panelWidth = 320;
-	const maxExpandedHeight = Math.max(120, height - 128);
-	const panelHeight = expanded ? Math.min(356, maxExpandedHeight) : 68;
+	const panelWidth = 320 * scale;
+	const maxExpandedHeight = Math.max(120 * scale, height - 128 * scale);
+	const panelHeight = expanded
+		? Math.min(356 * scale, maxExpandedHeight)
+		: 68 * scale;
 	return {
 		left,
 		top,

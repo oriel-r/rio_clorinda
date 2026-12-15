@@ -147,7 +147,7 @@
 }
 
 :root[data-font-size="large"] {
-	font-size: 125%;
+	font-size: 150%;
 }
 
 .maplibregl-ctrl-bottom-left {
@@ -178,8 +178,8 @@
 }
 
 .maplibregl-ctrl-attrib-button {
-	min-width: 28px;
-	min-height: 28px;
+	min-width: 1.75rem;
+	min-height: 1.75rem;
 }
 
 .dark .maplibregl-ctrl-attrib-button {

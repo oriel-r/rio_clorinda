@@ -24,6 +24,9 @@ import {
 	RiverLevelsPanel,
 } from "@/features/hydrometry/components/RiverLevelsPanel";
 import {
+	DEFAULT_EDGE_CLAMP_PADDING,
+	DEFAULT_HORIZONTAL_EDGE_MIN_GAP,
+	DEFAULT_VERTICAL_EDGE_MIN_GAP,
 	type HudExclusionRect,
 	partitionStationsByViewport,
 	resolveDefaultTopLeftHudExclusion,
@@ -200,7 +203,7 @@ export function HydrometryMapOverlay() {
 			if (width > 0 && height > 0) {
 				return {
 					left: 0,
-					top: Math.max(0, height - 88),
+					top: Math.max(0, height - 88 * fontScale),
 					right: width,
 					bottom: height,
 				};
@@ -208,13 +211,24 @@ export function HydrometryMapOverlay() {
 			return resolveDefaultTopLeftHudExclusion(
 				containerSize,
 				isPanelExpanded,
+				fontScale,
 			);
 		}
 		return (
 			measuredHudRect ??
-			resolveDefaultTopLeftHudExclusion(containerSize, isPanelExpanded)
+			resolveDefaultTopLeftHudExclusion(
+				containerSize,
+				isPanelExpanded,
+				fontScale,
+			)
 		);
-	}, [containerSize, isCompact, isPanelExpanded, measuredHudRect]);
+	}, [
+		containerSize,
+		fontScale,
+		isCompact,
+		isPanelExpanded,
+		measuredHudRect,
+	]);
 
 	const partitioned = useMemo(
 		() =>
@@ -223,6 +237,15 @@ export function HydrometryMapOverlay() {
 				{ center, zoom, bearing, bounds, containerSize },
 				{
 					exclusionRects: [effectiveHudExclusion],
+					padding: {
+						top: DEFAULT_EDGE_CLAMP_PADDING.top * fontScale,
+						right: DEFAULT_EDGE_CLAMP_PADDING.right * fontScale,
+						bottom: DEFAULT_EDGE_CLAMP_PADDING.bottom * fontScale,
+						left: DEFAULT_EDGE_CLAMP_PADDING.left * fontScale,
+					},
+					horizontalMinGap:
+						DEFAULT_HORIZONTAL_EDGE_MIN_GAP * fontScale,
+					verticalMinGap: DEFAULT_VERTICAL_EDGE_MIN_GAP * fontScale,
 					horizontalHalfWidth: 72 * fontScale,
 					verticalHalfHeight: 42 * fontScale,
 				},

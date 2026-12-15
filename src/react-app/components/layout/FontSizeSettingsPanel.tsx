@@ -33,7 +33,7 @@ const FONT_SIZE_OPTIONS: ReadonlyArray<{
 		preference: "large",
 		label: "Grande",
 		description: "Más legible para leer",
-		previewFontSize: "20px",
+		previewFontSize: "24px",
 		Icon: IconTextIncrease,
 	},
 ];
