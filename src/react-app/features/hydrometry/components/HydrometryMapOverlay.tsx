@@ -9,6 +9,7 @@ import {
 	DrawerHeader,
 	DrawerTitle,
 } from "@/components/ui/drawer";
+import { EmergencyContactsList } from "@/components/layout/EmergencyContacts";
 import {
 	type MobileTab,
 	MobileBottomBar,
@@ -356,6 +357,56 @@ export function HydrometryMapOverlay() {
 											activeRiver={activeRiver}
 											onActiveRiverChange={setActiveRiver}
 										/>
+									</div>
+								</>
+							)}
+						</DrawerContent>
+					</Drawer>
+
+					<Drawer
+						open={activeMobileTab === "emergencies"}
+						onOpenChange={(open) => {
+							if (!open) {
+								setActiveMobileTab(null);
+							}
+						}}
+						swipeDirection="down"
+						showSwipeHandle
+						modal={true}
+					>
+						<DrawerContent
+							className="flex max-w-none flex-col gap-0"
+							style={{
+								bottom: "calc(var(--mobile-bottom-bar-height, 3.75rem) + env(safe-area-inset-bottom, 0px))",
+							}}
+						>
+							{activeMobileTab === "emergencies" && (
+								<>
+									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 border-b border-border p-4 text-left">
+										<div className="min-w-0 flex-1 space-y-1 text-left">
+											<DrawerTitle className="text-base font-semibold text-balance text-foreground">
+												Números de interés
+											</DrawerTitle>
+											<DrawerDescription className="text-xs text-muted-foreground">
+												Emergencias en Clorinda
+											</DrawerDescription>
+										</div>
+										<DrawerClose
+											render={
+												<Button
+													type="button"
+													variant="ghost"
+													size="icon"
+													aria-label="Cerrar números de interés"
+													className="size-11 shrink-0 touch-manipulation rounded-xl"
+												/>
+											}
+										>
+											<IconClose className="size-5" aria-hidden="true" />
+										</DrawerClose>
+									</DrawerHeader>
+									<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+										<EmergencyContactsList />
 									</div>
 								</>
 							)}
