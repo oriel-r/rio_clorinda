@@ -13,6 +13,7 @@ import {
 	type MobileTab,
 	MobileBottomBar,
 } from "@/components/layout/MobileBottomBar";
+import { FontSizeSettingsPanel } from "@/components/layout/FontSizeSettingsPanel";
 import { ThemeSettingsPanel } from "@/components/layout/ThemeSettingsPanel";
 import { PWAInstallSettingsPanel } from "@/features/pwa";
 import { EdgeIndicatorsOverlay } from "@/features/hydrometry/components/EdgeIndicatorsOverlay";
@@ -37,6 +38,10 @@ import { useHydrometrySnapshot } from "@/features/hydrometry/use-hydrometry-snap
 import { useMapStore, useMapLayerVisibilityStore } from "@/features/map";
 import { useMarkerPlacementStore } from "@/features/markers";
 import { useIsCompactViewport } from "@/lib/use-media-query";
+import {
+	FONT_SIZE_SCALE,
+	useFontSizeStore,
+} from "@/stores/font-size.store";
 import type {
 	HydrometryStationSnapshot,
 	RiverId,
@@ -77,6 +82,8 @@ export function HydrometryMapOverlay() {
 	const hydrometryVisible = useMapLayerVisibilityStore(
 		(state) => state.hydrometryStations,
 	);
+	const fontSize = useFontSizeStore((state) => state.fontSize);
+	const fontScale = FONT_SIZE_SCALE[fontSize];
 
 	useEffect(() => {
 		registerLayer(
@@ -216,8 +223,8 @@ export function HydrometryMapOverlay() {
 				{ center, zoom, bearing, bounds, containerSize },
 				{
 					exclusionRects: [effectiveHudExclusion],
-					horizontalHalfWidth: 72,
-					verticalHalfHeight: 42,
+					horizontalHalfWidth: 72 * fontScale,
+					verticalHalfHeight: 42 * fontScale,
 				},
 			),
 		[
@@ -226,6 +233,7 @@ export function HydrometryMapOverlay() {
 			center,
 			containerSize,
 			effectiveHudExclusion,
+			fontScale,
 			stations,
 			zoom,
 		],
@@ -245,6 +253,7 @@ export function HydrometryMapOverlay() {
 					onSelectStation={handleSelectStation}
 					viewportSize={partitioned.effectiveSize}
 					compact={isCompact}
+					fontScale={fontScale}
 				/>
 			)}
 
@@ -358,7 +367,8 @@ export function HydrometryMapOverlay() {
 												Ajustes
 											</DrawerTitle>
 											<DrawerDescription className="text-xs text-muted-foreground">
-												Modo de apariencia e instalación
+												Tamaño del texto, modo de apariencia e
+												instalación
 											</DrawerDescription>
 										</div>
 										<DrawerClose
@@ -375,7 +385,8 @@ export function HydrometryMapOverlay() {
 											<IconClose className="size-5" aria-hidden="true" />
 										</DrawerClose>
 									</DrawerHeader>
-									<div className="space-y-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+									<div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+										<FontSizeSettingsPanel />
 										<ThemeSettingsPanel />
 										<PWAInstallSettingsPanel />
 									</div>
