@@ -108,7 +108,7 @@ export function EdgeIndicatorsOverlay({
 								/>
 								<span className="truncate">{station.name}</span>
 							</span>
-							<span className="flex flex-wrap items-center gap-1 text-[0.6875rem] text-muted-foreground">
+							<span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
 								<span className="hidden sm:inline">
 									{RIVER_LABELS[station.river]}
 								</span>
@@ -139,7 +139,7 @@ export function EdgeIndicatorsOverlay({
 							{station.reading !== null && syncMeta && (
 								<span
 									className={cn(
-										"mt-0.5 hidden w-fit items-center rounded-full border px-1.5 py-0.5 text-[0.625rem] leading-none font-medium sm:inline-flex",
+										"mt-0.5 hidden w-fit items-center rounded-full border px-1.5 py-0.5 text-xs leading-none font-medium sm:inline-flex",
 										syncMeta.badgeClass,
 									)}
 								>
@@ -147,7 +147,7 @@ export function EdgeIndicatorsOverlay({
 								</span>
 							)}
 							{station.isProxied && (
-								<span className="mt-0.5 hidden w-fit items-center gap-0.5 rounded-full border border-border bg-muted px-1.5 py-0.5 text-[0.625rem] leading-none font-medium text-foreground sm:inline-flex">
+								<span className="mt-0.5 hidden w-fit items-center gap-0.5 rounded-full border border-border bg-muted px-1.5 py-0.5 text-xs leading-none font-medium text-foreground sm:inline-flex">
 									<IconLink className="size-3 shrink-0" aria-hidden="true" />
 									<span>Correlación Asunción</span>
 								</span>

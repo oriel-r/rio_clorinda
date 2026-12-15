@@ -153,7 +153,7 @@ export function MapLayersPanel() {
 							variant="ghost"
 							size="sm"
 							onClick={resetLayerVisibility}
-							className="mt-2 w-full shrink-0 rounded-xl text-primary hover:bg-muted hover:text-primary"
+							className="mt-2 min-h-11 w-full shrink-0 rounded-xl text-sm text-primary hover:bg-muted hover:text-primary"
 						>
 							Restablecer
 						</Button>
