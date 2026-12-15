@@ -19,8 +19,8 @@ async function readPngSize(fileName: string): Promise<{ width: number; height: n
 describe("pwaManifest", () => {
 	it("is installable with a standalone display and root scope", () => {
 		expect(pwaManifest.name).toBe("Río Clorinda");
-		expect(pwaManifest.id).toBe("/");
-		expect(pwaManifest.start_url).toBe("/");
+		expect(pwaManifest.id).toBe("/index.html");
+		expect(pwaManifest.start_url).toBe("/index.html");
 		expect(pwaManifest.scope).toBe("/");
 		expect(pwaManifest.display).toBe("standalone");
 		expect(pwaManifest.lang).toBe("es");

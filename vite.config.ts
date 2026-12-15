@@ -23,6 +23,7 @@ export default defineConfig({
 			workbox: {
 				maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
 				cleanupOutdatedCaches: true,
+				clientsClaim: true,
 				navigateFallback: "/index.html",
 				navigateFallbackDenylist: [/^\/api\//],
 				runtimeCaching: [

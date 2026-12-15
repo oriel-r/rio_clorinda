@@ -8,8 +8,8 @@ export const pwaManifest: Partial<ManifestOptions> = {
 	short_name: "Río Clorinda",
 	description:
 		"Niveles de los ríos Pilcomayo y Paraguay en Clorinda, con mapa y marcadores de referencia.",
-	id: "/",
-	start_url: "/",
+	id: "/index.html",
+	start_url: "/index.html",
 	scope: "/",
 	display: "standalone",
 	lang: "es",

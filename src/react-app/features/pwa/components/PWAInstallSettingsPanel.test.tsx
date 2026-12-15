@@ -69,7 +69,7 @@ describe("PWAInstallSettingsPanel", () => {
 
 		expect(screen.getByTestId("pwa-install-settings")).toBeInTheDocument();
 		expect(
-			screen.getByText(/menú de tu navegador/),
+			screen.getByText(/menú ⋮ de tu navegador/),
 		).toBeInTheDocument();
 	});
 });

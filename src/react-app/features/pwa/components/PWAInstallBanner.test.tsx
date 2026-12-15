@@ -52,9 +52,13 @@ describe("PWAInstallBanner", () => {
 		expect(screen.queryByTestId("pwa-install-banner")).not.toBeInTheDocument();
 	});
 
-	it("renders nothing on unsupported browsers without a deferred prompt", () => {
+	it("shows manual browser-menu instructions on the first run when no prompt is available", () => {
 		render(<PWAInstallBanner />);
-		expect(screen.queryByTestId("pwa-install-banner")).not.toBeInTheDocument();
+		expect(screen.getByTestId("pwa-install-banner")).toBeInTheDocument();
+		expect(screen.getByText("«Instalar aplicación»")).toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Instalar" }),
+		).not.toBeInTheDocument();
 	});
 
 	it("shows the install action on the first run when a prompt is available", async () => {

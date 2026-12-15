@@ -177,8 +177,7 @@ export function usePWAInstall() {
 		canPrompt: deferredPrompt !== null,
 		isIOS,
 	});
-	const showBanner =
-		!bannerSeen && (availability === "prompt" || availability === "ios");
+	const showBanner = !bannerSeen && availability !== "installed";
 
 	return { availability, showBanner, promptInstall, dismissBanner };
 }
