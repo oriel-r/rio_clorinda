@@ -111,7 +111,7 @@ export function StationDetailDrawer({
 					value: (
 						<>
 							{SCALE_SYSTEM_LABELS[station.scaleSystem]}{" "}
-							<span className="block text-[0.6875rem] text-muted-foreground">
+							<span className="block text-xs text-muted-foreground">
 								{station.scaleSystem}
 							</span>
 						</>
@@ -291,7 +291,7 @@ export function StationDetailDrawer({
 													</dt>
 													<dd className="font-medium text-foreground">
 														{SCALE_SYSTEM_LABELS[station.scaleSystem]}{" "}
-															<span className="block text-[0.6875rem] text-muted-foreground">
+															<span className="block text-xs text-muted-foreground">
 																{station.scaleSystem}
 															</span>
 														</dd>

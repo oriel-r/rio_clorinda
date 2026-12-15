@@ -18,6 +18,23 @@
 		<meta name="apple-mobile-web-app-title" content="Río Clorinda" />
 		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 		<title>Río Clorinda</title>
+		<!-- Apply the persisted font size before first paint to avoid a visible scale flash on load. -->
+		<script>
+			try {
+				var raw = localStorage.getItem("rio-clorinda:font-size:v1");
+				var preference = raw
+					? JSON.parse(raw)?.state?.fontSize
+					: undefined;
+				document.documentElement.dataset.fontSize =
+					preference === "small" ||
+					preference === "normal" ||
+					preference === "large"
+						? preference
+						: "normal";
+			} catch {
+				document.documentElement.dataset.fontSize = "normal";
+			}
+		</script>
 	</head>
 	<body>
 		<div id="root"></div>

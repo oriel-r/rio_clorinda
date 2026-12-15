@@ -36,7 +36,7 @@ export function MobileBottomBar({
 				)}
 			>
 				<Icon className="size-6 shrink-0" aria-hidden="true" />
-				<span className="text-[0.6875rem] leading-tight font-medium">{label}</span>
+				<span className="text-xs leading-tight font-medium">{label}</span>
 			</button>
 		);
 	};

@@ -70,7 +70,7 @@ export function TrendSparkline({
 					className={
 						compact
 							? "sr-only"
-							: "text-[0.6875rem] text-muted-foreground"
+							: "text-xs text-muted-foreground"
 					}
 				>
 					Solo hay una medición esta semana

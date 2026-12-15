@@ -16,6 +16,7 @@ export interface StationMarkersOverlayProps {
 	onSelectStation: (stationId: string) => void;
 	viewportSize?: { width: number; height: number };
 	compact?: boolean;
+	fontScale?: number;
 }
 
 export function StationMarkersOverlay({
@@ -24,6 +25,7 @@ export function StationMarkersOverlay({
 	onSelectStation,
 	viewportSize,
 	compact = false,
+	fontScale = 1,
 }: StationMarkersOverlayProps) {
 	return (
 		<div
@@ -48,8 +50,8 @@ export function StationMarkersOverlay({
 				const ariaLabel = `${station.name}, ${RIVER_LABELS[station.river]}, nivel ${levelText}, estado ${statusMeta.label}${syncLabel}${proxyLabel}`;
 				const width = viewportSize?.width ?? 0;
 				const height = viewportSize?.height ?? 0;
-				const edgeMarginX = compact ? 48 : 112;
-				const edgeMarginY = compact ? 24 : 56;
+				const edgeMarginX = (compact ? 48 : 112) * fontScale;
+				const edgeMarginY = (compact ? 24 : 56) * fontScale;
 				const anchorX =
 					width > 0 && x < edgeMarginX
 						? "0%"
@@ -117,7 +119,7 @@ export function StationMarkersOverlay({
 									<span className="max-w-[9.5rem] truncate font-medium text-foreground sm:max-w-40">
 										{station.name}
 									</span>
-									<span className="flex flex-wrap items-center gap-1 text-[0.6875rem] text-muted-foreground">
+									<span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
 										<span className="hidden sm:inline">
 											{RIVER_LABELS[station.river]}
 										</span>
@@ -131,7 +133,7 @@ export function StationMarkersOverlay({
 										{syncMeta && (
 											<span
 												className={cn(
-													"hidden items-center rounded-full border px-1.5 py-0.5 text-[0.625rem] font-medium sm:inline-flex",
+													"hidden items-center rounded-full border px-1.5 py-0.5 text-xs font-medium sm:inline-flex",
 													syncMeta.badgeClass,
 												)}
 											>
@@ -139,7 +141,7 @@ export function StationMarkersOverlay({
 											</span>
 										)}
 										{station.isProxied && (
-											<span className="hidden items-center gap-0.5 rounded-full border border-border bg-muted px-1.5 py-0.5 text-[0.625rem] font-medium text-foreground sm:inline-flex">
+											<span className="hidden items-center gap-0.5 rounded-full border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground sm:inline-flex">
 												<IconLink
 													className="size-3 shrink-0"
 													aria-hidden="true"

@@ -210,7 +210,7 @@ function RiverLevelCard({
 					</span>
 					{trend && <TrendDirectionIcon direction={trend.trendDirection} />}
 				</span>
-				<span className="truncate text-[0.6875rem] text-muted-foreground tabular-nums">
+				<span className="text-xs leading-tight text-muted-foreground tabular-nums">
 					{observedText}
 				</span>
 			</button>

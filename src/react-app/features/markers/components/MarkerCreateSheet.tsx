@@ -248,7 +248,7 @@ export function MarkerCreateSheet({
 								className="flex min-h-28 touch-manipulation flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-background p-2 text-center transition-transform focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-95"
 							>
 								<TypeIcon meta={meta} sizeClass="size-12" />
-								<span className="text-[0.8125rem] leading-tight font-semibold">
+								<span className="text-sm leading-tight font-semibold">
 									{meta.label}
 								</span>
 								<span className="sr-only">{meta.hint}</span>
@@ -445,7 +445,7 @@ export function MarkerCreateSheet({
 												aria-label="Quitar foto"
 												onClick={() => handleRemovePhoto(photo.id)}
 												disabled={isSaving}
-												className="absolute top-1 right-1 size-9 touch-manipulation rounded-full bg-background/90"
+												className="absolute top-1 right-1 size-11 touch-manipulation rounded-full bg-background/90"
 											>
 												<IconClose className="size-4" aria-hidden="true" />
 											</Button>
