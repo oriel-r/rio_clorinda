@@ -8,7 +8,7 @@ export const FONT_SIZE_STORAGE_KEY = "rio-clorinda:font-size:v1";
 export const FONT_SIZE_SCALE: Record<FontSizePreference, number> = {
 	small: 1,
 	normal: 1.125,
-	large: 1.25,
+	large: 1.5,
 };
 
 const FONT_SIZE_PREFERENCES: readonly FontSizePreference[] = [

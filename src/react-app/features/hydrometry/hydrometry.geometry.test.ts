@@ -275,6 +275,32 @@ describe("hydrometry.geometry", () => {
 				bottom: 368,
 			});
 		});
+
+		it("scales the desktop HUD exclusion with the font scale", () => {
+			const expanded = resolveDefaultTopLeftHudExclusion(
+				{ width: 1024, height: 768 },
+				true,
+				1.5,
+			);
+			expect(expanded).toEqual({
+				left: 18,
+				top: 18,
+				right: 498,
+				bottom: 552,
+			});
+
+			const collapsed = resolveDefaultTopLeftHudExclusion(
+				{ width: 1024, height: 768 },
+				false,
+				1.5,
+			);
+			expect(collapsed).toEqual({
+				left: 18,
+				top: 18,
+				right: 498,
+				bottom: 120,
+			});
+		});
 	});
 
 	describe("deoverlapEdgeIndicators and partitionStationsByViewport", () => {

@@ -27,7 +27,7 @@ afterEach(() => {
 describe("useFontSizeStore", () => {
 	it("defaults to the normal preference", () => {
 		expect(useFontSizeStore.getState().fontSize).toBe("normal");
-		expect(FONT_SIZE_SCALE).toEqual({ small: 1, normal: 1.125, large: 1.25 });
+		expect(FONT_SIZE_SCALE).toEqual({ small: 1, normal: 1.125, large: 1.5 });
 	});
 
 	it("applies the preference to the root element and persists it", () => {
