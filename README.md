@@ -1,4 +1,4 @@
-# Río Clorinda
+# Clorinda en Alerta
 
 Aplicación web full-stack construida sobre **Cloudflare Workers**, **D1 (SQLite)**, **Hono**, **Drizzle ORM** y **React 19**.
 

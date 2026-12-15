@@ -1,5 +1,5 @@
 name: Reporte de bug
-description: Informar un error o comportamiento inesperado en Río Clorinda
+description: Informar un error o comportamiento inesperado en Clorinda en Alerta
 title: "[Bug]: "
 labels: ["bug"]
 body:

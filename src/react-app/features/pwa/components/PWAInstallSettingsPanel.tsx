@@ -31,7 +31,7 @@ export function PWAInstallSettingsPanel() {
 				<span className="min-w-0 flex-1">
 					<span className="block text-sm font-semibold">Instalar app</span>
 					<span className="block text-xs text-muted-foreground">
-						Agregá Río Clorinda a tu pantalla de inicio
+						Agregá Clorinda en Alerta a tu pantalla de inicio
 					</span>
 				</span>
 			</button>

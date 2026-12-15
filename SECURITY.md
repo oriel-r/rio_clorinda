@@ -1,6 +1,6 @@
 # Política de Seguridad
 
-La seguridad de **Río Clorinda** y de quienes utilizan la plataforma es una prioridad. Agradecemos a la comunidad por reportar vulnerabilidades de manera responsable.
+La seguridad de **Clorinda en Alerta** y de quienes utilizan la plataforma es una prioridad. Agradecemos a la comunidad por reportar vulnerabilidades de manera responsable.
 
 ## Cómo reportar una vulnerabilidad
 

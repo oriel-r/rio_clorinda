@@ -1,6 +1,6 @@
-# Guía de Contribución — Río Clorinda
+# Guía de Contribución — Clorinda en Alerta
 
-¡Gracias por tu interés en contribuir a **Río Clorinda**! Este documento define las reglas, el flujo de trabajo y los criterios técnicos para mantener el proyecto limpio, seguro y sostenible.
+¡Gracias por tu interés en contribuir a **Clorinda en Alerta**! Este documento define las reglas, el flujo de trabajo y los criterios técnicos para mantener el proyecto limpio, seguro y sostenible.
 
 ## Antes de empezar
 
