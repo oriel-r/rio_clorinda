@@ -18,6 +18,12 @@ import {
 	markerListResponseSchema,
 	markerResponseSchema,
 } from "../../shared/markers";
+import {
+	type PresignedUploadRequest,
+	type PresignedUploadResponse,
+	type PresignedUploadResponseItem,
+	presignedUploadResponseSchema,
+} from "../../shared/media";
 
 async function fetchJson<T>(
 	url: string,
@@ -118,6 +124,32 @@ export function moveMarker(
 			body: JSON.stringify(position),
 		},
 	);
+}
+
+export function requestPresignedUploads(
+	items: PresignedUploadRequest["items"],
+): Promise<PresignedUploadResponse> {
+	return fetchJson("/api/media/presign", presignedUploadResponseSchema, {
+		method: "POST",
+		headers: JSON_HEADERS,
+		body: JSON.stringify({ items }),
+	});
+}
+
+export async function uploadImageToR2(
+	upload: PresignedUploadResponseItem,
+	file: Blob,
+): Promise<void> {
+	const response = await fetch(upload.url, {
+		method: "PUT",
+		headers: { "Content-Type": upload.contentType },
+		body: file,
+	});
+	if (!response.ok) {
+		throw new Error(
+			`No se pudo subir la foto (error HTTP ${response.status})`,
+		);
+	}
 }
 
 export async function deleteMarker(id: string): Promise<void> {

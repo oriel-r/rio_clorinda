@@ -11,8 +11,17 @@ import {
 	deleteMarker,
 	listMarkers,
 	moveMarker,
+	requestPresignedUploads,
+	uploadImageToR2,
 } from "@/lib/api";
 import { MarkersMapOverlay } from "./MarkersMapOverlay";
+
+const processImageFileMock = vi.hoisted(() => vi.fn());
+
+vi.mock("@/features/media/process-image", () => ({
+	processImageFile: processImageFileMock,
+	ImageProcessingError: class ImageProcessingError extends Error {},
+}));
 
 vi.mock("maplibre-gl", () => ({
 	Marker: class {
@@ -37,6 +46,8 @@ vi.mock("@/lib/api", () => ({
 	createMarker: vi.fn(),
 	deleteMarker: vi.fn(),
 	moveMarker: vi.fn(),
+	requestPresignedUploads: vi.fn(),
+	uploadImageToR2: vi.fn(),
 }));
 
 const CREATED_MARKER_ID = "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60";
@@ -139,7 +150,32 @@ async function startPlacingAndPickType(typeName: RegExp) {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	processImageFileMock.mockReset();
+	processImageFileMock.mockImplementation(
+		async () =>
+			new File(["webp-bytes"], "foto.webp", { type: "image/webp" }),
+	);
+	Object.defineProperty(URL, "createObjectURL", {
+		configurable: true,
+		value: vi.fn(() => "blob:preview"),
+	});
+	Object.defineProperty(URL, "revokeObjectURL", {
+		configurable: true,
+		value: vi.fn(() => {}),
+	});
 	vi.mocked(listMarkers).mockResolvedValue({ markers: [] });
+	vi.mocked(requestPresignedUploads).mockResolvedValue({
+		uploads: [
+			{
+				key: "pending/7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60.webp",
+				url: "https://storage.example/upload?signature=ok",
+				method: "PUT",
+				contentType: "image/webp",
+				expiresAt: "2026-12-15T12:10:00.000Z",
+			},
+		],
+	});
+	vi.mocked(uploadImageToR2).mockResolvedValue(undefined);
 	vi.mocked(createMarker).mockImplementation(async (input) => ({
 		id: CREATED_MARKER_ID,
 		type: input.type,
@@ -148,6 +184,7 @@ beforeEach(() => {
 		lat: input.lat,
 		createdAt: "2026-12-14T00:00:00.000Z",
 		updatedAt: "2026-12-14T00:00:00.000Z",
+		images: [],
 	}));
 	vi.mocked(moveMarker).mockImplementation(async (id, position) => ({
 		id,
@@ -157,6 +194,7 @@ beforeEach(() => {
 		lat: position.lat,
 		createdAt: "2026-12-14T00:00:00.000Z",
 		updatedAt: "2026-12-14T00:00:00.000Z",
+		images: [],
 	}));
 	vi.mocked(deleteMarker).mockResolvedValue(undefined);
 
@@ -406,6 +444,7 @@ describe("MarkersMapOverlay typed draft creation", () => {
 				lat: input.lat,
 				createdAt: "2026-12-14T00:00:00.000Z",
 				updatedAt: "2026-12-14T00:00:00.000Z",
+				images: [],
 			}));
 		renderOverlay();
 		const user = await startPlacingAndPickType(/Calle inundada/);
@@ -431,6 +470,46 @@ describe("MarkersMapOverlay typed draft creation", () => {
 		});
 		await waitFor(() => {
 			expect(useMarkerPlacementStore.getState().isPlacing).toBe(false);
+		});
+	});
+
+	it("uploads a gallery photo before creating the marker with its pending key", async () => {
+		mockGeolocationSuccess(USER_POSITION);
+		const { container } = renderOverlay();
+		const user = await startPlacingAndPickType(/Calle inundada/);
+
+		await waitFor(() => {
+			expect(useMarkerPlacementStore.getState().draft?.position).toEqual(
+				USER_POSITION,
+			);
+		});
+		const galleryInput = container.querySelectorAll<HTMLInputElement>(
+			'input[type="file"]',
+		)[1];
+		await user.upload(
+			galleryInput,
+			new File(["jpeg-bytes"], "calle.jpg", { type: "image/jpeg" }),
+		);
+		await screen.findByAltText("Foto agregada al marcador");
+
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+
+		await waitFor(() => {
+			expect(requestPresignedUploads).toHaveBeenCalledWith([
+				{ contentType: "image/webp", sizeBytes: "webp-bytes".length },
+			]);
+			expect(uploadImageToR2).toHaveBeenCalledTimes(1);
+			expect(createMarker).toHaveBeenCalledWith({
+				...USER_POSITION,
+				type: "calle-inundada",
+				description: undefined,
+				images: [
+					{
+						key: "pending/7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60.webp",
+						contentType: "image/webp",
+					},
+				],
+			});
 		});
 	});
 

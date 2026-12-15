@@ -1,4 +1,11 @@
-import { index, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+	index,
+	integer,
+	real,
+	sqliteTable,
+	text,
+} from "drizzle-orm/sqlite-core";
+import { ALLOWED_IMAGE_CONTENT_TYPES } from "../../../shared/media";
 import type { MarkerType } from "../../../shared/markers";
 
 export const markers = sqliteTable(
@@ -18,3 +25,24 @@ export const markers = sqliteTable(
 
 export type Marker = typeof markers.$inferSelect;
 export type NewMarker = typeof markers.$inferInsert;
+
+export const markerImages = sqliteTable(
+	"marker_images",
+	{
+		id: text("id").primaryKey(),
+		markerId: text("marker_id")
+			.notNull()
+			.references(() => markers.id, { onDelete: "cascade" }),
+		key: text("key").notNull().unique(),
+		contentType: text("content_type", {
+			enum: ALLOWED_IMAGE_CONTENT_TYPES,
+		}).notNull(),
+		sizeBytes: integer("size_bytes").notNull(),
+		sortOrder: integer("sort_order").notNull(),
+		createdAt: text("created_at").notNull(),
+	},
+	(table) => [index("marker_images_marker_id_idx").on(table.markerId)],
+);
+
+export type MarkerImage = typeof markerImages.$inferSelect;
+export type NewMarkerImage = typeof markerImages.$inferInsert;

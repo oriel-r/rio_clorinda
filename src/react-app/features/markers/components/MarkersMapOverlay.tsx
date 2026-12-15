@@ -129,6 +129,7 @@ export function MarkersMapOverlay() {
 				lat: draft.position.lat,
 				createdAt: EPOCH_ISO,
 				updatedAt: EPOCH_ISO,
+				images: [],
 			},
 		];
 	}, [draft, list]);
@@ -222,7 +223,7 @@ export function MarkersMapOverlay() {
 	]);
 
 	const handleSave = useCallback(
-		(descriptionText: string) => {
+		(descriptionText: string, photos: File[]) => {
 			if (!draft?.type || !draft.position) {
 				return;
 			}
@@ -234,6 +235,7 @@ export function MarkersMapOverlay() {
 					lat: position.lat,
 					type: draft.type,
 					description: description ? description : undefined,
+					photos,
 				},
 				{
 					onSuccess: (created) => {

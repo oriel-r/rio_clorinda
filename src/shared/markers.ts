@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+	MAX_MARKER_IMAGES,
+	markerImageInputSchema,
+	markerImageResponseSchema,
+} from "./media";
 
 export const MARKER_BOUNDS = {
 	minLng: -57.86,
@@ -40,6 +45,11 @@ export type MarkerPosition = z.infer<typeof markerPositionSchema>;
 
 export const markerIdParamSchema = z.object({ id: z.uuid() });
 
+export const markerImageParamSchema = z.object({
+	id: z.uuid(),
+	imageId: z.uuid(),
+});
+
 export const markerDescriptionSchema = z
 	.string()
 	.trim()
@@ -50,6 +60,11 @@ export const markerDescriptionSchema = z
 export const createMarkerBodySchema = markerPositionSchema.extend({
 	type: creatableMarkerTypeSchema,
 	description: markerDescriptionSchema,
+	images: z
+		.array(markerImageInputSchema)
+		.max(MAX_MARKER_IMAGES)
+		.optional()
+		.transform((value) => (value && value.length > 0 ? value : undefined)),
 });
 export const updateMarkerBodySchema = markerPositionSchema;
 
@@ -64,6 +79,7 @@ export const markerResponseSchema = z.object({
 	lat: z.number(),
 	createdAt: z.iso.datetime(),
 	updatedAt: z.iso.datetime(),
+	images: z.array(markerImageResponseSchema).default([]),
 });
 
 export type MarkerResponse = z.infer<typeof markerResponseSchema>;

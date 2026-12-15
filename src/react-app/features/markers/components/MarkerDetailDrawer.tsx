@@ -101,6 +101,33 @@ export function MarkerDetailDrawer({
 								Agregado el {formatMarkerDate(marker.createdAt)}
 							</p>
 						</div>
+						{marker.images.length > 0 && (
+							<div className="px-4 pt-3">
+								<h3 className="text-sm font-medium">Fotos</h3>
+								<ul
+									data-testid="marker-images"
+									className="mt-2 grid grid-cols-3 gap-2"
+								>
+									{marker.images.map((image) => (
+										<li key={image.id}>
+											<a
+												href={image.url}
+												target="_blank"
+												rel="noreferrer"
+												className="block touch-manipulation focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+											>
+												<img
+													src={image.url}
+													alt={`Foto del marcador: ${meta.label}`}
+													loading="lazy"
+													className="aspect-square w-full rounded-xl border border-border object-cover"
+												/>
+											</a>
+										</li>
+									))}
+								</ul>
+							</div>
+						)}
 						<dl className="grid grid-cols-2 gap-3 px-4 pt-3 text-sm">
 							<dt className="text-muted-foreground">Latitud</dt>
 							<dd data-testid="marker-lat">{marker.lat.toFixed(6)}</dd>

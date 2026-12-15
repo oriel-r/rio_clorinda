@@ -30,5 +30,14 @@
 			"migrations_dir": "drizzle",
 			"migrations_pattern": "drizzle/*/migration.sql"
 		}
-	]
+	],
+	"r2_buckets": [
+		{
+			"binding": "MEDIA",
+			"bucket_name": "clorinda-en-alerta-media"
+		}
+	],
+	"vars": {
+		"MEDIA_PUBLIC_BASE_URL": "https://media.example.com"
+	}
 }

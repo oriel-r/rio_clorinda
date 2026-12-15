@@ -3,6 +3,8 @@ import {
 	getHealth,
 	getHello,
 	getSystemSetting,
+	requestPresignedUploads,
+	uploadImageToR2,
 	upsertSystemSetting,
 } from "./api";
 
@@ -118,6 +120,79 @@ describe("API client", () => {
 			);
 
 			await expect(getSystemSetting("system.greeting")).rejects.toThrow();
+		});
+	});
+
+	describe("requestPresignedUploads", () => {
+		it("posts items to /api/media/presign and parses the uploads", async () => {
+			const key =
+				"pending/7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60.webp";
+			const payload = {
+				uploads: [
+					{
+						key,
+						url: `https://storage.example/${key}?signature=ok`,
+						method: "PUT",
+						contentType: "image/webp",
+						expiresAt: "2026-12-15T12:10:00.000Z",
+					},
+				],
+			};
+			const fetchSpy = vi
+				.spyOn(globalThis, "fetch")
+				.mockResolvedValueOnce(createJsonResponse(payload, 201));
+
+			await expect(
+				requestPresignedUploads([
+					{ contentType: "image/webp", sizeBytes: 1234 },
+				]),
+			).resolves.toEqual(payload);
+
+			const [input, init] = fetchSpy.mock.calls[0];
+			expect(input).toBe("/api/media/presign");
+			expect(init?.method).toBe("POST");
+			expect(JSON.parse(String(init?.body))).toEqual({
+				items: [{ contentType: "image/webp", sizeBytes: 1234 }],
+			});
+		});
+	});
+
+	describe("uploadImageToR2", () => {
+		const upload = {
+			key: "pending/7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60.webp",
+			url: "https://storage.example/upload?signature=ok",
+			method: "PUT" as const,
+			contentType: "image/webp" as const,
+			expiresAt: "2026-12-15T12:10:00.000Z",
+		};
+
+		it("PUTs the file directly to the signed url with its content type", async () => {
+			const fetchSpy = vi
+				.spyOn(globalThis, "fetch")
+				.mockResolvedValueOnce(new Response(null, { status: 200 }));
+			const file = new File(["webp"], "foto.webp", { type: "image/webp" });
+
+			await expect(uploadImageToR2(upload, file)).resolves.toBeUndefined();
+
+			const [input, init] = fetchSpy.mock.calls[0];
+			expect(input).toBe(upload.url);
+			expect(init?.method).toBe("PUT");
+			expect(new Headers(init?.headers).get("content-type")).toBe(
+				"image/webp",
+			);
+			expect(init?.body).toBe(file);
+		});
+
+		it("throws a user-facing error when the upload fails", async () => {
+			vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+				new Response(null, { status: 403 }),
+			);
+			await expect(
+				uploadImageToR2(
+					upload,
+					new File(["webp"], "foto.webp", { type: "image/webp" }),
+				),
+			).rejects.toThrow("No se pudo subir la foto (error HTTP 403)");
 		});
 	});
 

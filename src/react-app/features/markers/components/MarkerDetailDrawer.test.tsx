@@ -12,6 +12,7 @@ const marker: MarkerResponse = {
 	lat: -25.28,
 	createdAt: "2026-12-14T00:00:00.000Z",
 	updatedAt: "2026-12-14T00:00:00.000Z",
+	images: [],
 };
 
 describe("MarkerDetailDrawer", () => {
@@ -42,6 +43,37 @@ describe("MarkerDetailDrawer", () => {
 		);
 		expect(screen.queryByText("Peligros")).not.toBeInTheDocument();
 		expect(screen.queryByText("Ayuda")).not.toBeInTheDocument();
+	});
+
+	it("shows a gallery linking to each marker image", () => {
+		const imageId = "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f61";
+		render(
+			<MarkerDetailDrawer
+				marker={{
+					...marker,
+					images: [
+						{
+							id: imageId,
+							key: `markers/${marker.id}/${imageId}.webp`,
+							contentType: "image/webp",
+							sizeBytes: 1234,
+							sortOrder: 0,
+							url: `/api/markers/${marker.id}/images/${imageId}`,
+						},
+					],
+				}}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+			/>,
+		);
+		const link = screen.getByRole("link", {
+			name: /Foto del marcador: Calle inundada/,
+		});
+		expect(link).toHaveAttribute(
+			"href",
+			`/api/markers/${marker.id}/images/${imageId}`,
+		);
+		expect(screen.getByTestId("marker-images")).toBeInTheDocument();
 	});
 
 	it("requires confirmation before deleting", async () => {

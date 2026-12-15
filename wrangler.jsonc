@@ -28,6 +28,12 @@
 			"migrations_pattern": "drizzle/*/migration.sql"
 		}
 	],
+	"r2_buckets": [
+		{
+			"binding": "MEDIA",
+			"bucket_name": "clorinda-en-alerta-media"
+		}
+	],
 	"triggers": {
 		"crons": ["0 * * * *"]
 	}

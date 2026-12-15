@@ -1,6 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ApiErrorResponse } from "../../../shared/api";
+import { MAX_IMAGE_SIZE_BYTES } from "../../../shared/media";
 import {
 	MAX_ACTIVE_MARKERS,
 	type MarkerListResponse,
@@ -31,8 +32,22 @@ async function list(): Promise<MarkerResponse[]> {
 	return (await response.json<MarkerListResponse>()).markers;
 }
 
+async function putPendingObject(input: {
+	contentType: string;
+	body?: string | Uint8Array;
+	extension?: string;
+}): Promise<string> {
+	const extension = input.extension ?? "webp";
+	const key = `pending/${crypto.randomUUID()}.${extension}`;
+	await env.MEDIA.put(key, input.body ?? "fake-webp-bytes", {
+		httpMetadata: { contentType: input.contentType },
+	});
+	return key;
+}
+
 describe("markers API", () => {
 	afterEach(async () => {
+		await env.DB.prepare("DELETE FROM marker_images").run();
 		await env.DB.prepare("DELETE FROM markers").run();
 	});
 
@@ -156,5 +171,173 @@ describe("markers API", () => {
 		expect((await response.json<ApiErrorResponse>()).error).toBe(
 			"Marker limit reached",
 		);
+	});
+
+	it("creates a marker with uploaded images, copies them to final keys and lists proxy urls", async () => {
+		const pendingKey = await putPendingObject({
+			contentType: "image/webp",
+			body: "fake-webp-bytes",
+		});
+
+		const response = await post({
+			...IN_BOUNDS,
+			images: [{ key: pendingKey, contentType: "image/webp" }],
+		});
+		expect(response.status).toBe(201);
+		const created = await response.json<MarkerResponse>();
+
+		expect(created.images).toHaveLength(1);
+		const image = created.images[0];
+		expect(image).toMatchObject({
+			contentType: "image/webp",
+			sizeBytes: "fake-webp-bytes".length,
+			sortOrder: 0,
+			url: `/api/markers/${created.id}/images/${image.id}`,
+		});
+		expect(image.key).toMatch(
+			new RegExp(`^markers/${created.id}/[0-9a-f-]+\\.webp$`),
+		);
+		expect(await env.MEDIA.head(image.key)).not.toBeNull();
+		expect(await env.MEDIA.head(pendingKey)).toBeNull();
+		expect(await list()).toEqual([created]);
+	});
+
+	it("serves image content through the proxy route", async () => {
+		const pendingKey = await putPendingObject({
+			contentType: "image/webp",
+			body: "fake-webp-bytes",
+		});
+		const created = await (
+			await post({
+				...IN_BOUNDS,
+				images: [{ key: pendingKey, contentType: "image/webp" }],
+			})
+		).json<MarkerResponse>();
+		const image = created.images[0];
+
+		const response = await exports.default.fetch(
+			`${BASE}/${created.id}/images/${image.id}`,
+		);
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toContain("image/webp");
+		expect(
+			new TextDecoder().decode(await response.arrayBuffer()),
+		).toBe("fake-webp-bytes");
+	});
+
+	it("keeps image objects hidden but preserved after soft deleting the marker", async () => {
+		const pendingKey = await putPendingObject({
+			contentType: "image/webp",
+			body: "fake-webp-bytes",
+		});
+		const created = await (
+			await post({
+				...IN_BOUNDS,
+				images: [{ key: pendingKey, contentType: "image/webp" }],
+			})
+		).json<MarkerResponse>();
+		const image = created.images[0];
+
+		const removed = await exports.default.fetch(`${BASE}/${created.id}`, {
+			method: "DELETE",
+		});
+		expect(removed.status).toBe(204);
+		expect(await list()).toEqual([]);
+
+		const imageResponse = await exports.default.fetch(
+			`${BASE}/${created.id}/images/${image.id}`,
+		);
+		expect(imageResponse.status).toBe(404);
+		expect(await env.MEDIA.head(image.key)).not.toBeNull();
+	});
+
+	it("rejects a marker with more than three images", async () => {
+		const images = await Promise.all(
+			Array.from({ length: 4 }, () =>
+				putPendingObject({ contentType: "image/webp" }),
+			),
+		);
+		const response = await post({
+			...IN_BOUNDS,
+			images: images.map((key) => ({ key, contentType: "image/webp" })),
+		});
+		expect(response.status).toBe(400);
+		expect(await list()).toEqual([]);
+	});
+
+	it("rejects images that were never uploaded", async () => {
+		const response = await post({
+			...IN_BOUNDS,
+			images: [
+				{
+					key: `pending/${crypto.randomUUID()}.webp`,
+					contentType: "image/webp",
+				},
+			],
+		});
+		expect(response.status).toBe(400);
+		expect((await response.json<ApiErrorResponse>()).error).toBe(
+			"Invalid marker image",
+		);
+		expect(await list()).toEqual([]);
+	});
+
+	it("rejects uploaded objects whose stored content type does not match", async () => {
+		const pendingKey = await putPendingObject({
+			contentType: "text/plain",
+			body: "not an image",
+		});
+		const response = await post({
+			...IN_BOUNDS,
+			images: [{ key: pendingKey, contentType: "image/webp" }],
+		});
+		expect(response.status).toBe(400);
+		expect(await list()).toEqual([]);
+	});
+
+	it("rejects uploaded objects larger than the image size limit", async () => {
+		const pendingKey = await putPendingObject({
+			contentType: "image/webp",
+			body: new Uint8Array(MAX_IMAGE_SIZE_BYTES + 1),
+		});
+		const response = await post({
+			...IN_BOUNDS,
+			images: [{ key: pendingKey, contentType: "image/webp" }],
+		});
+		expect(response.status).toBe(400);
+		expect(await list()).toEqual([]);
+	});
+});
+
+describe("media presign API", () => {
+	it("returns 503 when R2 presigning is not configured in the test env", async () => {
+		const response = await exports.default.fetch(
+			"http://example.com/api/media/presign",
+			{
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					items: [{ contentType: "image/webp", sizeBytes: 1024 }],
+				}),
+			},
+		);
+		expect(response.status).toBe(503);
+		expect((await response.json<ApiErrorResponse>()).error).toBe(
+			"Media uploads unavailable",
+		);
+	});
+
+	it("rejects invalid presign requests", async () => {
+		const response = await exports.default.fetch(
+			"http://example.com/api/media/presign",
+			{
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					items: [{ contentType: "image/png", sizeBytes: 1024 }],
+				}),
+			},
+		);
+		expect(response.status).toBe(400);
 	});
 });

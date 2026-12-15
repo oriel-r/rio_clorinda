@@ -71,6 +71,52 @@ describe("createMarkerBodySchema", () => {
 	});
 });
 
+describe("createMarkerBodySchema images", () => {
+	const PENDING_KEY = `pending/${crypto.randomUUID()}.webp`;
+
+	it("accepts up to three pending image uploads", () => {
+		const images = Array.from({ length: 3 }, () => ({
+			key: `pending/${crypto.randomUUID()}.webp`,
+			contentType: "image/webp" as const,
+		}));
+		expect(
+			createMarkerBodySchema.safeParse({ ...POSITION, type: "calle-inundada", images })
+				.success,
+		).toBe(true);
+	});
+
+	it("rejects more than three images and turns an empty array into undefined", () => {
+		const images = Array.from({ length: 4 }, () => ({
+			key: `pending/${crypto.randomUUID()}.webp`,
+			contentType: "image/webp" as const,
+		}));
+		expect(
+			createMarkerBodySchema.safeParse({
+				...POSITION,
+				type: "calle-inundada",
+				images,
+			}).success,
+		).toBe(false);
+		expect(
+			createMarkerBodySchema.parse({
+				...POSITION,
+				type: "calle-inundada",
+				images: [],
+			}).images,
+		).toBeUndefined();
+	});
+
+	it("accepts a single pending image", () => {
+		expect(
+			createMarkerBodySchema.parse({
+				...POSITION,
+				type: "calle-inundada",
+				images: [{ key: PENDING_KEY, contentType: "image/webp" }],
+			}).images,
+		).toEqual([{ key: PENDING_KEY, contentType: "image/webp" }]);
+	});
+});
+
 describe("markerResponseSchema", () => {
 	it("requires a type and allows a null description", () => {
 		const base = {
@@ -87,5 +133,18 @@ describe("markerResponseSchema", () => {
 		expect(
 			markerResponseSchema.safeParse({ ...base, description: null }).success,
 		).toBe(false);
+	});
+
+	it("defaults images to an empty array for legacy responses", () => {
+		const parsed = markerResponseSchema.parse({
+			id: crypto.randomUUID(),
+			type: "calle-inundada",
+			description: null,
+			lng: POSITION.lng,
+			lat: POSITION.lat,
+			createdAt: "2026-12-14T00:00:00.000Z",
+			updatedAt: "2026-12-14T00:00:00.000Z",
+		});
+		expect(parsed.images).toEqual([]);
 	});
 });

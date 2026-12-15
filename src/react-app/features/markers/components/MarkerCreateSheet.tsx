@@ -1,9 +1,15 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import IconCheck from "~icons/material-symbols/check-rounded";
 import IconClose from "~icons/material-symbols/close-rounded";
 import IconMyLocation from "~icons/material-symbols/my-location-rounded";
+import IconPhotoCamera from "~icons/material-symbols/photo-camera-rounded";
+import IconPhotoLibrary from "~icons/material-symbols/photo-library";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+	ImageProcessingError,
+	processImageFile,
+} from "@/features/media/process-image";
 import {
 	CREATABLE_MARKER_TYPE_META,
 	getMarkerTypeMeta,
@@ -11,6 +17,7 @@ import {
 	type MarkerTypeMeta,
 } from "@/features/markers/marker-types";
 import type { MarkerDraft } from "@/features/markers/marker-placement.store";
+import { MAX_MARKER_IMAGES } from "../../../../shared/media";
 import {
 	MAX_MARKER_DESCRIPTION_LENGTH,
 	type CreatableMarkerType,
@@ -28,7 +35,24 @@ export interface MarkerCreateSheetProps {
 	onBackToTypePicker: () => void;
 	onLocateAgain: () => void;
 	onCancel: () => void;
-	onSave: (description: string) => void;
+	onSave: (description: string, photos: File[]) => void;
+}
+
+type PhotoStatus = "processing" | "ready" | "error";
+
+interface PhotoDraft {
+	id: string;
+	file: File | null;
+	previewUrl: string;
+	status: PhotoStatus;
+	error: string | null;
+}
+
+function formatPhotoSize(bytes: number): string {
+	if (bytes < 1024 * 1024) {
+		return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+	}
+	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 const HAZARD_TYPES = CREATABLE_MARKER_TYPE_META.filter(
@@ -69,6 +93,10 @@ export function MarkerCreateSheet({
 	onSave,
 }: MarkerCreateSheetProps) {
 	const [description, setDescription] = useState("");
+	const [photos, setPhotos] = useState<PhotoDraft[]>([]);
+	const [photoError, setPhotoError] = useState<string | null>(null);
+	const cameraInputRef = useRef<HTMLInputElement>(null);
+	const galleryInputRef = useRef<HTMLInputElement>(null);
 	const titleId = useId();
 	const descriptionId = useId();
 	const counterId = useId();
@@ -78,8 +106,85 @@ export function MarkerCreateSheet({
 		setPrevIsPlacing(isPlacing);
 		if (!isPlacing) {
 			setDescription("");
+			for (const photo of photos) {
+				URL.revokeObjectURL(photo.previewUrl);
+			}
+			setPhotos([]);
+			setPhotoError(null);
 		}
 	}
+
+	const handlePhotoFiles = async (files: File[]) => {
+		if (files.length === 0) {
+			return;
+		}
+		const remaining = MAX_MARKER_IMAGES - photos.length;
+		if (remaining <= 0) {
+			setPhotoError(
+				`Ya agregaste el máximo de ${MAX_MARKER_IMAGES} fotos por marcador.`,
+			);
+			return;
+		}
+		const accepted = files.slice(0, remaining);
+		setPhotoError(
+			files.length > remaining
+				? `Solo se pueden agregar ${remaining} foto${remaining === 1 ? "" : "s"} más.`
+				: null,
+		);
+
+		const drafts: PhotoDraft[] = accepted.map((file) => ({
+			id: crypto.randomUUID(),
+			file: null,
+			previewUrl: URL.createObjectURL(file),
+			status: "processing",
+			error: null,
+		}));
+		setPhotos((current) => [...current, ...drafts]);
+
+		for (const [index, draft] of drafts.entries()) {
+			const originalFile = accepted[index];
+			try {
+				const processed = await processImageFile(originalFile);
+				setPhotos((current) =>
+					current.map((photo) =>
+						photo.id === draft.id
+							? { ...photo, file: processed, status: "ready" as const }
+							: photo,
+					),
+				);
+			} catch (cause) {
+				setPhotos((current) =>
+					current.map((photo) =>
+						photo.id === draft.id
+							? {
+									...photo,
+									status: "error" as const,
+									error:
+										cause instanceof ImageProcessingError
+											? cause.message
+											: "No se pudo procesar la imagen. Probá con otra foto.",
+								}
+							: photo,
+					),
+				);
+			}
+		}
+	};
+
+	const handleRemovePhoto = (id: string) => {
+		setPhotos((current) => {
+			const photo = current.find((item) => item.id === id);
+			if (photo) {
+				URL.revokeObjectURL(photo.previewUrl);
+			}
+			return current.filter((item) => item.id !== id);
+		});
+	};
+
+	const hasPhotoIssues = photos.some((photo) => photo.status !== "ready");
+	const readyPhotos = photos
+		.map((photo) => photo.file)
+		.filter((file): file is File => file !== null);
 
 	if (!isPlacing) {
 		return null;
@@ -254,6 +359,124 @@ export function MarkerCreateSheet({
 						/>
 					</div>
 
+					<div className="mt-4">
+						<div className="flex items-baseline justify-between gap-2">
+							<span className="text-sm font-medium">
+								Fotos{" "}
+								<span className="font-normal text-muted-foreground">
+									(opcional)
+								</span>
+							</span>
+							<span className="shrink-0 text-xs text-muted-foreground tabular-nums" aria-hidden="true">
+								{photos.length}/{MAX_MARKER_IMAGES}
+							</span>
+						</div>
+
+						<input
+							ref={cameraInputRef}
+							type="file"
+							accept="image/*"
+							capture="environment"
+							className="sr-only"
+							tabIndex={-1}
+							aria-hidden="true"
+							onChange={(event) => {
+								const files = Array.from(event.target.files ?? []);
+								event.target.value = "";
+								void handlePhotoFiles(files);
+							}}
+						/>
+						<input
+							ref={galleryInputRef}
+							type="file"
+							accept="image/*"
+							multiple
+							className="sr-only"
+							tabIndex={-1}
+							aria-hidden="true"
+							onChange={(event) => {
+								const files = Array.from(event.target.files ?? []);
+								event.target.value = "";
+								void handlePhotoFiles(files);
+							}}
+						/>
+
+						<div className="mt-2 flex gap-2">
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => cameraInputRef.current?.click()}
+								disabled={
+									isSaving || photos.length >= MAX_MARKER_IMAGES
+								}
+								className="min-h-11 flex-1 touch-manipulation text-base"
+							>
+								<IconPhotoCamera className="size-5" aria-hidden="true" />
+								Tomar foto
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => galleryInputRef.current?.click()}
+								disabled={
+									isSaving || photos.length >= MAX_MARKER_IMAGES
+								}
+								className="min-h-11 flex-1 touch-manipulation text-base"
+							>
+								<IconPhotoLibrary className="size-5" aria-hidden="true" />
+								Elegir de la galería
+							</Button>
+						</div>
+
+						{photos.length > 0 && (
+							<ul className="mt-3 grid grid-cols-3 gap-2">
+								{photos.map((photo) => (
+									<li key={photo.id} className="min-w-0">
+										<div className="relative">
+											<img
+												src={photo.previewUrl}
+												alt="Foto agregada al marcador"
+												className="aspect-square w-full rounded-xl border border-border object-cover"
+											/>
+											<Button
+												type="button"
+												variant="outline"
+												size="icon"
+												aria-label="Quitar foto"
+												onClick={() => handleRemovePhoto(photo.id)}
+												disabled={isSaving}
+												className="absolute top-1 right-1 size-9 touch-manipulation rounded-full bg-background/90"
+											>
+												<IconClose className="size-4" aria-hidden="true" />
+											</Button>
+										</div>
+										{photo.status === "processing" && (
+											<p className="mt-1 text-xs text-muted-foreground">
+												Procesando…
+											</p>
+										)}
+										{photo.status === "ready" && photo.file && (
+											<p className="mt-1 text-xs text-muted-foreground tabular-nums">
+												{formatPhotoSize(photo.file.size)}
+											</p>
+										)}
+										{photo.status === "error" && (
+											<p className="mt-1 text-xs text-destructive">
+												{photo.error}
+											</p>
+										)}
+									</li>
+								))}
+							</ul>
+						)}
+
+						{photoError && (
+							<p role="alert" className="mt-2 text-sm text-destructive">
+								{photoError}
+							</p>
+						)}
+					</div>
+
 					{saveError && (
 						<p role="alert" className="mt-3 text-sm text-destructive">
 							{saveError}
@@ -272,8 +495,8 @@ export function MarkerCreateSheet({
 						</Button>
 						<Button
 							type="button"
-							onClick={() => onSave(description)}
-							disabled={!hasPosition || isSaving}
+							onClick={() => onSave(description, readyPhotos)}
+							disabled={!hasPosition || isSaving || hasPhotoIssues}
 							className="min-h-12 flex-[2] touch-manipulation text-base"
 						>
 							<IconCheck className="size-5" aria-hidden="true" />

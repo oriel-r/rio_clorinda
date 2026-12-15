@@ -15,4 +15,17 @@ export const relations = defineRelations(schema, (r) => ({
 			optional: false,
 		}),
 	},
+	markers: {
+		images: r.many.markerImages({
+			from: r.markers.id,
+			to: r.markerImages.markerId,
+		}),
+	},
+	markerImages: {
+		marker: r.one.markers({
+			from: r.markerImages.markerId,
+			to: r.markers.id,
+			optional: false,
+		}),
+	},
 }));

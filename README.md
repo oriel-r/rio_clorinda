@@ -101,6 +101,11 @@ El workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) verif
      - `CLOUDFLARE_API_TOKEN` — Account API Token con permisos mínimos sobre Workers Scripts y D1
      - `CLOUDFLARE_ACCOUNT_ID` — ID de tu cuenta de Cloudflare
      - `CLOUDFLARE_D1_DATABASE_ID` — UUID de tu base D1 en Cloudflare
+   - **Secrets opcionales (fotos de marcadores en R2):** si están definidos en el Environment `production`, el workflow los sube al Worker como secrets después del deploy (`wrangler secret put`), así que no hace falta cargarlos a mano en Cloudflare en cada despliegue. Si no están definidos, el paso se saltea y el presignado de imágenes responde `503`:
+     - `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` — Credenciales S3 del API token acotado al bucket `clorinda-en-alerta-media`. El workflow reutiliza el secret `CLOUDFLARE_ACCOUNT_ID` ya obligatorio y lo sube además como `R2_ACCOUNT_ID`, que es el nombre que el Worker lee en runtime para firmar las URLs de R2; no hace falta duplicarlo en GitHub.
+
+     > [!IMPORTANT]
+     > Los secretos de runtime viven en **Cloudflare** (son los que lee el Worker). GitHub es solo la fuente que usa el workflow para cargarlos en cada deploy. Alternativamente, podés cargarlos una única vez en Cloudflare (`wrangler secret put <NOMBRE> --config ./wrangler.prod.jsonc` o Dashboard → tu Worker → Settings → Variables and Secrets) y persisten entre deploys sin tocar GitHub. Nunca van en `wrangler.jsonc` ni en el repo; en local van en `.dev.vars` (gitignored).
    - **Variables opcionales del environment:**
      - `PRODUCTION_URL` — URL pública del entorno (habilita el smoke test post-deploy contra `/api/health` y enlaza la URL en el deployment de GitHub)
      - `CLOUDFLARE_WORKER_NAME` — Nombre personalizado del Worker
@@ -137,6 +142,20 @@ La aplicación utiliza **MapLibre GL JS** + **Protomaps** (licencias BSD-3-Claus
    ```bash
    cp .env.example .env.local
    ```
+
+## Fotos de marcadores (Cloudflare R2)
+
+Al crear un marcador se pueden adjuntar hasta 3 fotos. El navegador las reduce y convierte a WebP en el cliente, pide URLs PUT firmadas a `POST /api/media/presign` y las sube **directamente a R2** (sin pasar por el Worker), que emite URLs cortas (10 min) con `Content-Type` firmado. El bucket de medios es privado: las imágenes se sirven por proxy (`GET /api/markers/:id/images/:imageId`) salvo que se configure una URL pública.
+
+1. Creá el bucket `clorinda-en-alerta-media` en Cloudflare R2 (el binding `MEDIA` de `wrangler.jsonc` ya apunta a ese nombre) y una regla de lifecycle que expire los objetos del prefijo `pending/` a 1 día, para limpiar subidas abandonadas.
+2. Creá credenciales S3 de R2 (API token acotado a ese bucket) y cargalas como secretos del Worker (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID`). Sin estas credenciales, el endpoint de presignado responde `503` y el resto de la API sigue funcionando. En local van en `.dev.vars` (ver `.dev.vars.example`); en producción van en Cloudflare (ver la sección de despliegue).
+3. Aplicá la política CORS para subidas directas desde el navegador (editá `scripts/r2-media-cors.json` con tu dominio de producción):
+
+   ```bash
+   pnpm exec wrangler r2 bucket cors set clorinda-en-alerta-media --file scripts/r2-media-cors.json
+   ```
+
+4. (Opcional, más adelante) Conectá un Custom Domain al bucket y definí `MEDIA_PUBLIC_BASE_URL` en las `vars` de producción: la API pasa a devolver URLs públicas directas sin cambios de código ni de datos, porque la DB solo guarda la `key` del objeto.
 
 ### Opción 2: Despliegue manual local
 

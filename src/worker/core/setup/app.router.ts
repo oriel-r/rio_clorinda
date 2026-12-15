@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import { hydrometryRouter } from "../../modules/hydrometry/hydrometry.routes";
 import { markersRouter } from "../../modules/markers/markers.routes";
+import { mediaRouter } from "../../modules/media/media.routes";
 import { systemRouter } from "../../modules/system/system.routes";
 import type { AppEnv } from "../types/env";
 
@@ -8,7 +9,8 @@ export function registerRoutes(app: Hono<AppEnv>) {
 	return app
 		.route("/api", systemRouter)
 		.route("/api", hydrometryRouter)
-		.route("/api", markersRouter);
+		.route("/api", markersRouter)
+		.route("/api", mediaRouter);
 }
 
 export type AppType = ReturnType<typeof registerRoutes>;

@@ -8,10 +8,19 @@ import {
 	type MarkersModule,
 } from "../modules/markers/markers.module";
 import {
+	createMediaModule,
+	type MediaModule,
+} from "../modules/media/media.module";
+import {
 	createSystemModule,
 	type SystemModule,
 } from "../modules/system/system.module";
 import { createDb, type Database } from "../platform/cloudflare/db";
+import {
+	createR2UploadPresigner,
+	getR2PresignerConfig,
+} from "../platform/cloudflare/r2-presigner";
+import { createR2MediaStorage } from "../platform/cloudflare/r2-storage";
 import type { AppEnv, AppServices } from "./types/env";
 
 export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
@@ -19,6 +28,7 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 	let systemModule: SystemModule | undefined;
 	let hydrometryModule: HydrometryModule | undefined;
 	let markersModule: MarkersModule | undefined;
+	let mediaModule: MediaModule | undefined;
 
 	const getDb = (): Database => {
 		db ??= createDb(c.env.DB);
@@ -35,8 +45,26 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 			return hydrometryModule;
 		},
 		get markers() {
-			markersModule ??= createMarkersModule({ db: getDb() });
+			markersModule ??= createMarkersModule({
+				db: getDb(),
+				storage: createR2MediaStorage(c.env.MEDIA),
+				publicMediaBaseUrl: c.env.MEDIA_PUBLIC_BASE_URL,
+			});
 			return markersModule;
+		},
+		get media() {
+			const presignerConfig = getR2PresignerConfig({
+				accountId: c.env.R2_ACCOUNT_ID,
+				accessKeyId: c.env.R2_ACCESS_KEY_ID,
+				secretAccessKey: c.env.R2_SECRET_ACCESS_KEY,
+				bucket: c.env.R2_BUCKET_NAME,
+			});
+			mediaModule ??= createMediaModule({
+				presigner: presignerConfig
+					? createR2UploadPresigner(presignerConfig)
+					: null,
+			});
+			return mediaModule;
 		},
 	};
 
