@@ -51,23 +51,13 @@ export function PWAInstallBanner() {
 							</Button>
 						</div>
 					</>
-				) : availability === "ios" ? (
+				) : (
 					<p className="mt-0.5 text-xs text-muted-foreground">
 						Tocá{" "}
 						<span className="font-medium text-foreground">Compartir</span> y
 						luego{" "}
 						<span className="font-medium text-foreground">
 							«Agregar a pantalla de inicio»
-						</span>
-						.
-					</p>
-				) : (
-					<p className="mt-0.5 text-xs text-muted-foreground">
-						Abrí el menú{" "}
-						<span className="font-medium text-foreground">⋮</span> de tu
-						navegador y elegí{" "}
-						<span className="font-medium text-foreground">
-							«Instalar aplicación»
 						</span>
 						.
 					</p>

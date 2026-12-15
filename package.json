@@ -22,8 +22,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply rio-clorinda-db --remote --config ./wrangler.prod.jsonc",
     "db:studio": "drizzle-kit studio",
     "map:extract": "node scripts/extract-clorinda-pmtiles.ts",
-    "pwa:icons": "node scripts/generate-pwa-icons.mjs",
-    "access:pwa-bypass": "node scripts/configure-pwa-access-bypass.ts"
+    "pwa:icons": "node scripts/generate-pwa-icons.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

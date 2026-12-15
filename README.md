@@ -164,11 +164,6 @@ La app es una Progressive Web App instalable desde el navegador (Android/Chrome,
 - El **mapa no funciona offline**: las tiles PMTiles (R2) y los glyphs/sprites se siguen pidiendo a la red. Sin conexión se ven los últimos datos hidrométricos cacheados, pero el fondo del mapa queda vacío.
 - Cuando hay una versión nueva, la app muestra un aviso para recargar; el service worker (`/sw.js`) se sirve sin caché HTTP para no quedar atrapado en versiones viejas (ver `public/_headers`).
 - Los iconos PNG se generan desde `public/favicon.svg` con `pnpm pwa:icons` (script `scripts/generate-pwa-icons.mjs`).
-- Si el host de producción está protegido con **Cloudflare Access**, hay que dejar pasar las rutas de infraestructura PWA o Chrome no puede instalar la app (descarga el HTML de login en vez del manifest/SW). El script `scripts/configure-pwa-access-bypass.ts` crea aplicaciones Access **Bypass** idempotentes para `/manifest.webmanifest`, `/sw.js`, `/workbox-*.js`, `/index.html`, `/favicon.svg`, `/icons/*` y `/assets/*`, y extiende la sesión de la app existente a 30 días. `GET /api/*` y la navegación raíz siguen protegidos. Requiere un token con permisos de Access (Apps & Policies Write) y Account Read:
-
-  ```bash
-  CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... pnpm access:pwa-bypass
-  ```
 
 ## Contribuir
 

@@ -39,17 +39,14 @@ export function PWAInstallSettingsPanel() {
 	}
 
 	return (
-		<div
-			data-testid="pwa-install-settings"
-			className={`${ROW_CLASS} cursor-default`}
-		>
+		<div data-testid="pwa-install-settings" className={ROW_CLASS}>
 			{icon}
 			<span className="min-w-0 flex-1">
 				<span className="block text-sm font-semibold">Instalar app</span>
 				<span className="block text-xs text-muted-foreground">
 					{availability === "ios"
 						? "Tocá Compartir y luego «Agregar a pantalla de inicio»"
-						: "Abrí el menú ⋮ de tu navegador y elegí «Instalar aplicación» o «Agregar a pantalla de inicio»"}
+						: "Abrí el menú de tu navegador y elegí Instalar aplicación o Agregar a pantalla de inicio"}
 				</span>
 			</span>
 		</div>
