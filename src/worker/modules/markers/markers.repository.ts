@@ -1,5 +1,8 @@
 import { and, asc, count, eq, isNull } from "drizzle-orm";
-import type { MarkerPosition } from "../../../shared/markers";
+import type {
+	CreateMarkerBody,
+	MarkerPosition,
+} from "../../../shared/markers";
 import type { Database } from "../../platform/cloudflare/db";
 import { type Marker, markers } from "./markers.schema";
 
@@ -30,14 +33,16 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 				.where(isActive);
 			return row?.total ?? 0;
 		},
-		async create(position: MarkerPosition): Promise<Marker> {
+		async create(input: CreateMarkerBody): Promise<Marker> {
 			const timestamp = now().toISOString();
 			const [row] = await db
 				.insert(markers)
 				.values({
 					id: generateId(),
-					lng: position.lng,
-					lat: position.lat,
+					type: input.type,
+					description: input.description ?? null,
+					lng: input.lng,
+					lat: input.lat,
 					createdAt: timestamp,
 					updatedAt: timestamp,
 				})

@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { createMarker, deleteMarker, listMarkers, moveMarker } from "@/lib/api";
 import type {
+	CreateMarkerBody,
 	MarkerListResponse,
 	MarkerPosition,
 } from "../../../shared/markers";
@@ -22,7 +23,7 @@ export function useMarkers() {
 export function useCreateMarker() {
 	const queryClient = useQueryClient();
 	return useMutation({
-		mutationFn: (position: MarkerPosition) => createMarker(position),
+		mutationFn: (input: CreateMarkerBody) => createMarker(input),
 		onSuccess: (created) => {
 			queryClient.setQueryData<MarkerListResponse>(
 				MARKERS_QUERY_KEY,
