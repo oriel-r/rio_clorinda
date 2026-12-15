@@ -7,8 +7,12 @@ import {
 import {
 	buildRiverLevelRows,
 	compareToReferenceLevel,
+	getDailyTrendSummary,
+	getRemainingLevelRows,
 	getReferenceLevelsForStation,
 	getRiverLevelObservedAt,
+	getUpstreamRow,
+	selectHeroStation,
 } from "./river-levels";
 
 function buildStation(
@@ -35,6 +39,26 @@ function buildStation(
 		syncStatus: "pending",
 		lastError: null,
 		...overrides,
+	};
+}
+
+function buildReading(
+	levelMeters: number,
+	dailyDeltaMeters: number | null = 0,
+): HydrometryStationSnapshot["reading"] {
+	return {
+		levelMeters,
+		rawValue: levelMeters,
+		rawUnit: "m",
+		dailyDeltaMeters,
+		floodStatus: "normal",
+		alertMarginMeters: -1,
+		alertLevelMeters: 5.35,
+		evacuationLevelMeters: 6.0,
+		lowWaterLevelMeters: 1.4,
+		observedAt: "2026-12-13T12:00:00.000Z",
+		fetchedAt: "2026-12-13T18:00:00.000Z",
+		timePrecision: "instant",
 	};
 }
 
@@ -196,6 +220,110 @@ describe("buildRiverLevelRows", () => {
 		const rows = withVisibility.flatMap((s) => s.rows);
 		expect(rows.find((r) => r.station.id === "dmh-asuncion")?.isVisibleOnMap).toBe(true);
 		expect(rows.find((r) => r.station.id === "dmh-villeta")?.isVisibleOnMap).toBe(false);
+	});
+});
+
+describe("selectHeroStation", () => {
+	it("prefers the PNA scale station that owns the historical marks", () => {
+		const pna = buildStation("ina-puerto-pilcomayo-pna", {
+			reading: buildReading(7.53),
+		});
+		const sat = buildStation("ina-puerto-pilcomayo-sat", {
+			reading: buildReading(7.6),
+		});
+
+		expect(selectHeroStation([sat, pna])).toEqual({
+			station: pna,
+			isFallback: false,
+		});
+	});
+
+	it("falls back to the SAT gauge only when the PNA scale has no reading", () => {
+		const pna = buildStation("ina-puerto-pilcomayo-pna");
+		const sat = buildStation("ina-puerto-pilcomayo-sat", {
+			reading: buildReading(7.6),
+		});
+
+		expect(selectHeroStation([pna, sat])).toEqual({
+			station: sat,
+			isFallback: true,
+		});
+	});
+
+	it("keeps the canonical station when neither gauge has a reading", () => {
+		const pna = buildStation("ina-puerto-pilcomayo-pna");
+		const sat = buildStation("ina-puerto-pilcomayo-sat");
+
+		expect(selectHeroStation([pna, sat])).toEqual({
+			station: pna,
+			isFallback: false,
+		});
+		expect(selectHeroStation([buildStation("dmh-asuncion")])).toBeNull();
+	});
+});
+
+describe("getDailyTrendSummary", () => {
+	it("classifies the 24 h delta with the shared steady deadband", () => {
+		const stationWithDelta = (delta: number | null) =>
+			buildStation("ina-puerto-pilcomayo-pna", {
+				reading: buildReading(7.53, delta),
+			});
+
+		expect(getDailyTrendSummary(stationWithDelta(0.33))).toEqual({
+			deltaMeters: 0.33,
+			direction: "rising",
+		});
+		expect(getDailyTrendSummary(stationWithDelta(0.04))).toEqual({
+			deltaMeters: 0.04,
+			direction: "steady",
+		});
+		expect(getDailyTrendSummary(stationWithDelta(-0.2))).toEqual({
+			deltaMeters: -0.2,
+			direction: "falling",
+		});
+		expect(getDailyTrendSummary(stationWithDelta(null))).toEqual({
+			deltaMeters: null,
+			direction: null,
+		});
+		expect(
+			getDailyTrendSummary(buildStation("ina-puerto-pilcomayo-pna")),
+		).toEqual({ deltaMeters: null, direction: null });
+	});
+});
+
+describe("section partition for hero, upstream and remaining rows", () => {
+	it("exposes the upstream row and hides only the displayed hero gauge from the remaining grid", () => {
+		const sections = buildRiverLevelRows({
+			stations: [
+				buildStation("dmh-concepcion"),
+				buildStation("dmh-asuncion"),
+				buildStation("ina-puerto-pilcomayo-pna"),
+				buildStation("ina-puerto-pilcomayo-sat"),
+				buildStation("ina-formosa-sat"),
+			],
+			upstreamTrends: [],
+		});
+		const paraguay = sections.find((section) => section.river === "paraguay")!;
+
+		expect(getUpstreamRow(paraguay)?.station.id).toBe("dmh-concepcion");
+		expect(
+			getRemainingLevelRows(paraguay, "ina-puerto-pilcomayo-pna").map(
+				(row) => row.station.id,
+			),
+		).toEqual([
+			"dmh-asuncion",
+			"ina-puerto-pilcomayo-sat",
+			"ina-formosa-sat",
+		]);
+		expect(
+			getRemainingLevelRows(paraguay, "ina-puerto-pilcomayo-sat").map(
+				(row) => row.station.id,
+			),
+		).toEqual([
+			"dmh-asuncion",
+			"ina-puerto-pilcomayo-pna",
+			"ina-formosa-sat",
+		]);
 	});
 });
 

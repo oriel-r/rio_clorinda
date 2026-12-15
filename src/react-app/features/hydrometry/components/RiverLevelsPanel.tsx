@@ -29,9 +29,14 @@ import {
 import {
 	buildRiverLevelRows,
 	compareToReferenceLevel,
+	getDailyTrendSummary,
+	getRemainingLevelRows,
 	getReferenceLevelsForStation,
+	getUpstreamRow,
+	HERO_STATION_ID,
 	RIVER_LEVEL_SECTION_ORDER,
 	type RiverLevelRow,
+	selectHeroStation,
 } from "@/features/hydrometry/river-levels";
 import { cn } from "@/lib/utils";
 import type {
@@ -99,13 +104,14 @@ export interface RiverLevelsListProps {
 
 export type UpstreamTrendListProps = RiverLevelsListProps;
 
-function RiverLevelCard({
-	row,
-	onSelectStation,
-}: {
-	row: RiverLevelRow;
-	onSelectStation: (stationId: string) => void;
-}) {
+interface LevelCardSummary {
+	latestText: string;
+	directionLabel: string | null;
+	comparisonText: string | null;
+	observedText: string;
+}
+
+function getLevelCardSummary(row: RiverLevelRow): LevelCardSummary {
 	const { station, trend } = row;
 	const reading = station.reading ?? null;
 	const hasOutOfWindowReading =
@@ -127,6 +133,26 @@ function RiverLevelCard({
 			: reading?.dailyDeltaMeters != null
 				? `Desde ayer: ${formatSignedMeters(reading.dailyDeltaMeters, "—")}`
 				: null;
+	const observedText = row.observedAt
+		? formatObservationShort(
+				row.observedAt,
+				row.observationTimePrecision ?? "instant",
+			)
+		: "Sin medición";
+	return { latestText, directionLabel, comparisonText, observedText };
+}
+
+function RiverLevelCard({
+	row,
+	onSelectStation,
+}: {
+	row: RiverLevelRow;
+	onSelectStation: (stationId: string) => void;
+}) {
+	const { station, trend } = row;
+	const reading = station.reading ?? null;
+	const { latestText, directionLabel, comparisonText, observedText } =
+		getLevelCardSummary(row);
 	const syncStatus = station.syncStatus;
 	const syncMeta =
 		syncStatus === "stale" || syncStatus === "error"
@@ -140,12 +166,6 @@ function RiverLevelCard({
 			: row.isVisibleOnMap
 				? "En el mapa ahora"
 				: "Fuera del mapa";
-	const observedText = row.observedAt
-		? formatObservationShort(
-				row.observedAt,
-				row.observationTimePrecision ?? "instant",
-			)
-		: "Sin medición";
 	const observedFullText = row.observedAt
 		? `medido el ${formatObservationTime(row.observedAt, row.observationTimePrecision ?? "instant")}`
 		: "sin medición";
@@ -218,6 +238,287 @@ function RiverLevelCard({
 	);
 }
 
+function HeroLevelCard({
+	row,
+	isFallback,
+	referenceMarks,
+	selectedMark,
+	onSelectReference,
+	onSelectStation,
+}: {
+	row: RiverLevelRow;
+	isFallback: boolean;
+	referenceMarks: readonly HydrometryReferenceLevel[];
+	selectedMark: HydrometryReferenceLevel | undefined;
+	onSelectReference: (referenceId: string) => void;
+	onSelectStation: (stationId: string) => void;
+}) {
+	const { station } = row;
+	const reading = station.reading ?? null;
+	const { latestText, observedText } = getLevelCardSummary(row);
+	const dailyTrend = getDailyTrendSummary(station);
+	const dailyDirectionLabel = dailyTrend.direction
+		? TREND_DIRECTION_LABELS[dailyTrend.direction]
+		: null;
+	const dailyText =
+		dailyTrend.deltaMeters !== null && dailyDirectionLabel
+			? `${dailyDirectionLabel} · ${formatSignedMeters(dailyTrend.deltaMeters, "—")} en 24 h`
+			: "Variación en 24 h: S/D";
+	const dailyDeltaText =
+		dailyTrend.deltaMeters !== null
+			? `${formatSignedMeters(dailyTrend.deltaMeters, "—")} en 24 h`
+			: "Variación en 24 h: S/D";
+	const floodMeta = reading?.floodStatus
+		? FLOOD_STATUS_META[reading.floodStatus]
+		: null;
+	const syncMeta =
+		station.syncStatus === "stale" || station.syncStatus === "error"
+			? SYNC_STATUS_META[station.syncStatus]
+			: null;
+	const referenceComparison =
+		selectedMark && !isFallback
+			? compareToReferenceLevel(reading?.levelMeters, selectedMark)
+			: null;
+	const referenceComparisonText =
+		referenceComparison === null || referenceComparison.deltaMeters === null
+			? isFallback
+				? "Referencia en escala PNA"
+				: "Actual S/D"
+			: referenceComparison.state === "below"
+				? `Faltan ${formatMeters(Math.abs(referenceComparison.deltaMeters))}`
+				: referenceComparison.state === "above"
+					? `Superado por ${formatMeters(referenceComparison.deltaMeters)}`
+					: "Igualado";
+	const observedFullText = row.observedAt
+		? `medido el ${formatObservationTime(row.observedAt, row.observationTimePrecision ?? "instant")}`
+		: "sin medición";
+	const ariaLabel = [
+		row.displayName,
+		row.zoneLabel,
+		RIVER_LABELS[row.river],
+		`nivel ${latestText}`,
+		observedFullText,
+		dailyText,
+		floodMeta?.label,
+		isFallback ? "PNA sin dato, mostrando escala SAT" : null,
+		syncMeta?.label,
+	]
+		.filter(Boolean)
+		.join(", ");
+
+	return (
+		<section
+			aria-label={`Nivel destacado en Clorinda: ${row.displayName}`}
+			className="overflow-hidden rounded-xl border border-border bg-card/80"
+		>
+			<button
+				type="button"
+				data-testid={`hero-level-card-${station.id}`}
+				aria-label={ariaLabel}
+				onClick={() => onSelectStation(station.id)}
+				className="flex w-full touch-manipulation flex-col gap-1 p-3 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted/80"
+			>
+				<span className="flex items-start justify-between gap-2">
+					<span className="min-w-0">
+						<span className="block text-xs leading-tight text-muted-foreground">
+							{row.zoneLabel ?? "Acá, en Clorinda"} ·{" "}
+							{RIVER_LABELS[row.river]}
+						</span>
+						<span className="block text-sm leading-tight font-semibold text-foreground">
+							{row.displayName}
+						</span>
+					</span>
+					<span className="flex shrink-0 items-center gap-1.5 pt-0.5">
+						{syncMeta && (
+							<span
+								aria-hidden="true"
+								className={cn(
+									"size-2 rounded-full",
+									station.syncStatus === "error"
+										? "bg-destructive"
+										: "bg-amber-500",
+								)}
+							/>
+						)}
+						{floodMeta && (
+							<span
+								className={cn(
+									"inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium",
+									floodMeta.badgeClass,
+								)}
+							>
+								{floodMeta.label}
+							</span>
+						)}
+					</span>
+				</span>
+				<span className="flex flex-wrap items-end gap-x-2 gap-y-0.5">
+					<span className="text-3xl leading-none font-bold text-foreground tabular-nums">
+						{latestText}
+					</span>
+					<span className="flex items-center gap-1 pb-0.5 text-sm font-medium text-foreground">
+						<TrendDirectionIcon direction={dailyTrend.direction} />
+						{dailyDirectionLabel ?? "Sin variación en 24 h"}
+					</span>
+				</span>
+				<span className="text-xs leading-tight text-muted-foreground tabular-nums">
+					{dailyDeltaText} · {observedText}
+				</span>
+				{isFallback && (
+					<span className="text-xs leading-tight font-medium text-amber-700 dark:text-amber-300">
+						PNA sin dato: mostrando escala SAT
+					</span>
+				)}
+			</button>
+			{referenceMarks.length > 0 && selectedMark && (
+				<div
+					className="space-y-2 border-t border-border px-3 py-2.5"
+					data-testid="reference-comparator"
+				>
+					<span className="text-xs font-medium text-muted-foreground">
+						Referencia histórica
+					</span>
+					<div
+						role="group"
+						aria-label="Referencia histórica"
+						className="grid grid-cols-4 gap-1 rounded-full bg-muted p-1"
+					>
+						{referenceMarks.map((mark) => {
+							const isSelected = mark.id === selectedMark.id;
+							return (
+								<button
+									key={mark.id}
+									type="button"
+									data-testid={`reference-chip-${mark.label}`}
+									aria-pressed={isSelected}
+									onClick={() => onSelectReference(mark.id)}
+									className={cn(
+										"min-h-11 touch-manipulation rounded-full px-2 py-1.5 text-sm font-medium tabular-nums focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 motion-safe:transition-[color,background-color,box-shadow] motion-safe:duration-200",
+										isSelected
+											? "bg-background text-foreground shadow-sm"
+											: "text-muted-foreground hover:text-foreground",
+									)}
+								>
+									{mark.label}
+								</button>
+							);
+						})}
+					</div>
+					<p
+						data-testid="reference-comparison"
+						className="flex items-center justify-between gap-2 rounded-xl bg-muted/70 px-3 py-2 text-xs tabular-nums"
+					>
+						<span className="text-muted-foreground">
+							{formatMeters(selectedMark.levelMeters)} ·{" "}
+							{formatPeakMonthYear(selectedMark.peakObservedAt)}
+							{isFallback ? " · escala PNA" : ""}
+						</span>
+						<span className="shrink-0 font-semibold text-foreground">
+							{referenceComparisonText}
+						</span>
+					</p>
+				</div>
+			)}
+		</section>
+	);
+}
+
+function UpstreamLevelCard({
+	row,
+	onSelectStation,
+}: {
+	row: RiverLevelRow;
+	onSelectStation: (stationId: string) => void;
+}) {
+	const { station, trend } = row;
+	const reading = station.reading ?? null;
+	const { latestText, directionLabel, comparisonText, observedText } =
+		getLevelCardSummary(row);
+	const floodStatus = reading?.floodStatus ?? null;
+	const floodMeta = floodStatus ? FLOOD_STATUS_META[floodStatus] : null;
+	const syncMeta =
+		station.syncStatus === "stale" || station.syncStatus === "error"
+			? SYNC_STATUS_META[station.syncStatus]
+			: null;
+	const observedFullText = row.observedAt
+		? `medido el ${formatObservationTime(row.observedAt, row.observationTimePrecision ?? "instant")}`
+		: "sin medición";
+	const ariaLabel = [
+		row.displayName,
+		"Aguas arriba",
+		RIVER_LABELS[row.river],
+		`nivel ${latestText}`,
+		observedFullText,
+		directionLabel,
+		comparisonText,
+		trend?.floodRiseApproaching ? "Ojo: viene la crecida" : null,
+		floodMeta?.label,
+		syncMeta?.label,
+	]
+		.filter(Boolean)
+		.join(", ");
+
+	return (
+		<button
+			type="button"
+			data-testid={`upstream-card-${station.id}`}
+			aria-label={ariaLabel}
+			onClick={() => onSelectStation(station.id)}
+			className="flex w-full touch-manipulation flex-col gap-1 rounded-xl border border-border bg-card/80 p-3 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted/80"
+		>
+			<span className="flex items-start justify-between gap-2">
+				<span className="min-w-0">
+					<span className="block text-xs leading-tight text-muted-foreground">
+						Aguas arriba ahora
+					</span>
+					<span className="block text-sm leading-tight font-semibold text-foreground">
+						{row.displayName}
+					</span>
+				</span>
+				<span className="flex shrink-0 items-center gap-1.5">
+					{syncMeta && (
+						<span
+							aria-hidden="true"
+							className={cn(
+								"size-2 rounded-full",
+								station.syncStatus === "error"
+									? "bg-destructive"
+									: "bg-amber-500",
+							)}
+						/>
+					)}
+					{trend?.floodRiseApproaching && (
+						<span className="flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+							<IconWarning className="size-3.5" aria-hidden="true" />
+							Viene la crecida
+						</span>
+					)}
+				</span>
+			</span>
+			<span className="flex flex-wrap items-end gap-x-2 gap-y-0.5">
+				<span className="text-xl leading-none font-bold text-foreground tabular-nums">
+					{latestText}
+				</span>
+				<span className="flex items-center gap-1 pb-0.5 text-xs font-medium text-foreground">
+					<TrendDirectionIcon direction={trend?.trendDirection ?? null} />
+					{directionLabel}
+				</span>
+				{comparisonText && (
+					<span className="pb-0.5 text-xs text-muted-foreground tabular-nums">
+						{comparisonText}
+					</span>
+				)}
+			</span>
+			<span className="text-xs leading-tight text-muted-foreground tabular-nums">
+				{observedText}
+				{trend?.floodRiseApproaching
+					? " · Ojo: viene la crecida"
+					: null}
+			</span>
+		</button>
+	);
+}
+
 export function RiverLevelsList({
 	upstreamTrends,
 	referenceLevels,
@@ -235,6 +536,7 @@ export function RiverLevelsList({
 	const [selectedReferenceId, setSelectedReferenceId] = useState<string | null>(
 		null,
 	);
+	const [showAllMeasurements, setShowAllMeasurements] = useState(false);
 	const activeRiver = controlledRiver ?? uncontrolledRiver;
 	const tabsBaseId = useId().replace(/:/g, "");
 	const tabRefs = useRef(new Map<RiverId, HTMLButtonElement | null>());
@@ -259,36 +561,21 @@ export function RiverLevelsList({
 		(section) => section.river === effectiveRiver,
 	);
 
-	const anchorStationId = (referenceLevels ?? []).find((reference) =>
-		(stations ?? []).some(
-			(station) =>
-				station.id === reference.stationId && station.river === "paraguay",
-		),
-	)?.stationId;
-	const anchorMarks = anchorStationId
-		? getReferenceLevelsForStation(referenceLevels, anchorStationId)
-		: [];
-	const anchorStation = anchorStationId
-		? (stations ?? []).find((station) => station.id === anchorStationId)
+	const heroSelection = useMemo(
+		() => selectHeroStation(stations ?? []),
+		[stations],
+	);
+	const heroRow = heroSelection
+		? sections
+				.flatMap((section) => section.rows)
+				.find((row) => row.station.id === heroSelection.station.id)
 		: undefined;
+	const heroMarks = useMemo(
+		() => getReferenceLevelsForStation(referenceLevels, HERO_STATION_ID),
+		[referenceLevels],
+	);
 	const selectedMark =
-		anchorMarks.find((mark) => mark.id === selectedReferenceId) ??
-		anchorMarks[0];
-	const referenceComparison =
-		selectedMark && anchorStation
-			? compareToReferenceLevel(
-					anchorStation.reading?.levelMeters,
-					selectedMark,
-				)
-			: null;
-	const referenceComparisonText =
-		referenceComparison === null || referenceComparison.deltaMeters === null
-			? "Actual S/D"
-			: referenceComparison.state === "below"
-				? `Faltan ${formatMeters(Math.abs(referenceComparison.deltaMeters))}`
-				: referenceComparison.state === "above"
-					? `Superado por ${formatMeters(referenceComparison.deltaMeters)}`
-					: "Igualado";
+		heroMarks.find((mark) => mark.id === selectedReferenceId) ?? heroMarks[0];
 
 	const handleSelectRiver = (river: RiverId) => {
 		const availableRivers = RIVER_LEVEL_SECTION_ORDER.filter((candidate) =>
@@ -363,6 +650,16 @@ export function RiverLevelsList({
 				</p>
 			) : (
 				<div className="space-y-3">
+					{heroRow && heroSelection && (
+						<HeroLevelCard
+							row={heroRow}
+							isFallback={heroSelection.isFallback}
+							referenceMarks={heroMarks}
+							selectedMark={selectedMark}
+							onSelectReference={setSelectedReferenceId}
+							onSelectStation={onSelectStation}
+						/>
+					)}
 					<div
 						role="tablist"
 						aria-label="Ríos"
@@ -398,55 +695,15 @@ export function RiverLevelsList({
 						})}
 					</div>
 
-					{effectiveRiver === "paraguay" && selectedMark && (
-						<div className="space-y-2" data-testid="reference-comparator">
-							<span className="text-xs font-medium text-muted-foreground">
-								Referencia
-							</span>
-							<div
-								role="group"
-								aria-label="Referencia"
-								className="grid grid-cols-4 gap-1 rounded-full bg-muted p-1"
-							>
-								{anchorMarks.map((mark) => {
-									const isSelected = mark.id === selectedMark.id;
-									return (
-										<button
-											key={mark.id}
-											type="button"
-											data-testid={`reference-chip-${mark.label}`}
-											aria-pressed={isSelected}
-											onClick={() => setSelectedReferenceId(mark.id)}
-											className={cn(
-												"min-h-11 touch-manipulation rounded-full px-2 py-1.5 text-sm font-medium tabular-nums focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 motion-safe:transition-[color,background-color,box-shadow] motion-safe:duration-200",
-												isSelected
-													? "bg-background text-foreground shadow-sm"
-													: "text-muted-foreground hover:text-foreground",
-											)}
-										>
-											{mark.label}
-										</button>
-									);
-								})}
-							</div>
-							<p
-								data-testid="reference-comparison"
-								className="flex items-center justify-between gap-2 rounded-xl bg-muted/70 px-3 py-2 text-xs tabular-nums"
-							>
-								<span className="text-muted-foreground">
-									{formatMeters(selectedMark.levelMeters)} ·{" "}
-									{formatPeakMonthYear(selectedMark.peakObservedAt)}
-								</span>
-								<span className="shrink-0 font-semibold text-foreground">
-									{referenceComparisonText}
-								</span>
-							</p>
-						</div>
-					)}
-
 					<div className="relative grid">
 						{sections.map((section) => {
 							const isSelected = section.river === effectiveRiver;
+							const upstreamRow = getUpstreamRow(section);
+							const remainingRows = getRemainingLevelRows(
+								section,
+								heroSelection?.station.id,
+							);
+							const detailsId = `${tabsBaseId}-details-${section.river}`;
 							return (
 								<div
 									key={section.river}
@@ -469,15 +726,57 @@ export function RiverLevelsList({
 												),
 									)}
 								>
-									<ul className="grid grid-cols-2 gap-2">
-										{section.rows.map((row) => (
-											<RiverLevelCard
-												key={row.station.id}
-												row={row}
+									<div className="space-y-2">
+										{upstreamRow && (
+											<UpstreamLevelCard
+												row={upstreamRow}
 												onSelectStation={onSelectStation}
 											/>
-										))}
-									</ul>
+										)}
+										{remainingRows.length > 0 && (
+											<>
+												<button
+													type="button"
+													data-testid={`toggle-all-measurements-${section.river}`}
+													aria-expanded={showAllMeasurements}
+													aria-controls={detailsId}
+													onClick={() =>
+														setShowAllMeasurements((current) => !current)
+													}
+													className="flex min-h-11 w-full touch-manipulation items-center justify-between gap-2 rounded-xl border border-border bg-muted/60 px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted"
+												>
+													{showAllMeasurements
+														? "Ver menos mediciones"
+														: `Ver más mediciones (${remainingRows.length})`}
+													{showAllMeasurements ? (
+														<IconExpandLess
+															className="size-5 shrink-0"
+															aria-hidden="true"
+														/>
+													) : (
+														<IconExpandMore
+															className="size-5 shrink-0"
+															aria-hidden="true"
+														/>
+													)}
+												</button>
+												{showAllMeasurements && (
+													<ul
+														id={detailsId}
+														className="grid grid-cols-2 gap-2"
+													>
+														{remainingRows.map((row) => (
+															<RiverLevelCard
+																key={row.station.id}
+																row={row}
+																onSelectStation={onSelectStation}
+															/>
+														))}
+													</ul>
+												)}
+											</>
+										)}
+									</div>
 								</div>
 							);
 						})}

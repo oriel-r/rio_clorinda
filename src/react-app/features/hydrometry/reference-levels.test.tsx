@@ -71,7 +71,10 @@ function buildStation(
 	};
 }
 
-function buildPnaStation(levelMeters: number | null): HydrometryStationSnapshot {
+function buildPnaStation(
+	levelMeters: number | null,
+	dailyDeltaMeters = 0,
+): HydrometryStationSnapshot {
 	return buildStation("ina-puerto-pilcomayo-pna", {
 		syncStatus: levelMeters === null ? "pending" : "ok",
 		reading:
@@ -81,7 +84,7 @@ function buildPnaStation(levelMeters: number | null): HydrometryStationSnapshot 
 						levelMeters,
 						rawValue: levelMeters,
 						rawUnit: "m",
-						dailyDeltaMeters: 0,
+						dailyDeltaMeters,
 						floodStatus: "normal",
 						alertMarginMeters: levelMeters - 5.35,
 						alertLevelMeters: 5.35,
@@ -94,15 +97,34 @@ function buildPnaStation(levelMeters: number | null): HydrometryStationSnapshot 
 	});
 }
 
-function renderPanel(levelMeters: number | null) {
+function buildSatStation(
+	levelMeters: number,
+): HydrometryStationSnapshot {
+	return buildStation("ina-puerto-pilcomayo-sat", {
+		syncStatus: "ok",
+		reading: {
+			levelMeters,
+			rawValue: levelMeters,
+			rawUnit: "m",
+			dailyDeltaMeters: 0.1,
+			floodStatus: "alert",
+			alertMarginMeters: levelMeters - 7.11,
+			alertLevelMeters: 7.11,
+			evacuationLevelMeters: 7.76,
+			lowWaterLevelMeters: 4.16,
+			observedAt: "2026-12-13T15:00:00.000Z",
+			fetchedAt: "2026-12-13T18:00:00.000Z",
+			timePrecision: "instant",
+		},
+	});
+}
+
+function renderPanelWithStations(stations: HydrometryStationSnapshot[]) {
 	return render(
 		<RiverLevelsPanel
 			upstreamTrends={[]}
 			referenceLevels={REFERENCE_LEVELS}
-			stations={[
-				buildPnaStation(levelMeters),
-				buildStation("ina-mision-la-paz"),
-			]}
+			stations={stations}
 			isLoading={false}
 			isError={false}
 			errorMessage={null}
@@ -110,6 +132,13 @@ function renderPanel(levelMeters: number | null) {
 			onSelectStation={vi.fn()}
 		/>,
 	);
+}
+
+function renderPanel(levelMeters: number | null, dailyDeltaMeters = 0) {
+	return renderPanelWithStations([
+		buildPnaStation(levelMeters, dailyDeltaMeters),
+		buildStation("ina-mision-la-paz"),
+	]);
 }
 
 describe("RiverLevelsPanel reference comparator", () => {
@@ -141,13 +170,53 @@ describe("RiverLevelsPanel reference comparator", () => {
 		);
 	});
 
-	it("never renders the comparator on the Pilcomayo river tab", async () => {
+	it("shows the 24 h trend next to the hero level", () => {
+		renderPanel(7.53, 0.33);
+
+		const hero = screen.getByTestId("hero-level-card-ina-puerto-pilcomayo-pna");
+		expect(hero).toHaveTextContent("7.53 m");
+		expect(hero).toHaveTextContent("Viene subiendo");
+		expect(hero).toHaveTextContent("+0.33 m en 24 h");
+		expect(hero.getAttribute("aria-label")).toContain("Viene subiendo");
+	});
+
+	it("keeps the hero and comparator visible on the Pilcomayo river tab", async () => {
 		const user = userEvent.setup();
 		renderPanel(8.1);
 
 		await user.click(screen.getByRole("tab", { name: "Río Pilcomayo" }));
 
-		expect(screen.queryByTestId("reference-comparator")).not.toBeInTheDocument();
+		expect(
+			screen.getByTestId("hero-level-card-ina-puerto-pilcomayo-pna"),
+		).toBeInTheDocument();
+		expect(screen.getByTestId("reference-comparator")).toBeInTheDocument();
+		expect(screen.getByTestId("reference-comparison")).toHaveTextContent(
+			"Faltan 1.12 m",
+		);
+	});
+
+	it("falls back to the labelled SAT gauge without computing a PNA delta", () => {
+		renderPanelWithStations([
+			buildPnaStation(null),
+			buildSatStation(7.6),
+			buildStation("ina-mision-la-paz"),
+		]);
+
+		const hero = screen.getByTestId("hero-level-card-ina-puerto-pilcomayo-sat");
+		expect(hero).toHaveTextContent("7.60 m");
+		expect(hero).toHaveTextContent("PNA sin dato: mostrando escala SAT");
+		expect(screen.getByTestId("reference-comparison")).toHaveTextContent(
+			"9.22 m",
+		);
+		expect(screen.getByTestId("reference-comparison")).toHaveTextContent(
+			"escala PNA",
+		);
+		expect(screen.getByTestId("reference-comparison")).not.toHaveTextContent(
+			"Faltan",
+		);
+		expect(screen.getByTestId("reference-comparison")).not.toHaveTextContent(
+			"Superado por",
+		);
 	});
 
 	it("shows Actual S/D without inventing a delta when the PNA reading is missing", () => {
