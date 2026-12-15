@@ -35,8 +35,13 @@ export function stationsToFeatureCollection(
 	};
 }
 
+export interface CreateHydrometryLayerDefinitionOptions {
+	visible?: boolean;
+}
+
 export function createHydrometryLayerDefinition(
 	stations: readonly HydrometryStationSnapshot[],
+	options: CreateHydrometryLayerDefinitionOptions = {},
 ): CustomMapLayerDefinition {
 	return {
 		id: HYDROMETRY_LAYER_ID,
@@ -47,7 +52,7 @@ export function createHydrometryLayerDefinition(
 		},
 		slot: "top",
 		order: 10,
-		visible: true,
+		visible: options.visible ?? true,
 		interactive: true,
 		layers: [
 			{

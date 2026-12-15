@@ -2,7 +2,7 @@ import { Marker } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import IconAddLocation from "~icons/material-symbols/add-location-rounded";
 import { Button } from "@/components/ui/button";
-import { useMapStore } from "@/features/map";
+import { useMapLayerVisibilityStore, useMapStore } from "@/features/map";
 import {
 	CLORINDA_DEFAULT_ZOOM,
 	CLORINDA_MAX_ZOOM,
@@ -78,6 +78,12 @@ export function MarkersMapOverlay() {
 		(state) => state.setLocationError,
 	);
 	const togglePlacing = useMarkerPlacementStore((state) => state.togglePlacing);
+	const markerTypeVisibility = useMapLayerVisibilityStore(
+		(state) => state.markerTypes,
+	);
+	const setMarkerTypeVisible = useMapLayerVisibilityStore(
+		(state) => state.setMarkerTypeVisible,
+	);
 
 	const map = useMapStore((state) => state.map);
 	const selectedFeature = useMapStore((state) => state.selectedFeature);
@@ -163,8 +169,16 @@ export function MarkersMapOverlay() {
 	}, [map]);
 
 	useEffect(() => {
-		updateGeoJsonData(MARKERS_LAYER_ID, markersToFeatureCollection(displayedMarkers));
-	}, [displayedMarkers, updateGeoJsonData]);
+		updateGeoJsonData(
+			MARKERS_LAYER_ID,
+			markersToFeatureCollection(
+				displayedMarkers,
+				(marker) =>
+					marker.id === DRAFT_MARKER_ID ||
+					markerTypeVisibility[marker.type],
+			),
+		);
+	}, [displayedMarkers, markerTypeVisibility, updateGeoJsonData]);
 
 	useEffect(() => {
 		if (!isPlacing) {
@@ -243,6 +257,7 @@ export function MarkersMapOverlay() {
 				{
 					onSuccess: (created) => {
 						clearDraft();
+						setMarkerTypeVisible(created.type, true);
 						setSelectedFeature({
 							layerId: MARKERS_LAYER_ID,
 							mapLayerId: MARKERS_CIRCLE_LAYER_ID,
@@ -254,7 +269,13 @@ export function MarkersMapOverlay() {
 				},
 			);
 		},
-		[clearDraft, createMutation, draft, setSelectedFeature],
+		[
+			clearDraft,
+			createMutation,
+			draft,
+			setMarkerTypeVisible,
+			setSelectedFeature,
+		],
 	);
 
 	const selectedMarker: MarkerResponse | null = useMemo(() => {
@@ -272,11 +293,26 @@ export function MarkersMapOverlay() {
 	const selectedMeta = selectedMarker
 		? getMarkerTypeMeta(selectedMarker.type)
 		: null;
+	const selectedVisible = selectedMarker
+		? markerTypeVisibility[selectedMarker.type]
+		: false;
+
+	useEffect(() => {
+		if (selectedFeature?.layerId !== MARKERS_LAYER_ID) {
+			return;
+		}
+		const selectedIdInFeature = selectedFeature.properties.markerId;
+		const marker = list.find((entry) => entry.id === selectedIdInFeature);
+		if (marker && !markerTypeVisibility[marker.type]) {
+			setSelectedFeature(null);
+		}
+	}, [list, markerTypeVisibility, selectedFeature, setSelectedFeature]);
 
 	useEffect(() => {
 		if (
 			!map ||
 			!selectedId ||
+			!selectedVisible ||
 			selectedStatus !== "active" ||
 			!selectedMeta ||
 			selectedLng === undefined ||
@@ -312,6 +348,7 @@ export function MarkersMapOverlay() {
 		selectedLng,
 		selectedLat,
 		selectedMeta,
+		selectedVisible,
 		moveMutation,
 	]);
 

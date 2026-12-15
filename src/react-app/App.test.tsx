@@ -176,7 +176,7 @@ describe("MapView & App", () => {
 		document.documentElement.style.colorScheme = "";
 	});
 
-	it("initializes MapLibre centered on Clorinda with bounds and icon-only controls", () => {
+	it("initializes MapLibre centered on Clorinda with bounds, Capas control, and icon-only controls", () => {
 		renderMapPage();
 
 		expect(
@@ -215,10 +215,16 @@ describe("MapView & App", () => {
 			"bottom-left",
 		);
 
-		// All floating controls must be icon-only with no visible text labels.
+		// The Capas control is labeled; every other floating control must be
+		// icon-only with no visible text labels.
 		const buttons = screen.getAllByRole("button");
-		expect(buttons).toHaveLength(5);
+		expect(buttons).toHaveLength(6);
+		const capasButton = screen.getByRole("button", { name: "Capas" });
+		expect(capasButton).toHaveTextContent("Capas");
 		for (const button of buttons) {
+			if (button === capasButton) {
+				continue;
+			}
 			expect(button.textContent?.trim() ?? "").toBe("");
 		}
 	});

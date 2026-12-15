@@ -13,6 +13,12 @@ export {
 	MapControls,
 	type MapControlsProps,
 } from "@/features/map/components/MapControls";
+export { MapLayersPanel } from "@/features/map/components/MapLayersPanel";
+export {
+	MAP_LAYER_VISIBILITY_STORAGE_KEY,
+	type MarkerTypeVisibility,
+	useMapLayerVisibilityStore,
+} from "@/features/map/layer-visibility.store";
 export {
 	MapView,
 	type MapViewProps,

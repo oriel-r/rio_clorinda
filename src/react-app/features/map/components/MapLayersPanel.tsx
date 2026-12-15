@@ -1,0 +1,165 @@
+import IconLayers from "~icons/material-symbols/layers-rounded";
+import IconMonitoring from "~icons/material-symbols/monitoring-rounded";
+import type { ComponentType, SVGProps } from "react";
+import { Button } from "@/components/ui/button";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTitle,
+	PopoverTrigger,
+} from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
+import { useMapLayerVisibilityStore } from "@/features/map/layer-visibility.store";
+import { MARKER_TYPE_META } from "@/features/markers/marker-types";
+import {
+	MARKER_TYPES,
+	type MarkerType,
+} from "../../../../shared/markers";
+
+type MapIcon = ComponentType<SVGProps<SVGSVGElement>>;
+
+interface LayerRowProps {
+	id: string;
+	label: string;
+	icon: MapIcon;
+	colorHex?: string;
+	checked: boolean;
+	onCheckedChange: (checked: boolean) => void;
+}
+
+function LayerRow({
+	id,
+	label,
+	icon: Icon,
+	colorHex,
+	checked,
+	onCheckedChange,
+}: LayerRowProps) {
+	return (
+		<div className="flex min-h-11 items-center gap-2.5 rounded-xl px-2 py-1.5 hover:bg-muted/70">
+			<span
+				className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/70"
+				style={colorHex ? { color: colorHex } : undefined}
+				aria-hidden="true"
+			>
+				<Icon className="size-5" aria-hidden="true" />
+			</span>
+			<span
+				id={`${id}-label`}
+				className="min-w-0 flex-1 text-sm font-medium text-foreground"
+			>
+				{label}
+			</span>
+			<Switch
+				id={id}
+				aria-labelledby={`${id}-label`}
+				checked={checked}
+				onCheckedChange={onCheckedChange}
+			/>
+		</div>
+	);
+}
+
+function LayersIcon() {
+	return <IconLayers className="size-5" aria-hidden="true" />;
+}
+
+export function MapLayersPanel() {
+	const hydrometryStations = useMapLayerVisibilityStore(
+		(state) => state.hydrometryStations,
+	);
+	const markerTypes = useMapLayerVisibilityStore(
+		(state) => state.markerTypes,
+	);
+	const setHydrometryVisible = useMapLayerVisibilityStore(
+		(state) => state.setHydrometryVisible,
+	);
+	const setMarkerTypeVisible = useMapLayerVisibilityStore(
+		(state) => state.setMarkerTypeVisible,
+	);
+	const resetLayerVisibility = useMapLayerVisibilityStore(
+		(state) => state.resetLayerVisibility,
+	);
+
+	const hiddenCount =
+		(hydrometryStations ? 0 : 1) +
+		MARKER_TYPES.filter((type) => !markerTypes[type]).length;
+	const hasHiddenLayers = hiddenCount > 0;
+
+	return (
+		<Popover>
+			<PopoverTrigger
+				render={
+					<Button
+						type="button"
+						variant="ghost"
+						className="relative h-11 min-h-11 gap-1.5 rounded-2xl border border-border bg-background/85 px-3 text-sm font-medium text-foreground shadow-md backdrop-blur-md hover:bg-muted/90 active:scale-95"
+						aria-label={
+							hasHiddenLayers
+								? `Capas (${hiddenCount} oculta${hiddenCount === 1 ? "" : "s"})`
+								: "Capas"
+						}
+					>
+						<LayersIcon />
+						<span>Capas</span>
+						{hasHiddenLayers && (
+							<span
+								className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary ring-2 ring-background"
+								aria-hidden="true"
+							/>
+						)}
+					</Button>
+				}
+			/>
+			<PopoverContent side="bottom" align="end" sideOffset={8}>
+				<div className="flex max-h-[min(26rem,70dvh)] flex-col p-2">
+					<PopoverTitle className="px-2 pt-1 pb-2 text-sm font-semibold text-foreground">
+						Capas del mapa
+					</PopoverTitle>
+					<div className="min-h-0 overflow-y-auto overscroll-contain">
+						<p className="px-2 pt-1 pb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+							Hidrometría
+						</p>
+						<LayerRow
+							id="map-layer-hydrometry-stations"
+							label="Estaciones hidrométricas"
+							icon={IconMonitoring}
+							checked={hydrometryStations}
+							onCheckedChange={setHydrometryVisible}
+						/>
+						<p className="px-2 pt-3 pb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+							Puntos de interés
+						</p>
+						{MARKER_TYPES.map((type: MarkerType) => {
+							const meta = MARKER_TYPE_META[type];
+							return (
+								<LayerRow
+									key={type}
+									id={`map-layer-marker-${type}`}
+									label={meta.label}
+									icon={meta.icon}
+									colorHex={meta.colorHex}
+									checked={markerTypes[type]}
+									onCheckedChange={(checked) =>
+										setMarkerTypeVisible(type, checked)
+									}
+								/>
+							);
+						})}
+					</div>
+					{hasHiddenLayers && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							onClick={resetLayerVisibility}
+							className="mt-2 w-full shrink-0 rounded-xl text-primary hover:bg-muted hover:text-primary"
+						>
+							Restablecer
+						</Button>
+					)}
+				</div>
+			</PopoverContent>
+		</Popover>
+	);
+}

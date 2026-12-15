@@ -6,6 +6,7 @@ import IconMyLocation from "~icons/material-symbols/my-location-rounded";
 import IconNavigation from "~icons/material-symbols/navigation-rounded";
 import IconRemove from "~icons/material-symbols/remove-rounded";
 import { Button } from "@/components/ui/button";
+import { MapLayersPanel } from "@/features/map/components/MapLayersPanel";
 import { CLORINDA_MAX_ZOOM, CLORINDA_MIN_ZOOM } from "@/features/map/map.config";
 import { cn } from "@/lib/utils";
 import { useIsCompactViewport } from "@/lib/use-media-query";
@@ -58,8 +59,11 @@ export function MapControls({
 
 	return (
 		<>
-			{!isCompact && (
-				<div className="pointer-events-none fixed top-[max(0.75rem,env(safe-area-inset-top,0px))] right-[max(0.75rem,env(safe-area-inset-right,0px))] z-10">
+			<div className="pointer-events-none fixed top-[max(0.75rem,env(safe-area-inset-top,0px))] right-[max(0.75rem,env(safe-area-inset-right,0px))] z-10 flex items-center gap-2">
+				<div className="pointer-events-auto">
+					<MapLayersPanel />
+				</div>
+				{!isCompact && (
 					<Button
 						type="button"
 						variant="ghost"
@@ -70,8 +74,8 @@ export function MapControls({
 					>
 						<ThemeIcon theme={theme} />
 					</Button>
-				</div>
-			)}
+				)}
+			</div>
 
 			{hasMap && (
 				<div
