@@ -15,6 +15,9 @@ export interface MediaStorage {
 	delete(key: string): Promise<void>;
 }
 
+export const MARKER_IMAGE_CACHE_CONTROL =
+	"public, max-age=31536000, immutable";
+
 export function createR2MediaStorage(bucket: R2Bucket): MediaStorage {
 	return {
 		async head(key) {
@@ -42,7 +45,10 @@ export function createR2MediaStorage(bucket: R2Bucket): MediaStorage {
 		},
 		async put(key, body, contentType) {
 			await bucket.put(key, body, {
-				httpMetadata: { contentType },
+				httpMetadata: {
+					contentType,
+					cacheControl: MARKER_IMAGE_CACHE_CONTROL,
+				},
 			});
 		},
 		async delete(key) {

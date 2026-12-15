@@ -1,6 +1,7 @@
 import { HydrometryMapOverlay } from "@/features/hydrometry";
 import { MapView } from "@/features/map";
 import { MarkersMapOverlay } from "@/features/markers";
+import { PumpingStationsMapOverlay } from "@/features/pumping-stations";
 import { PWAInstallBanner, PWAUpdatePrompt } from "@/features/pwa";
 
 export function App() {
@@ -11,6 +12,7 @@ export function App() {
 			</h1>
 			<MapView />
 			<HydrometryMapOverlay />
+			<PumpingStationsMapOverlay />
 			<MarkersMapOverlay />
 			<PWAInstallBanner />
 			<PWAUpdatePrompt />

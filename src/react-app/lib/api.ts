@@ -20,6 +20,13 @@ import {
 	markerResponseSchema,
 } from "../../shared/markers";
 import {
+	type PumpingStationListResponse,
+	type PumpingStationResponse,
+	type PumpingStationStatus,
+	pumpingStationListResponseSchema,
+	pumpingStationResponseSchema,
+} from "../../shared/pumping-stations";
+import {
 	type PresignedUploadRequest,
 	type PresignedUploadResponse,
 	type PresignedUploadResponseItem,
@@ -134,6 +141,29 @@ export function updateMarkerStatus(
 	return fetchJson(
 		`/api/markers/${encodeURIComponent(id)}`,
 		markerResponseSchema,
+		{
+			method: "PATCH",
+			headers: JSON_HEADERS,
+			body: JSON.stringify({ status }),
+		},
+	);
+}
+
+export function listPumpingStations(
+	signal?: AbortSignal,
+): Promise<PumpingStationListResponse> {
+	return fetchJson("/api/pumping-stations", pumpingStationListResponseSchema, {
+		signal,
+	});
+}
+
+export function updatePumpingStationStatus(
+	id: string,
+	status: PumpingStationStatus,
+): Promise<PumpingStationResponse> {
+	return fetchJson(
+		`/api/pumping-stations/${encodeURIComponent(id)}`,
+		pumpingStationResponseSchema,
 		{
 			method: "PATCH",
 			headers: JSON_HEADERS,

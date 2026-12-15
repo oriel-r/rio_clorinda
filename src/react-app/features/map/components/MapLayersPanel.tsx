@@ -1,5 +1,6 @@
 import IconLayers from "~icons/material-symbols/layers-rounded";
 import IconMonitoring from "~icons/material-symbols/monitoring-rounded";
+import IconWaterPump from "~icons/material-symbols/water-pump-rounded";
 import type { ComponentType, SVGProps } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -86,6 +87,12 @@ export function MapLayersPanel() {
 	const hydrometryStations = useMapLayerVisibilityStore(
 		(state) => state.hydrometryStations,
 	);
+	const pumpingStations = useMapLayerVisibilityStore(
+		(state) => state.pumpingStations,
+	);
+	const setPumpingStationsVisible = useMapLayerVisibilityStore(
+		(state) => state.setPumpingStationsVisible,
+	);
 	const markerTypes = useMapLayerVisibilityStore(
 		(state) => state.markerTypes,
 	);
@@ -106,6 +113,13 @@ export function MapLayersPanel() {
 			icon: IconMonitoring,
 			checked: hydrometryStations,
 			onCheckedChange: setHydrometryVisible,
+		},
+		{
+			id: "map-layer-pumping-stations",
+			label: "Estaciones de bombeo",
+			icon: IconWaterPump,
+			checked: pumpingStations,
+			onCheckedChange: setPumpingStationsVisible,
 		},
 	];
 

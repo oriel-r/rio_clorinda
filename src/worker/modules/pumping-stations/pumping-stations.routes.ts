@@ -1,0 +1,38 @@
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import type { ApiErrorResponse } from "../../../shared/api";
+import {
+	type PumpingStationListResponse,
+	type PumpingStationResponse,
+	pumpingStationIdParamSchema,
+	updatePumpingStationBodySchema,
+} from "../../../shared/pumping-stations";
+import { validate } from "../../core/middlewares/validate";
+import type { AppEnv } from "../../core/types/env";
+
+export const pumpingStationsRouter = new Hono<AppEnv>()
+	.get("/pumping-stations", async (c) => {
+		const pumpingStations = await c.get("services").pumpingStations.list();
+		return c.json<PumpingStationListResponse>({ pumpingStations });
+	})
+	.patch(
+		"/pumping-stations/:id",
+		validate("param", pumpingStationIdParamSchema),
+		validate("json", updatePumpingStationBodySchema),
+		async (c) => {
+			const { id } = c.req.valid("param");
+			const { status } = c.req.valid("json");
+			const station = await c
+				.get("services")
+				.pumpingStations.updateStatus(id, status);
+			if (!station) {
+				throw new HTTPException(404, {
+					res: c.json<ApiErrorResponse>(
+						{ error: "Not Found", path: c.req.path },
+						404,
+					),
+				});
+			}
+			return c.json<PumpingStationResponse>(station);
+		},
+	);

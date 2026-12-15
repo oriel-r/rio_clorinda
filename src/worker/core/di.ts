@@ -12,6 +12,10 @@ import {
 	type MediaModule,
 } from "../modules/media/media.module";
 import {
+	createPumpingStationsModule,
+	type PumpingStationsModule,
+} from "../modules/pumping-stations/pumping-stations.module";
+import {
 	createSystemModule,
 	type SystemModule,
 } from "../modules/system/system.module";
@@ -29,6 +33,7 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 	let hydrometryModule: HydrometryModule | undefined;
 	let markersModule: MarkersModule | undefined;
 	let mediaModule: MediaModule | undefined;
+	let pumpingStationsModule: PumpingStationsModule | undefined;
 
 	const getDb = (): Database => {
 		db ??= createDb(c.env.DB);
@@ -51,6 +56,10 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 				publicMediaBaseUrl: c.env.MEDIA_PUBLIC_BASE_URL,
 			});
 			return markersModule;
+		},
+		get pumpingStations() {
+			pumpingStationsModule ??= createPumpingStationsModule({ db: getDb() });
+			return pumpingStationsModule;
 		},
 		get media() {
 			const presignerConfig = getR2PresignerConfig({

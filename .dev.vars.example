@@ -11,6 +11,7 @@
 # R2_SECRET_ACCESS_KEY="change-me"
 # R2_ACCOUNT_ID="change-me"
 # R2_BUCKET_NAME="clorinda-en-alerta-media"
-# Optional: enables public media URLs (custom domain / r2.dev). When unset,
-# images are served through the Worker proxy route instead.
-# MEDIA_PUBLIC_BASE_URL="https://media.example.com"
+# Optional locally: enables public media URLs through the R2 CDN custom
+# domain (production sets this). When unset, images are served through the
+# Worker proxy route instead.
+# MEDIA_PUBLIC_BASE_URL="https://media.clorindaenalerta.com"

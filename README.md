@@ -107,12 +107,14 @@ El workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) verif
      > [!IMPORTANT]
      > Los secretos de runtime viven en **Cloudflare** (son los que lee el Worker). GitHub es solo la fuente que usa el workflow para cargarlos en cada deploy. Alternativamente, podés cargarlos una única vez en Cloudflare (`wrangler secret put <NOMBRE> --config ./wrangler.prod.jsonc` o Dashboard → tu Worker → Settings → Variables and Secrets) y persisten entre deploys sin tocar GitHub. Nunca van en `wrangler.jsonc` ni en el repo; en local van en `.dev.vars` (gitignored).
    - **Variables opcionales del environment:**
-     - `PRODUCTION_URL` — URL pública del entorno (habilita el smoke test post-deploy contra `/api/health` y enlaza la URL en el deployment de GitHub)
+     - `PRODUCTION_URL` — URL pública del entorno (habilita el smoke test post-deploy contra `/api/health` y enlaza la URL en el deployment de GitHub). Producción: `https://clorindaenalerta.com`
      - `CLOUDFLARE_WORKER_NAME` — Nombre personalizado del Worker
      - `CLOUDFLARE_D1_DATABASE_NAME` — Nombre personalizado de la base D1
-     - `VITE_MAP_PMTILES_URL` — URL pública del archivo `clorinda.pmtiles` en R2 (inyectada durante `pnpm build`)
+     - `VITE_MAP_PMTILES_URL` — URL pública del archivo `clorinda.pmtiles` en R2 (inyectada durante `pnpm build`). Producción: `https://tiles.clorindaenalerta.com/clorinda.pmtiles`
+      - `MEDIA_PUBLIC_BASE_URL` — Base pública del CDN de fotos de marcadores (custom domain del bucket de media); el generador de `wrangler.prod.jsonc` la inyecta como `vars` del Worker. Producción: `https://media.clorindaenalerta.com`
      - `VITE_MAP_GLYPHS_URL` — (Opcional) URL base de fuentes `.pbf` para el mapa
      - `VITE_MAP_SPRITE_BASE_URL` — (Opcional) URL base de sprites para el mapa
+    - **Custom domains y caché (una sola vez, en el Dashboard de Cloudflare):** seguí la guía paso a paso de [`docs/cloudflare-custom-domain.md`](docs/cloudflare-custom-domain.md) (apex + `www`, custom domains de R2 para `tiles.` y `media.`, Cache Rules y CORS).
 
 ## Configuración del mapa (Protomaps PMTiles en Cloudflare R2)
 
@@ -134,7 +136,7 @@ La aplicación utiliza **MapLibre GL JS** + **Protomaps** (licencias BSD-3-Claus
 4. Subí el archivo generado a R2:
 
    ```bash
-   pnpm exec wrangler r2 object put <TU_BUCKET_R2>/clorinda.pmtiles --file clorinda.pmtiles --content-type application/octet-stream --remote
+   pnpm exec wrangler r2 object put <TU_BUCKET_R2>/clorinda.pmtiles --file clorinda.pmtiles --content-type application/octet-stream --cache-control "public, max-age=3600" --remote
    ```
 
 5. Configurá la URL pública en `.env.local` para desarrollo local (usando `.env.example` como base) y en la variable `VITE_MAP_PMTILES_URL` del environment `production` en GitHub:
@@ -155,7 +157,7 @@ Al crear un marcador se pueden adjuntar hasta 3 fotos. El navegador las reduce y
    pnpm exec wrangler r2 bucket cors set clorinda-en-alerta-media --file scripts/r2-media-cors.json
    ```
 
-4. (Opcional, más adelante) Conectá un Custom Domain al bucket y definí `MEDIA_PUBLIC_BASE_URL` en las `vars` de producción: la API pasa a devolver URLs públicas directas sin cambios de código ni de datos, porque la DB solo guarda la `key` del objeto.
+4. Conectá el Custom Domain `media.clorindaenalerta.com` al bucket y definí `MEDIA_PUBLIC_BASE_URL=https://media.clorindaenalerta.com` (variable del environment `production` en GitHub): la API pasa a devolver URLs públicas directas servidas por la CDN de Cloudflare, sin cambios de datos, porque la DB solo guarda la `key` del objeto. Las fotos se guardan con `Cache-Control: public, max-age=31536000, immutable` (las keys llevan UUID y nunca se sobrescriben), así que navegador y borde las cachean por un año. Tené en cuenta que con el custom domain las imágenes quedan legibles por URL directa: si borrás un marcador, purgá también la URL en *Caching → Purge Cache*.
 
 ### Opción 2: Despliegue manual local
 

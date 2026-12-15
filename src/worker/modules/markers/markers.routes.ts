@@ -10,6 +10,7 @@ import {
 	updateMarkerBodySchema,
 } from "../../../shared/markers";
 import { validate } from "../../core/middlewares/validate";
+import { MARKER_IMAGE_CACHE_CONTROL } from "../../platform/cloudflare/r2-storage";
 import type { AppEnv } from "../../core/types/env";
 import {
 	InvalidMarkerImageError,
@@ -65,7 +66,7 @@ export const markersRouter = new Hono<AppEnv>()
 			}
 			const headers: Record<string, string> = {
 				"Content-Type": result.image.contentType,
-				"Cache-Control": "public, max-age=31536000, immutable",
+				"Cache-Control": MARKER_IMAGE_CACHE_CONTROL,
 				"Content-Length": String(result.object.size),
 			};
 			if (result.object.etag) {

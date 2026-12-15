@@ -2,7 +2,11 @@
 	"rules": [
 		{
 			"allowed": {
-				"origins": ["http://localhost:5173", "https://tu-dominio.example"],
+				"origins": [
+					"http://localhost:5173",
+					"https://clorindaenalerta.com",
+					"https://www.clorindaenalerta.com"
+				],
 				"methods": ["PUT"],
 				"headers": ["content-type"]
 			},
