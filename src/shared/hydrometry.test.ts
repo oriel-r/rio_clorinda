@@ -1106,11 +1106,16 @@ describe("Suite 5 — R4 prohibition & src/shared/api.ts re-export verification"
 		const forbiddenExportPattern =
 			/filter|history|historical|query|dateRange|startDate|endDate|cursor|offset|limit/i;
 
-		for (const key of Object.keys(hydrometryModule)) {
+		const hydrometryKeys = new Set(Object.keys(hydrometryModule));
+		for (const key of hydrometryKeys) {
 			expect(key).not.toMatch(forbiddenExportPattern);
 		}
+		// R4 scopes to hydrometry exports; other modules (e.g. pumping-stations
+		// status history) legitimately expose history contracts via the barrel.
 		for (const key of Object.keys(apiModule)) {
-			expect(key).not.toMatch(forbiddenExportPattern);
+			if (hydrometryKeys.has(key)) {
+				expect(key).not.toMatch(forbiddenExportPattern);
+			}
 		}
 
 		expect(

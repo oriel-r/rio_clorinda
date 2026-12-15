@@ -12,6 +12,7 @@ export function createPumpingStationsModule(
 	);
 	return {
 		list: service.list,
+		listHistory: service.listHistory,
 		updateStatus: service.updateStatus,
 	};
 }

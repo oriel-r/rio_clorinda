@@ -1,9 +1,13 @@
 import type {
 	PumpingStationResponse,
 	PumpingStationStatus,
+	PumpingStationStatusEventResponse,
 } from "../../../shared/pumping-stations";
 import type { PumpingStationsRepository } from "./pumping-stations.repository";
-import type { PumpingStation } from "./pumping-stations.schema";
+import type {
+	PumpingStation,
+	PumpingStationStatusEvent,
+} from "./pumping-stations.schema";
 
 function toResponse(row: PumpingStation): PumpingStationResponse {
 	return {
@@ -16,18 +20,33 @@ function toResponse(row: PumpingStation): PumpingStationResponse {
 	};
 }
 
+function toEventResponse(
+	row: PumpingStationStatusEvent,
+): PumpingStationStatusEventResponse {
+	return { id: row.id, status: row.status, createdAt: row.createdAt };
+}
+
 export function createPumpingStationsService(
 	repository: PumpingStationsRepository,
+	generateId: () => string = () => crypto.randomUUID(),
 ) {
 	return {
 		async list(): Promise<PumpingStationResponse[]> {
 			return (await repository.list()).map(toResponse);
 		},
+		async listHistory(
+			id: string,
+		): Promise<PumpingStationStatusEventResponse[] | null> {
+			if (!(await repository.findById(id))) {
+				return null;
+			}
+			return (await repository.listHistory(id)).map(toEventResponse);
+		},
 		async updateStatus(
 			id: string,
 			status: PumpingStationStatus,
 		): Promise<PumpingStationResponse | null> {
-			const row = await repository.updateStatus(id, status);
+			const row = await repository.recordStatus(id, status, generateId());
 			return row ? toResponse(row) : null;
 		},
 	};

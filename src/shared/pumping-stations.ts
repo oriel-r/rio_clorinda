@@ -42,3 +42,23 @@ export const pumpingStationListResponseSchema = z.object({
 export type PumpingStationListResponse = z.infer<
 	typeof pumpingStationListResponseSchema
 >;
+
+export const pumpingStationStatusEventResponseSchema = z.object({
+	id: z.string(),
+	status: pumpingStationStatusSchema,
+	createdAt: z.iso.datetime(),
+});
+
+export type PumpingStationStatusEventResponse = z.infer<
+	typeof pumpingStationStatusEventResponseSchema
+>;
+
+export const pumpingStationHistoryResponseSchema = z.object({
+	events: z.array(pumpingStationStatusEventResponseSchema),
+});
+
+export type PumpingStationHistoryResponse = z.infer<
+	typeof pumpingStationHistoryResponseSchema
+>;
+
+export const MAX_PUMPING_STATION_HISTORY = 200;

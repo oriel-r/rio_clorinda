@@ -4,13 +4,11 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import {
+	listPumpingStationHistory,
 	listPumpingStations,
 	updatePumpingStationStatus,
 } from "@/lib/api";
-import type {
-	PumpingStationListResponse,
-	PumpingStationStatus,
-} from "../../../shared/pumping-stations";
+import type { PumpingStationStatus } from "../../../shared/pumping-stations";
 
 export const PUMPING_STATIONS_QUERY_KEY = ["pumping-stations"] as const;
 export const PUMPING_STATIONS_REFETCH_INTERVAL_MS = 60_000;
@@ -24,6 +22,15 @@ export function usePumpingStations() {
 	});
 }
 
+export function usePumpingStationHistory(stationId: string | null) {
+	return useQuery({
+		queryKey: [...PUMPING_STATIONS_QUERY_KEY, stationId, "history"] as const,
+		queryFn: ({ signal }) => listPumpingStationHistory(stationId ?? "", signal),
+		enabled: stationId !== null,
+		select: (data) => data.events,
+	});
+}
+
 export function useUpdatePumpingStationStatus() {
 	const queryClient = useQueryClient();
 	return useMutation({
@@ -34,24 +41,6 @@ export function useUpdatePumpingStationStatus() {
 			id: string;
 			status: PumpingStationStatus;
 		}) => updatePumpingStationStatus(id, status),
-		onMutate: async ({ id, status }) => {
-			await queryClient.cancelQueries({ queryKey: PUMPING_STATIONS_QUERY_KEY });
-			const previous = queryClient.getQueryData<PumpingStationListResponse>(
-				PUMPING_STATIONS_QUERY_KEY,
-			);
-			queryClient.setQueryData<PumpingStationListResponse>(
-				PUMPING_STATIONS_QUERY_KEY,
-				(current) => ({
-					pumpingStations: (current?.pumpingStations ?? []).map((station) =>
-						station.id === id ? { ...station, status } : station,
-					),
-				}),
-			);
-			return { previous };
-		},
-		onError: (_error, _variables, context) => {
-			queryClient.setQueryData(PUMPING_STATIONS_QUERY_KEY, context?.previous);
-		},
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: PUMPING_STATIONS_QUERY_KEY }),
 	});

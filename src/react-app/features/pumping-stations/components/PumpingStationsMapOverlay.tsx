@@ -8,6 +8,7 @@ import {
 } from "@/features/pumping-stations/pumping-stations.layers";
 import { PumpingStationDrawer } from "@/features/pumping-stations/components/PumpingStationDrawer";
 import {
+	usePumpingStationHistory,
 	usePumpingStations,
 	useUpdatePumpingStationStatus,
 } from "@/features/pumping-stations/use-pumping-stations";
@@ -70,6 +71,8 @@ export function PumpingStationsMapOverlay() {
 		return list.find((station) => station.id === id) ?? null;
 	}, [list, selectedFeature]);
 
+	const historyQuery = usePumpingStationHistory(selectedStation?.id ?? null);
+
 	const handleClose = useCallback(
 		() => setSelectedFeature(null),
 		[setSelectedFeature],
@@ -79,9 +82,13 @@ export function PumpingStationsMapOverlay() {
 		<PumpingStationDrawer
 			station={selectedStation}
 			onClose={handleClose}
-			onStatusChange={(id, status) => statusMutation.mutate({ id, status })}
-			isUpdatingStatus={statusMutation.isPending}
-			statusError={
+			history={historyQuery.data ?? []}
+			isHistoryLoading={historyQuery.isPending && selectedStation !== null}
+			onSaveStatus={(id, status, onSaved) =>
+				statusMutation.mutate({ id, status }, { onSuccess: onSaved })
+			}
+			isSaving={statusMutation.isPending}
+			saveError={
 				statusMutation.isError ? statusMutation.error.message : null
 			}
 			compact={isCompact}
