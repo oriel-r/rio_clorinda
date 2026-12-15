@@ -9,6 +9,12 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
+import {
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from "@/components/ui/tabs";
 import { useMapLayerVisibilityStore } from "@/features/map/layer-visibility.store";
 import { MARKER_TYPE_META } from "@/features/markers/marker-types";
 import {
@@ -17,6 +23,14 @@ import {
 } from "../../../../shared/markers";
 
 type MapIcon = ComponentType<SVGProps<SVGSVGElement>>;
+
+interface IndicatorLayerToggle {
+	id: string;
+	label: string;
+	icon: MapIcon;
+	checked: boolean;
+	onCheckedChange: (checked: boolean) => void;
+}
 
 interface LayerRowProps {
 	id: string;
@@ -60,6 +74,10 @@ function LayerRow({
 	);
 }
 
+function hiddenLayersLabel(count: number) {
+	return `${count} oculta${count === 1 ? "" : "s"}`;
+}
+
 function LayersIcon() {
 	return <IconLayers className="size-5" aria-hidden="true" />;
 }
@@ -81,9 +99,23 @@ export function MapLayersPanel() {
 		(state) => state.resetLayerVisibility,
 	);
 
-	const hiddenCount =
-		(hydrometryStations ? 0 : 1) +
-		MARKER_TYPES.filter((type) => !markerTypes[type]).length;
+	const indicatorToggles: IndicatorLayerToggle[] = [
+		{
+			id: "map-layer-hydrometry-stations",
+			label: "Estaciones hidrométricas",
+			icon: IconMonitoring,
+			checked: hydrometryStations,
+			onCheckedChange: setHydrometryVisible,
+		},
+	];
+
+	const hiddenMarkerCount = MARKER_TYPES.filter(
+		(type) => !markerTypes[type],
+	).length;
+	const hiddenIndicatorCount = indicatorToggles.filter(
+		(toggle) => !toggle.checked,
+	).length;
+	const hiddenCount = hiddenMarkerCount + hiddenIndicatorCount;
 	const hasHiddenLayers = hiddenCount > 0;
 
 	return (
@@ -96,7 +128,7 @@ export function MapLayersPanel() {
 						className="relative h-11 min-h-11 gap-1.5 rounded-2xl border border-border bg-background/85 px-3 text-sm font-medium text-foreground shadow-md backdrop-blur-md hover:bg-muted/90 active:scale-95"
 						aria-label={
 							hasHiddenLayers
-								? `Capas (${hiddenCount} oculta${hiddenCount === 1 ? "" : "s"})`
+								? `Capas (${hiddenLayersLabel(hiddenCount)})`
 								: "Capas"
 						}
 					>
@@ -116,37 +148,78 @@ export function MapLayersPanel() {
 					<PopoverTitle className="px-2 pt-1 pb-2 text-sm font-semibold text-foreground">
 						Capas del mapa
 					</PopoverTitle>
-					<div className="min-h-0 overflow-y-auto overscroll-contain">
-						<p className="px-2 pt-1 pb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-							Hidrometría
-						</p>
-						<LayerRow
-							id="map-layer-hydrometry-stations"
-							label="Estaciones hidrométricas"
-							icon={IconMonitoring}
-							checked={hydrometryStations}
-							onCheckedChange={setHydrometryVisible}
-						/>
-						<p className="px-2 pt-3 pb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-							Puntos de interés
-						</p>
-						{MARKER_TYPES.map((type: MarkerType) => {
-							const meta = MARKER_TYPE_META[type];
-							return (
+					<Tabs defaultValue="points" className="min-h-0">
+						<TabsList activateOnFocus className="grid w-full grid-cols-2">
+							<TabsTrigger
+								value="points"
+								aria-label={
+									hiddenMarkerCount > 0
+										? `Puntos (${hiddenLayersLabel(hiddenMarkerCount)})`
+										: undefined
+								}
+							>
+								Puntos
+								{hiddenMarkerCount > 0 && (
+									<span
+										className="size-2 shrink-0 rounded-full bg-primary"
+										aria-hidden="true"
+									/>
+								)}
+							</TabsTrigger>
+							<TabsTrigger
+								value="indicators"
+								aria-label={
+									hiddenIndicatorCount > 0
+										? `Indicadores (${hiddenLayersLabel(hiddenIndicatorCount)})`
+										: undefined
+								}
+							>
+								Indicadores
+								{hiddenIndicatorCount > 0 && (
+									<span
+										className="size-2 shrink-0 rounded-full bg-primary"
+										aria-hidden="true"
+									/>
+								)}
+							</TabsTrigger>
+						</TabsList>
+						<TabsContent
+							value="points"
+							className="min-h-0 overflow-y-auto overscroll-contain pt-1.5"
+						>
+							{MARKER_TYPES.map((type: MarkerType) => {
+								const meta = MARKER_TYPE_META[type];
+								return (
+									<LayerRow
+										key={type}
+										id={`map-layer-marker-${type}`}
+										label={meta.label}
+										icon={meta.icon}
+										colorHex={meta.colorHex}
+										checked={markerTypes[type]}
+										onCheckedChange={(checked) =>
+											setMarkerTypeVisible(type, checked)
+										}
+									/>
+								);
+							})}
+						</TabsContent>
+						<TabsContent
+							value="indicators"
+							className="min-h-0 overflow-y-auto overscroll-contain pt-1.5"
+						>
+							{indicatorToggles.map((toggle) => (
 								<LayerRow
-									key={type}
-									id={`map-layer-marker-${type}`}
-									label={meta.label}
-									icon={meta.icon}
-									colorHex={meta.colorHex}
-									checked={markerTypes[type]}
-									onCheckedChange={(checked) =>
-										setMarkerTypeVisible(type, checked)
-									}
+									key={toggle.id}
+									id={toggle.id}
+									label={toggle.label}
+									icon={toggle.icon}
+									checked={toggle.checked}
+									onCheckedChange={toggle.onCheckedChange}
 								/>
-							);
-						})}
-					</div>
+							))}
+						</TabsContent>
+					</Tabs>
 					{hasHiddenLayers && (
 						<Button
 							type="button"
