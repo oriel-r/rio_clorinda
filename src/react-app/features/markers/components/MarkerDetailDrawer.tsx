@@ -149,6 +149,7 @@ export function MarkerDetailDrawer({
 													src={image.url}
 													alt={`Foto del marcador: ${meta.label}`}
 													loading={index === 0 ? "eager" : "lazy"}
+													decoding="async"
 													className="h-full w-full object-cover"
 												/>
 											</a>
