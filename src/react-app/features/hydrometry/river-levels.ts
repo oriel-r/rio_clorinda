@@ -1,9 +1,11 @@
-import type {
-	HydrometryReferenceLevel,
-	HydrometryStationSnapshot,
-	HydrometryUpstreamTrend,
-	RiverId,
-	TimePrecision,
+import {
+	computeTrendDirection,
+	type HydrometryReferenceLevel,
+	type HydrometryStationSnapshot,
+	type HydrometryUpstreamTrend,
+	type RiverId,
+	type TimePrecision,
+	type TrendDirection,
 } from "../../../shared/api";
 
 export const RIVER_LEVEL_SECTION_ORDER: readonly RiverId[] = [
@@ -42,6 +44,13 @@ const CLORINDA_STATION_IDS: ReadonlySet<string> = new Set([
 	"ina-puerto-pilcomayo-pna",
 	"ina-puerto-pilcomayo-sat",
 ]);
+
+// Historical peaks are seeded from INA series 55 (PNA scale), so the hero
+// binds to that station: its live reading subtracts from the marks without
+// mixing scales. The SAT gauge at the same port is only a labelled fallback
+// reading when the PNA scale has no data, never a compared value.
+export const HERO_STATION_ID = "ina-puerto-pilcomayo-pna";
+export const HERO_FALLBACK_STATION_ID = "ina-puerto-pilcomayo-sat";
 
 export function getRiverLevelStationDisplayName(
 	station: Pick<HydrometryStationSnapshot, "id" | "name">,
@@ -210,4 +219,56 @@ export function buildRiverLevelRows({
 		});
 		return { river, rows };
 	});
+}
+
+export interface HeroGaugeSelection {
+	station: HydrometryStationSnapshot;
+	isFallback: boolean;
+}
+
+export function selectHeroStation(
+	stations: readonly HydrometryStationSnapshot[],
+): HeroGaugeSelection | null {
+	const canonical = stations.find((station) => station.id === HERO_STATION_ID);
+	const fallback = stations.find(
+		(station) => station.id === HERO_FALLBACK_STATION_ID,
+	);
+	if (canonical && canonical.reading !== null) {
+		return { station: canonical, isFallback: false };
+	}
+	if (fallback?.reading != null) {
+		return { station: fallback, isFallback: true };
+	}
+	return canonical ? { station: canonical, isFallback: false } : null;
+}
+
+export interface DailyTrendSummary {
+	deltaMeters: number | null;
+	direction: TrendDirection | null;
+}
+
+export function getDailyTrendSummary(
+	station: Pick<HydrometryStationSnapshot, "reading">,
+): DailyTrendSummary {
+	const deltaMeters = station.reading?.dailyDeltaMeters ?? null;
+	if (deltaMeters === null || !Number.isFinite(deltaMeters)) {
+		return { deltaMeters: null, direction: null };
+	}
+	return { deltaMeters, direction: computeTrendDirection(deltaMeters) };
+}
+
+export function getUpstreamRow(
+	section: RiverLevelSection,
+): RiverLevelRow | undefined {
+	return section.rows.find((row) => row.station.role === "upstream");
+}
+
+export function getRemainingLevelRows(
+	section: RiverLevelSection,
+	heroStationId: string | null | undefined,
+): RiverLevelRow[] {
+	return section.rows.filter(
+		(row) =>
+			row.station.role !== "upstream" && row.station.id !== heroStationId,
+	);
 }

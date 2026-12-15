@@ -719,9 +719,27 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(paraguayTab).toHaveAttribute("aria-selected", "true");
 		expect(pilcomayoTab).toHaveAttribute("aria-selected", "false");
 
-		const listItems = await within(aside).findAllByRole("listitem");
-		expect(listItems).toHaveLength(8);
-		expect(within(aside).getByText("Concepción")).toBeInTheDocument();
+		// Hero (PNA scale at Clorinda) is always visible; the rest stays collapsed
+		const heroCard = await within(aside).findByTestId(
+			"hero-level-card-ina-puerto-pilcomayo-pna",
+		);
+		expect(heroCard).toHaveTextContent("Puerto Pilcomayo · PNA");
+		expect(heroCard).toHaveTextContent("3.40 m");
+		expect(heroCard.getAttribute("aria-label")).toContain("Acá, en Clorinda");
+		expect(heroCard.getAttribute("aria-label")).toContain(
+			"+0.02 m en 24 h",
+		);
+		expect(within(aside).queryAllByRole("listitem")).toHaveLength(0);
+		expect(
+			within(aside).queryByTestId("level-card-ina-puerto-pilcomayo-sat"),
+		).not.toBeInTheDocument();
+
+		const upstreamCard = within(aside).getByTestId(
+			"upstream-card-dmh-concepcion",
+		);
+		expect(upstreamCard).toHaveTextContent("Concepción");
+		expect(upstreamCard).toHaveTextContent("2.80 m");
+		expect(upstreamCard).toHaveTextContent("13 dic · 09:00");
 		expect(within(aside).getByTestId("river-panel-paraguay")).toHaveAttribute(
 			"data-state",
 			"active",
@@ -734,6 +752,14 @@ describe("HydrometryMapOverlay & App integration", () => {
 			"aria-hidden",
 			"true",
 		);
+
+		const seeMoreButton = within(aside).getByRole("button", {
+			name: "Ver más mediciones (6)",
+		});
+		expect(seeMoreButton).toHaveAttribute("aria-expanded", "false");
+		await user.click(seeMoreButton);
+		expect(seeMoreButton).toHaveAttribute("aria-expanded", "true");
+		expect(await within(aside).findAllByRole("listitem")).toHaveLength(6);
 		const clorindaCard = within(aside).getByTestId(
 			"level-card-ina-puerto-pilcomayo-sat",
 		);
@@ -748,6 +774,10 @@ describe("HydrometryMapOverlay & App integration", () => {
 		);
 		expect(clorindaCard.getAttribute("aria-label")).toContain("Alerta");
 		expect(clorindaCard).not.toHaveTextContent("Desde ayer");
+		await user.click(
+			within(aside).getByRole("button", { name: "Ver menos mediciones" }),
+		);
+		expect(within(aside).queryAllByRole("listitem")).toHaveLength(0);
 		expect(aside.querySelectorAll("polyline")).toHaveLength(0);
 		expect(within(aside).queryByRole("img")).not.toBeInTheDocument();
 
@@ -761,18 +791,19 @@ describe("HydrometryMapOverlay & App integration", () => {
 			"data-state",
 			"inactive",
 		);
+		// Hero stays visible above the tabs regardless of the active river
 		expect(
-			await within(aside).findAllByRole("listitem"),
-		).toHaveLength(2);
+			within(aside).getByTestId("hero-level-card-ina-puerto-pilcomayo-pna"),
+		).toBeInTheDocument();
+		expect(within(aside).queryAllByRole("listitem")).toHaveLength(0);
 		expect(within(aside).getByText("Misión La Paz")).toBeInTheDocument();
 		const misionCard = within(aside).getByTestId(
-			"level-card-ina-mision-la-paz",
+			"upstream-card-ina-mision-la-paz",
 		);
 		expect(misionCard).toHaveTextContent("5.15 m");
 		expect(misionCard).toHaveTextContent("13 dic · 09:00");
-		expect(misionCard.getAttribute("aria-label")).toContain(
-			"Río arriba · nos avisa con tiempo",
-		);
+		expect(misionCard).toHaveTextContent("Aguas arriba ahora");
+		expect(misionCard.getAttribute("aria-label")).toContain("Aguas arriba");
 		expect(misionCard.getAttribute("aria-label")).toContain(
 			"En la semana: +1.25 m",
 		);
@@ -780,7 +811,17 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(misionCard.getAttribute("aria-label")).toContain(
 			"Ojo: viene la crecida",
 		);
-		expect(misionCard).not.toHaveTextContent("En la semana");
+		expect(misionCard).toHaveTextContent("En la semana: +1.25 m");
+		expect(misionCard).toHaveTextContent("Ojo: viene la crecida");
+		await user.click(
+			within(aside).getByRole("button", {
+				name: "Ver más mediciones (1)",
+			}),
+		);
+		expect(await within(aside).findAllByRole("listitem")).toHaveLength(1);
+		expect(
+			within(aside).getByTestId("level-card-ina-villa-guemes"),
+		).toBeInTheDocument();
 
 		// R4 exclusion: strictly zero filter inputs, searchboxes, comboboxes, or date pickers
 		expect(screen.queryByRole("searchbox")).toBeNull();
@@ -789,7 +830,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(container.querySelectorAll("input, select").length).toBe(0);
 
 		// Clicking upstream trend card opens its StationDetailDrawer
-		await user.click(screen.getByTestId("level-card-ina-mision-la-paz"));
+		await user.click(screen.getByTestId("upstream-card-ina-mision-la-paz"));
 		const dialog = await screen.findByRole("dialog");
 		expect(
 			within(dialog).getByText("Misión La Paz (Upstream Pilcomayo)"),
@@ -823,7 +864,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 		await user.click(toggleButton);
 		expect(toggleButton).toHaveAttribute("aria-expanded", "false");
 		expect(
-			within(aside).queryByTestId("level-card-ina-mision-la-paz"),
+			within(aside).queryByTestId("upstream-card-ina-mision-la-paz"),
 		).not.toBeInTheDocument();
 	});
 
@@ -851,7 +892,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 			name: "Niveles del río",
 		});
 		const concepcionCard = await within(aside).findByTestId(
-			"level-card-dmh-concepcion",
+			"upstream-card-dmh-concepcion",
 		);
 		expect(concepcionCard).toHaveTextContent("2.80 m");
 		expect(concepcionCard).toHaveTextContent("13 dic · 09:00");
@@ -860,7 +901,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 			within(aside).getByRole("tab", { name: "Río Pilcomayo" }),
 		);
 		const misionCard = await within(aside).findByTestId(
-			"level-card-ina-mision-la-paz",
+			"upstream-card-ina-mision-la-paz",
 		);
 		expect(misionCard).toHaveTextContent("5.15 m");
 		expect(misionCard).toHaveTextContent("13 dic · 09:00");
@@ -890,12 +931,27 @@ describe("HydrometryMapOverlay & App integration", () => {
 		const aside = await screen.findByRole("complementary", {
 			name: "Niveles del río",
 		});
+		// Collapsed: only the hero and the upstream card announce missing data
+		const paraguayPanel = await within(aside).findByTestId(
+			"river-panel-paraguay",
+		);
 		expect(
-			await within(aside).findAllByText("Sin medición"),
-		).toHaveLength(10);
+			await within(paraguayPanel).findAllByText("Sin medición"),
+		).toHaveLength(1);
 		expect(
-			within(aside).getByTestId("level-card-dmh-concepcion"),
+			within(aside).getByTestId("hero-level-card-ina-puerto-pilcomayo-pna"),
+		).toHaveTextContent("Sin medición");
+		expect(
+			within(aside).getByTestId("upstream-card-dmh-concepcion"),
 		).toHaveTextContent("S/D");
+		await user.click(
+			within(aside).getByRole("button", {
+				name: "Ver más mediciones (6)",
+			}),
+		);
+		expect(
+			await within(paraguayPanel).findAllByText("Sin medición"),
+		).toHaveLength(7);
 
 		const asuncionMarker = await screen.findByTestId(
 			"station-marker-dmh-asuncion",
@@ -1078,7 +1134,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 
 		const user = userEvent.setup();
 		const paraguayTrendCard = screen.getByTestId(
-			"level-card-dmh-concepcion",
+			"upstream-card-dmh-concepcion",
 		);
 		expect(paraguayTrendCard).toHaveTextContent("2.80 m");
 		expect(paraguayTrendCard.getAttribute("aria-label")).toContain(
@@ -1095,7 +1151,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 
 		await user.click(screen.getByRole("tab", { name: "Río Pilcomayo" }));
 		const pilcomayoTrendCard = screen.getByTestId(
-			"level-card-ina-mision-la-paz",
+			"upstream-card-ina-mision-la-paz",
 		);
 		expect(pilcomayoTrendCard).not.toHaveTextContent("Desactualizado");
 		expect(pilcomayoTrendCard.getAttribute("aria-label")).not.toContain(
@@ -1273,14 +1329,14 @@ describe("HydrometryMapOverlay & App integration", () => {
 			within(levelsDialog).getByRole("tab", { name: "Río Paraguay" }),
 		).toHaveAttribute("aria-selected", "true");
 		expect(
-			within(levelsDialog).getByTestId("level-card-dmh-concepcion"),
+			within(levelsDialog).getByTestId("upstream-card-dmh-concepcion"),
 		).toBeInTheDocument();
 
 		await user.click(
 			within(levelsDialog).getByRole("tab", { name: "Río Pilcomayo" }),
 		);
 		const pilcomayoCard = within(levelsDialog).getByTestId(
-			"level-card-ina-mision-la-paz",
+			"upstream-card-ina-mision-la-paz",
 		);
 		expect(pilcomayoCard).toBeInTheDocument();
 		expect(pilcomayoCard).toHaveTextContent("5.15 m");
@@ -1288,8 +1344,8 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(pilcomayoCard.getAttribute("aria-label")).toContain(
 			"viene la crecida",
 		);
-		expect(pilcomayoCard.getAttribute("aria-label")).toContain("Río arriba");
-		expect(pilcomayoCard).not.toHaveTextContent("Ojo: viene la crecida");
+		expect(pilcomayoCard.getAttribute("aria-label")).toContain("Aguas arriba");
+		expect(pilcomayoCard).toHaveTextContent("Ojo: viene la crecida");
 
 		await user.click(levelsTab);
 		await waitFor(() => {
@@ -1352,11 +1408,11 @@ describe("HydrometryMapOverlay & App integration", () => {
 			within(levelsDialog2).getByRole("tab", { name: "Río Pilcomayo" }),
 		).toHaveAttribute("aria-selected", "true");
 		await user.click(
-			within(levelsDialog2).getByTestId("level-card-ina-mision-la-paz"),
+			within(levelsDialog2).getByTestId("upstream-card-ina-mision-la-paz"),
 		);
 		await waitFor(() => {
 			expect(
-				screen.queryByTestId("level-card-ina-mision-la-paz"),
+				screen.queryByTestId("upstream-card-ina-mision-la-paz"),
 			).not.toBeInTheDocument();
 		});
 		const stationDialogFromCard = await screen.findByRole("dialog");
@@ -1507,12 +1563,12 @@ describe("HydrometryMapOverlay & App integration", () => {
 			name: "Niveles del río",
 		});
 		const concepcionCard = within(aside).getByTestId(
-			"level-card-dmh-concepcion",
+			"upstream-card-dmh-concepcion",
 		);
 		expect(concepcionCard.getAttribute("aria-label")).toContain(
 			"Viene bajando",
 		);
-		expect(concepcionCard).not.toHaveTextContent("Viene bajando");
+		expect(concepcionCard).toHaveTextContent("Viene bajando");
 		expect(aside.querySelectorAll("polyline")).toHaveLength(0);
 
 		// Trigger ResizeObserver callback on RiverLevelsPanel
@@ -1563,7 +1619,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(within(directAside).getByText("6 dic · 04:00")).toBeInTheDocument();
 		expect(
 			within(directAside)
-				.getByTestId("level-card-ina-mision-la-paz")
+				.getByTestId("upstream-card-ina-mision-la-paz")
 				.getAttribute("aria-label"),
 		).toContain("Sin comparación esta semana");
 
@@ -1582,11 +1638,14 @@ describe("HydrometryMapOverlay & App integration", () => {
 		);
 		const user = userEvent.setup();
 		renderWithMapConfig("https://example.com/clorinda.pmtiles");
-		await screen.findByTestId("level-card-dmh-concepcion");
+		await screen.findByTestId("upstream-card-dmh-concepcion");
 		await user.click(screen.getByRole("tab", { name: "Río Pilcomayo" }));
+		await user.click(
+			screen.getByRole("button", { name: "Ver más mediciones (1)" }),
+		);
 		expect(screen.getByTestId("level-card-ina-villa-guemes")).toBeInTheDocument();
 		expect(
-			screen.queryByTestId("level-card-ina-mision-la-paz"),
+			screen.queryByTestId("upstream-card-ina-mision-la-paz"),
 		).not.toBeInTheDocument();
 		expect(screen.queryByRole("dialog")).toBeNull();
 	});
