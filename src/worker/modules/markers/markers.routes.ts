@@ -6,11 +6,15 @@ import {
 	type MarkerListResponse,
 	type MarkerResponse,
 	markerIdParamSchema,
+	markerImageParamSchema,
 	updateMarkerBodySchema,
 } from "../../../shared/markers";
 import { validate } from "../../core/middlewares/validate";
 import type { AppEnv } from "../../core/types/env";
-import { MarkerLimitReachedError } from "./markers.service";
+import {
+	InvalidMarkerImageError,
+	MarkerLimitReachedError,
+} from "./markers.service";
 
 export const markersRouter = new Hono<AppEnv>()
 	.get("/markers", async (c) => {
@@ -30,9 +34,45 @@ export const markersRouter = new Hono<AppEnv>()
 					cause,
 				});
 			}
+			if (cause instanceof InvalidMarkerImageError) {
+				throw new HTTPException(400, {
+					res: c.json<ApiErrorResponse>(
+						{ error: "Invalid marker image" },
+						400,
+					),
+					cause,
+				});
+			}
 			throw cause;
 		}
 	})
+	.get(
+		"/markers/:id/images/:imageId",
+		validate("param", markerImageParamSchema),
+		async (c) => {
+			const { id, imageId } = c.req.valid("param");
+			const result = await c
+				.get("services")
+				.markers.getImageContent(id, imageId);
+			if (!result) {
+				throw new HTTPException(404, {
+					res: c.json<ApiErrorResponse>(
+						{ error: "Not Found", path: c.req.path },
+						404,
+					),
+				});
+			}
+			const headers: Record<string, string> = {
+				"Content-Type": result.image.contentType,
+				"Cache-Control": "public, max-age=31536000, immutable",
+				"Content-Length": String(result.object.size),
+			};
+			if (result.object.etag) {
+				headers.ETag = result.object.etag;
+			}
+			return c.body(result.object.body, 200, headers);
+		},
+	)
 	.patch(
 		"/markers/:id",
 		validate("param", markerIdParamSchema),

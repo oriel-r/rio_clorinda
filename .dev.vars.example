@@ -4,3 +4,13 @@
 #
 # Example:
 # SESSION_SECRET="change-me-in-local-dev"
+#
+# R2 media bucket (marker photos): S3 credentials of an R2 API token scoped to
+# the `clorinda-en-alerta-media` bucket, used to sign direct PUT uploads.
+# R2_ACCESS_KEY_ID="change-me"
+# R2_SECRET_ACCESS_KEY="change-me"
+# R2_ACCOUNT_ID="change-me"
+# R2_BUCKET_NAME="clorinda-en-alerta-media"
+# Optional: enables public media URLs (custom domain / r2.dev). When unset,
+# images are served through the Worker proxy route instead.
+# MEDIA_PUBLIC_BASE_URL="https://media.example.com"

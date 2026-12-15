@@ -1,0 +1,13 @@
+{
+	"rules": [
+		{
+			"allowed": {
+				"origins": ["http://localhost:5173", "https://tu-dominio.example"],
+				"methods": ["PUT"],
+				"headers": ["content-type"]
+			},
+			"exposeHeaders": ["etag"],
+			"maxAgeSeconds": 3000
+		}
+	]
+}

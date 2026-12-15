@@ -1,11 +1,23 @@
 import {
+	ALLOWED_IMAGE_CONTENT_TYPES,
+	IMAGE_CONTENT_TYPE_EXTENSIONS,
+	MAX_IMAGE_SIZE_BYTES,
+	MAX_MARKER_IMAGES,
+	type AllowedImageContentType,
+	type MarkerImageResponse,
+} from "../../../shared/media";
+import {
 	type CreateMarkerBody,
 	MAX_ACTIVE_MARKERS,
 	type MarkerPosition,
 	type MarkerResponse,
 } from "../../../shared/markers";
+import type {
+	MediaStorage,
+	StoredObject,
+} from "../../platform/cloudflare/r2-storage";
 import type { MarkersRepository } from "./markers.repository";
-import type { Marker } from "./markers.schema";
+import type { Marker, MarkerImage } from "./markers.schema";
 
 export class MarkerLimitReachedError extends Error {
 	constructor() {
@@ -14,7 +26,49 @@ export class MarkerLimitReachedError extends Error {
 	}
 }
 
-function toResponse(marker: Marker): MarkerResponse {
+export class InvalidMarkerImageError extends Error {
+	constructor(message = "Invalid marker image") {
+		super(message);
+		this.name = "InvalidMarkerImageError";
+	}
+}
+
+export interface MarkersServiceOptions {
+	storage: MediaStorage;
+	publicMediaBaseUrl?: string;
+	generateId?: () => string;
+}
+
+export function resolveMarkerImageUrl(
+	image: Pick<MarkerImage, "id" | "key" | "markerId">,
+	publicMediaBaseUrl?: string,
+): string {
+	const base = publicMediaBaseUrl?.trim().replace(/\/+$/, "");
+	if (base) {
+		return `${base}/${image.key.split("/").map(encodeURIComponent).join("/")}`;
+	}
+	return `/api/markers/${image.markerId}/images/${image.id}`;
+}
+
+function toImageResponse(
+	image: MarkerImage,
+	publicMediaBaseUrl?: string,
+): MarkerImageResponse {
+	return {
+		id: image.id,
+		key: image.key,
+		contentType: image.contentType,
+		sizeBytes: image.sizeBytes,
+		sortOrder: image.sortOrder,
+		url: resolveMarkerImageUrl(image, publicMediaBaseUrl),
+	};
+}
+
+function toResponse(
+	marker: Marker,
+	images: MarkerImage[],
+	publicMediaBaseUrl?: string,
+): MarkerResponse {
 	return {
 		id: marker.id,
 		type: marker.type,
@@ -23,29 +77,186 @@ function toResponse(marker: Marker): MarkerResponse {
 		lat: marker.lat,
 		createdAt: marker.createdAt,
 		updatedAt: marker.updatedAt,
+		images: images.map((image) => toImageResponse(image, publicMediaBaseUrl)),
 	};
 }
 
-export function createMarkersService(repository: MarkersRepository) {
+function isAllowedContentType(
+	value: string | undefined,
+): value is AllowedImageContentType {
+	return (
+		value !== undefined &&
+		(ALLOWED_IMAGE_CONTENT_TYPES as readonly string[]).includes(value)
+	);
+}
+
+export function createMarkersService(
+	repository: MarkersRepository,
+	options: MarkersServiceOptions,
+) {
+	const { storage } = options;
+	const generateId = options.generateId ?? (() => crypto.randomUUID());
+	const publicMediaBaseUrl = options.publicMediaBaseUrl;
+
+	async function prepareImages(
+		markerId: string,
+		input: CreateMarkerBody,
+	): Promise<{
+		prepared: Array<{
+			id: string;
+			key: string;
+			contentType: AllowedImageContentType;
+			sizeBytes: number;
+			sortOrder: number;
+			pendingKey: string;
+		}>;
+	}> {
+		const pendingImages = input.images ?? [];
+		if (pendingImages.length > MAX_MARKER_IMAGES) {
+			throw new InvalidMarkerImageError(
+				`A marker can have at most ${MAX_MARKER_IMAGES} images`,
+			);
+		}
+		const keys = pendingImages.map((image) => image.key);
+		if (new Set(keys).size !== keys.length) {
+			throw new InvalidMarkerImageError("Duplicate marker image");
+		}
+
+		const prepared = [];
+		for (const [sortOrder, pending] of pendingImages.entries()) {
+			const extension = IMAGE_CONTENT_TYPE_EXTENSIONS[pending.contentType];
+			if (!pending.key.endsWith(`.${extension}`)) {
+				throw new InvalidMarkerImageError(
+					"Marker image key extension must match its content type",
+				);
+			}
+			const head = await storage.head(pending.key);
+			if (!head) {
+				throw new InvalidMarkerImageError("Marker image not found");
+			}
+			if (head.size <= 0 || head.size > MAX_IMAGE_SIZE_BYTES) {
+				throw new InvalidMarkerImageError("Marker image size is not allowed");
+			}
+			const storedContentType = head.contentType
+				?.split(";")[0]
+				?.trim()
+				.toLowerCase();
+			// The presigned PUT bound Content-Type, so only a present mismatched value is suspicious.
+			if (
+				storedContentType !== undefined &&
+				(!isAllowedContentType(storedContentType) ||
+					storedContentType !== pending.contentType)
+			) {
+				throw new InvalidMarkerImageError(
+					"Marker image content type is not allowed",
+				);
+			}
+			const imageId = generateId();
+			prepared.push({
+				id: imageId,
+				key: `markers/${markerId}/${imageId}.${extension}`,
+				contentType: pending.contentType,
+				sizeBytes: head.size,
+				sortOrder,
+				pendingKey: pending.key,
+			});
+		}
+		return { prepared };
+	}
+
+	async function copyPendingImages(
+		prepared: Awaited<ReturnType<typeof prepareImages>>["prepared"],
+	): Promise<void> {
+		for (const image of prepared) {
+			const object: StoredObject | null = await storage.get(image.pendingKey);
+			if (!object) {
+				throw new InvalidMarkerImageError("Marker image not found");
+			}
+			if (object.size > MAX_IMAGE_SIZE_BYTES) {
+				throw new InvalidMarkerImageError("Marker image size is not allowed");
+			}
+			await storage.put(image.key, object.body, image.contentType);
+		}
+	}
+
+	async function deletePendingImages(
+		prepared: Awaited<ReturnType<typeof prepareImages>>["prepared"],
+	): Promise<void> {
+		await Promise.allSettled(
+			prepared.map(async (image) => {
+				await storage.delete(image.pendingKey);
+			}),
+		);
+	}
+
 	return {
 		async list(): Promise<MarkerResponse[]> {
-			return (await repository.listActive()).map(toResponse);
+			const rows = await repository.listActive();
+			const images = await repository.listImagesForMarkers(
+				rows.map((marker) => marker.id),
+			);
+			const imagesByMarkerId = new Map<string, MarkerImage[]>();
+			for (const image of images) {
+				const existing = imagesByMarkerId.get(image.markerId) ?? [];
+				existing.push(image);
+				imagesByMarkerId.set(image.markerId, existing);
+			}
+			return rows.map((marker) =>
+				toResponse(
+					marker,
+					imagesByMarkerId.get(marker.id) ?? [],
+					publicMediaBaseUrl,
+				),
+			);
 		},
 		async create(input: CreateMarkerBody): Promise<MarkerResponse> {
 			if ((await repository.countActive()) >= MAX_ACTIVE_MARKERS) {
 				throw new MarkerLimitReachedError();
 			}
-			return toResponse(await repository.create(input));
+			const markerId = generateId();
+			const { prepared } = await prepareImages(markerId, input);
+			await copyPendingImages(prepared);
+			const { marker, images } = await repository.create(
+				input,
+				markerId,
+				prepared.map((image) => ({
+					id: image.id,
+					key: image.key,
+					contentType: image.contentType,
+					sizeBytes: image.sizeBytes,
+					sortOrder: image.sortOrder,
+				})),
+			);
+			await deletePendingImages(prepared);
+			return toResponse(marker, images, publicMediaBaseUrl);
 		},
 		async move(
 			id: string,
 			position: MarkerPosition,
 		): Promise<MarkerResponse | null> {
 			const updated = await repository.updatePosition(id, position);
-			return updated ? toResponse(updated) : null;
+			if (!updated) {
+				return null;
+			}
+			const images = await repository.listImagesForMarkers([updated.id]);
+			return toResponse(updated, images, publicMediaBaseUrl);
 		},
 		async remove(id: string): Promise<boolean> {
 			return repository.softDelete(id);
+		},
+		async getImageContent(
+			markerId: string,
+			imageId: string,
+		): Promise<{ image: MarkerImage; object: StoredObject } | null> {
+			const image = await repository.findActiveMarkerImage(markerId, imageId);
+			if (!image) {
+				return null;
+			}
+			const object = await storage.get(image.key);
+			if (!object) {
+				return null;
+			}
+			return { image, object };
 		},
 	};
 }

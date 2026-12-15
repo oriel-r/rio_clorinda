@@ -24,6 +24,12 @@ const SAMPLE_JSONC = `{
 			"database_name": "rio-clorinda-db",
 			"migrations_dir": "drizzle"
 		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "MEDIA",
+			"bucket_name": "clorinda-en-alerta-media"
+		}
 	]
 }`;
 
@@ -67,6 +73,9 @@ describe("buildProdWranglerConfig", () => {
 			database_name: "custom-db",
 			database_id: VALID_UUID,
 		});
+		expect(result.r2_buckets).toEqual([
+			{ binding: "MEDIA", bucket_name: "clorinda-en-alerta-media" },
+		]);
 	});
 
 	it("targets the entry with binding DB even when it is not at index 0", () => {
