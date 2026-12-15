@@ -1,0 +1,1 @@
+ALTER TABLE `markers` ADD `status` text DEFAULT 'active' NOT NULL;

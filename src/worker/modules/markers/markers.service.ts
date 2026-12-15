@@ -8,9 +8,10 @@ import {
 } from "../../../shared/media";
 import {
 	type CreateMarkerBody,
+	isHazardMarkerType,
 	MAX_ACTIVE_MARKERS,
-	type MarkerPosition,
 	type MarkerResponse,
+	type UpdateMarkerBody,
 } from "../../../shared/markers";
 import type {
 	MediaStorage,
@@ -30,6 +31,13 @@ export class InvalidMarkerImageError extends Error {
 	constructor(message = "Invalid marker image") {
 		super(message);
 		this.name = "InvalidMarkerImageError";
+	}
+}
+
+export class InvalidMarkerStatusError extends Error {
+	constructor(message = "Invalid marker status") {
+		super(message);
+		this.name = "InvalidMarkerStatusError";
 	}
 }
 
@@ -72,6 +80,7 @@ function toResponse(
 	return {
 		id: marker.id,
 		type: marker.type,
+		status: marker.status,
 		description: marker.description,
 		lng: marker.lng,
 		lat: marker.lat,
@@ -230,11 +239,22 @@ export function createMarkersService(
 			await deletePendingImages(prepared);
 			return toResponse(marker, images, publicMediaBaseUrl);
 		},
-		async move(
+		async update(
 			id: string,
-			position: MarkerPosition,
+			patch: UpdateMarkerBody,
 		): Promise<MarkerResponse | null> {
-			const updated = await repository.updatePosition(id, position);
+			if (patch.status !== undefined) {
+				const existing = await repository.findActiveById(id);
+				if (!existing) {
+					return null;
+				}
+				if (!isHazardMarkerType(existing.type)) {
+					throw new InvalidMarkerStatusError(
+						"Only hazard markers can change status",
+					);
+				}
+			}
+			const updated = await repository.updateMarker(id, patch);
 			if (!updated) {
 				return null;
 			}

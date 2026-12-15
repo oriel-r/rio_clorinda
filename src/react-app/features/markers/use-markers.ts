@@ -9,6 +9,7 @@ import {
 	listMarkers,
 	moveMarker,
 	requestPresignedUploads,
+	updateMarkerStatus,
 	uploadImageToR2,
 } from "@/lib/api";
 import type {
@@ -18,6 +19,7 @@ import type {
 	CreateMarkerBody,
 	MarkerListResponse,
 	MarkerPosition,
+	MarkerStatus,
 } from "../../../shared/markers";
 
 export const MARKERS_QUERY_KEY = ["markers"] as const;
@@ -113,6 +115,34 @@ export function useMoveMarker() {
 		},
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: MARKERS_QUERY_KEY }),
+	});
+}
+
+export function useUpdateMarkerStatus() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: ({ id, status }: { id: string; status: MarkerStatus }) =>
+			updateMarkerStatus(id, status),
+		onMutate: async ({ id, status }) => {
+			await queryClient.cancelQueries({ queryKey: MARKERS_QUERY_KEY });
+			const previous =
+				queryClient.getQueryData<MarkerListResponse>(MARKERS_QUERY_KEY);
+			queryClient.setQueryData<MarkerListResponse>(
+				MARKERS_QUERY_KEY,
+				(current) => ({
+					markers: (current?.markers ?? []).map((marker) =>
+						marker.id === id ? { ...marker, status } : marker,
+					),
+				}),
+			);
+			return { previous };
+		},
+		onError: (_error, _variables, context) => {
+			queryClient.setQueryData(MARKERS_QUERY_KEY, context?.previous);
+		},
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: MARKERS_QUERY_KEY });
+		},
 	});
 }
 

@@ -13,6 +13,7 @@ import { validate } from "../../core/middlewares/validate";
 import type { AppEnv } from "../../core/types/env";
 import {
 	InvalidMarkerImageError,
+	InvalidMarkerStatusError,
 	MarkerLimitReachedError,
 } from "./markers.service";
 
@@ -79,9 +80,23 @@ export const markersRouter = new Hono<AppEnv>()
 		validate("json", updateMarkerBodySchema),
 		async (c) => {
 			const { id } = c.req.valid("param");
-			const marker = await c
-				.get("services")
-				.markers.move(id, c.req.valid("json"));
+			let marker;
+			try {
+				marker = await c
+					.get("services")
+					.markers.update(id, c.req.valid("json"));
+			} catch (cause) {
+				if (cause instanceof InvalidMarkerStatusError) {
+					throw new HTTPException(400, {
+						res: c.json<ApiErrorResponse>(
+							{ error: "Invalid marker status" },
+							400,
+						),
+						cause,
+					});
+				}
+				throw cause;
+			}
 			if (!marker) {
 				throw new HTTPException(404, {
 					res: c.json<ApiErrorResponse>(

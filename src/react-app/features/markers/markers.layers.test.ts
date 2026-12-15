@@ -14,6 +14,7 @@ import type { MarkerResponse } from "../../../shared/markers";
 const marker: MarkerResponse = {
 	id: "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60",
 	type: "calle-inundada",
+	status: "active",
 	description: "Agua hasta la vereda",
 	lng: -57.7,
 	lat: -25.28,
@@ -35,6 +36,15 @@ describe("markers layers", () => {
 				},
 			],
 		});
+	});
+
+	it("excludes resolved markers from the map features", () => {
+		const collection = markersToFeatureCollection([
+			marker,
+			{ ...marker, id: "resolved-id", status: "resolved" as const },
+		]);
+		expect(collection.features).toHaveLength(1);
+		expect(collection.features[0]?.id).toBe(marker.id);
 	});
 
 	it("defines an interactive, toggleable layer", () => {

@@ -1,7 +1,7 @@
 import { and, asc, count, eq, inArray, isNull } from "drizzle-orm";
 import type {
 	CreateMarkerBody,
-	MarkerPosition,
+	UpdateMarkerBody,
 } from "../../../shared/markers";
 import type { Database } from "../../platform/cloudflare/db";
 import {
@@ -71,11 +71,19 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 				.limit(1);
 			return row?.image ?? null;
 		},
+		async findActiveById(id: string): Promise<Marker | null> {
+			const [row] = await db
+				.select()
+				.from(markers)
+				.where(and(eq(markers.id, id), isActive))
+				.limit(1);
+			return row ?? null;
+		},
 		async countActive(): Promise<number> {
 			const [row] = await db
 				.select({ total: count() })
 				.from(markers)
-				.where(isActive);
+				.where(and(isActive, eq(markers.status, "active")));
 			return row?.total ?? 0;
 		},
 		async create(
@@ -87,6 +95,7 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 			const marker: Marker = {
 				id: markerId,
 				type: input.type,
+				status: "active",
 				description: input.description ?? null,
 				lng: input.lng,
 				lat: input.lat,
@@ -108,15 +117,16 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 
 			return { marker, images: imageRows };
 		},
-		async updatePosition(
+		async updateMarker(
 			id: string,
-			position: MarkerPosition,
+			patch: UpdateMarkerBody,
 		): Promise<Marker | null> {
 			const [row] = await db
 				.update(markers)
 				.set({
-					lng: position.lng,
-					lat: position.lat,
+					...(patch.lng !== undefined ? { lng: patch.lng } : {}),
+					...(patch.lat !== undefined ? { lat: patch.lat } : {}),
+					...(patch.status !== undefined ? { status: patch.status } : {}),
 					updatedAt: now().toISOString(),
 				})
 				.where(and(eq(markers.id, id), isActive))

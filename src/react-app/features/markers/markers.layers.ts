@@ -18,12 +18,14 @@ export function markersToFeatureCollection(
 ): GeoJsonSourceData {
 	return {
 		type: "FeatureCollection",
-		features: markers.map((marker) => ({
-			type: "Feature",
-			id: marker.id,
-			geometry: { type: "Point", coordinates: [marker.lng, marker.lat] },
-			properties: { markerId: marker.id, type: marker.type },
-		})),
+		features: markers
+			.filter((marker) => marker.status === "active")
+			.map((marker) => ({
+				type: "Feature",
+				id: marker.id,
+				geometry: { type: "Point", coordinates: [marker.lng, marker.lat] },
+				properties: { markerId: marker.id, type: marker.type },
+			})),
 	};
 }
 

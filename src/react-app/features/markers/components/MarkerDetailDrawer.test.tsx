@@ -7,6 +7,7 @@ import type { MarkerResponse } from "../../../../shared/markers";
 const marker: MarkerResponse = {
 	id: "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60",
 	type: "calle-inundada",
+	status: "active",
 	description: "Agua hasta la vereda, no pasan autos",
 	lng: -57.7,
 	lat: -25.28,
@@ -15,12 +16,26 @@ const marker: MarkerResponse = {
 	images: [],
 };
 
+function image(id: string, sortOrder: number) {
+	return {
+		id,
+		key: `markers/${marker.id}/${id}.webp`,
+		contentType: "image/webp" as const,
+		sizeBytes: 1234,
+		sortOrder,
+		url: `/api/markers/${marker.id}/images/${id}`,
+	};
+}
+
 describe("MarkerDetailDrawer", () => {
-	it("shows the type label, group, description and coordinates", () => {
+	it("shows the type as a pill, group, description and coordinates", () => {
 		render(
 			<MarkerDetailDrawer marker={marker} onClose={vi.fn()} onDelete={vi.fn()} />,
 		);
-		expect(screen.getByText("Calle inundada")).toBeInTheDocument();
+		expect(screen.getAllByText("Calle inundada").length).toBeGreaterThan(0);
+		expect(
+			document.querySelector('[data-slot="drawer-header"]'),
+		).toHaveClass("sr-only");
 		expect(screen.getByText("Peligros")).toBeInTheDocument();
 		expect(screen.getByTestId("marker-description")).toHaveTextContent(
 			"Agua hasta la vereda, no pasan autos",
@@ -29,7 +44,7 @@ describe("MarkerDetailDrawer", () => {
 		expect(screen.getByTestId("marker-lng")).toHaveTextContent("-57.700000");
 	});
 
-	it("shows fallbacks for legacy markers without a description", () => {
+	it("omits the description entirely when there is none", () => {
 		render(
 			<MarkerDetailDrawer
 				marker={{ ...marker, type: "sin-clasificar", description: null }}
@@ -37,56 +52,168 @@ describe("MarkerDetailDrawer", () => {
 				onDelete={vi.fn()}
 			/>,
 		);
-		expect(screen.getByText("Sin especificar")).toBeInTheDocument();
-		expect(screen.getByTestId("marker-description")).toHaveTextContent(
-			"Sin descripción",
-		);
+		expect(screen.getAllByText("Sin especificar").length).toBeGreaterThan(0);
+		expect(screen.queryByTestId("marker-description")).not.toBeInTheDocument();
+		expect(screen.queryByText("Sin descripción")).not.toBeInTheDocument();
 		expect(screen.queryByText("Peligros")).not.toBeInTheDocument();
 		expect(screen.queryByText("Ayuda")).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Se solucionó" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Sigue igual" }),
+		).not.toBeInTheDocument();
 	});
 
-	it("shows a gallery linking to each marker image", () => {
-		const imageId = "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f61";
+	it("omits blank descriptions", () => {
 		render(
 			<MarkerDetailDrawer
-				marker={{
-					...marker,
-					images: [
-						{
-							id: imageId,
-							key: `markers/${marker.id}/${imageId}.webp`,
-							contentType: "image/webp",
-							sizeBytes: 1234,
-							sortOrder: 0,
-							url: `/api/markers/${marker.id}/images/${imageId}`,
-						},
-					],
-				}}
+				marker={{ ...marker, description: "   " }}
 				onClose={vi.fn()}
 				onDelete={vi.fn()}
 			/>,
 		);
-		const link = screen.getByRole("link", {
-			name: /Foto del marcador: Calle inundada/,
-		});
-		expect(link).toHaveAttribute(
-			"href",
-			`/api/markers/${marker.id}/images/${imageId}`,
-		);
-		expect(screen.getByTestId("marker-images")).toBeInTheDocument();
+		expect(screen.queryByTestId("marker-description")).not.toBeInTheDocument();
 	});
 
-	it("requires confirmation before deleting", async () => {
+	it("shows a large hero carousel linking to each marker image", () => {
+		const images = [
+			image("7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f61", 0),
+			image("7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f62", 1),
+			image("7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f63", 2),
+		];
+		render(
+			<MarkerDetailDrawer
+				marker={{ ...marker, images }}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+			/>,
+		);
+		expect(screen.getByTestId("marker-images")).toBeInTheDocument();
+		expect(
+			document.querySelector('[data-testid="marker-images"] li'),
+		).toHaveClass("aspect-[4/3]");
+		const links = screen.getAllByRole("link", {
+			name: /Foto del marcador: Calle inundada/,
+		});
+		expect(links).toHaveLength(3);
+		expect(links[0]).toHaveAttribute("href", images[0].url);
+		expect(screen.getByText("1/3")).toBeInTheDocument();
+	});
+
+	it("renders no hero when the marker has no photos", () => {
+		render(
+			<MarkerDetailDrawer marker={marker} onClose={vi.fn()} onDelete={vi.fn()} />,
+		);
+		expect(screen.queryByTestId("marker-images")).not.toBeInTheDocument();
+	});
+
+	it("shows both status buttons for hazard markers and reports changes", async () => {
+		const onStatusChange = vi.fn();
+		const user = userEvent.setup();
+		render(
+			<MarkerDetailDrawer
+				marker={marker}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				onStatusChange={onStatusChange}
+			/>,
+		);
+		const stillSame = screen.getByRole("button", { name: "Sigue igual" });
+		const solved = screen.getByRole("button", { name: "Se solucionó" });
+		expect(stillSame).toHaveAttribute("aria-pressed", "true");
+		expect(solved).toHaveAttribute("aria-pressed", "false");
+
+		await user.click(solved);
+		expect(onStatusChange).toHaveBeenCalledWith(marker.id, "resolved");
+		await user.click(stillSame);
+		expect(onStatusChange).toHaveBeenCalledWith(marker.id, "active");
+	});
+
+	it("marks the resolved status as pressed and shows the Solucionado pill", () => {
+		render(
+			<MarkerDetailDrawer
+				marker={{ ...marker, status: "resolved" }}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				onStatusChange={vi.fn()}
+			/>,
+		);
+		expect(screen.getByText("Solucionado")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Se solucionó" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+		expect(screen.getByRole("button", { name: "Sigue igual" })).toHaveAttribute(
+			"aria-pressed",
+			"false",
+		);
+	});
+
+	it("hides the status buttons for donation points", () => {
+		render(
+			<MarkerDetailDrawer
+				marker={{ ...marker, type: "punto-de-donaciones" }}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				onStatusChange={vi.fn()}
+			/>,
+		);
+		expect(screen.queryByText("Ayuda")).toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Se solucionó" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Sigue igual" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("disables the status buttons while updating and shows the error", () => {
+		render(
+			<MarkerDetailDrawer
+				marker={marker}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				onStatusChange={vi.fn()}
+				isUpdatingStatus
+				statusError="No se pudo actualizar el estado"
+			/>,
+		);
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			"No se pudo actualizar el estado",
+		);
+		expect(screen.getByRole("button", { name: "Se solucionó" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Sigue igual" })).toBeDisabled();
+	});
+
+	it("deletes through the trash icon only after confirmation", async () => {
+		const onDelete = vi.fn();
+		const user = userEvent.setup();
+		render(
+			<MarkerDetailDrawer marker={marker} onClose={vi.fn()} onDelete={onDelete} />,
+		);
+		const trash = screen.getByRole("button", { name: "Eliminar" });
+		expect(trash.textContent?.trim()).toBe("");
+
+		await user.click(trash);
+		expect(onDelete).not.toHaveBeenCalled();
+		await user.click(
+			screen.getByRole("button", { name: "Confirmar eliminación" }),
+		);
+		expect(onDelete).toHaveBeenCalledWith(marker.id);
+	});
+
+	it("cancels the deletion confirmation", async () => {
 		const onDelete = vi.fn();
 		const user = userEvent.setup();
 		render(
 			<MarkerDetailDrawer marker={marker} onClose={vi.fn()} onDelete={onDelete} />,
 		);
 		await user.click(screen.getByRole("button", { name: "Eliminar" }));
+		await user.click(screen.getByRole("button", { name: "Cancelar" }));
+		expect(
+			screen.queryByRole("button", { name: "Confirmar eliminación" }),
+		).not.toBeInTheDocument();
 		expect(onDelete).not.toHaveBeenCalled();
-		await user.click(
-			screen.getByRole("button", { name: "Confirmar eliminación" }),
-		);
-		expect(onDelete).toHaveBeenCalledWith(marker.id);
 	});
 });

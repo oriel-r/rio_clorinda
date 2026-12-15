@@ -15,6 +15,7 @@ import {
 	type MarkerListResponse,
 	type MarkerPosition,
 	type MarkerResponse,
+	type MarkerStatus,
 	markerListResponseSchema,
 	markerResponseSchema,
 } from "../../shared/markers";
@@ -122,6 +123,21 @@ export function moveMarker(
 			method: "PATCH",
 			headers: JSON_HEADERS,
 			body: JSON.stringify(position),
+		},
+	);
+}
+
+export function updateMarkerStatus(
+	id: string,
+	status: MarkerStatus,
+): Promise<MarkerResponse> {
+	return fetchJson(
+		`/api/markers/${encodeURIComponent(id)}`,
+		markerResponseSchema,
+		{
+			method: "PATCH",
+			headers: JSON_HEADERS,
+			body: JSON.stringify({ status }),
 		},
 	);
 }

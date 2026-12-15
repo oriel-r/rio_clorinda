@@ -6,13 +6,14 @@ import {
 	text,
 } from "drizzle-orm/sqlite-core";
 import { ALLOWED_IMAGE_CONTENT_TYPES } from "../../../shared/media";
-import type { MarkerType } from "../../../shared/markers";
+import type { MarkerStatus, MarkerType } from "../../../shared/markers";
 
 export const markers = sqliteTable(
 	"markers",
 	{
 		id: text("id").primaryKey(),
 		type: text("type").$type<MarkerType>().notNull().default("sin-clasificar"),
+		status: text("status").$type<MarkerStatus>().notNull().default("active"),
 		description: text("description"),
 		lng: real("lng").notNull(),
 		lat: real("lat").notNull(),
