@@ -18,19 +18,21 @@ afterEach(() => {
 });
 
 describe("MapLayersPanel", () => {
-	it("opens from the Capas button and lists stations plus every marker type", async () => {
+	it("opens on the Puntos tab listing every marker type, keeping indicators hidden", async () => {
 		const user = userEvent.setup();
 		render(<MapLayersPanel />);
 
 		await user.click(screen.getByRole("button", { name: "Capas" }));
 
+		expect(screen.getByRole("tab", { name: "Puntos" })).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
 		expect(
-			await screen.findByRole("switch", {
-				name: "Estaciones hidrométricas",
-			}),
-		).toHaveAttribute("aria-checked", "true");
+			screen.getByRole("tab", { name: "Indicadores" }),
+		).toHaveAttribute("aria-selected", "false");
 		expect(
-			screen.getByRole("switch", { name: "Calle inundada" }),
+			await screen.findByRole("switch", { name: "Calle inundada" }),
 		).toHaveAttribute("aria-checked", "true");
 		expect(
 			screen.getByRole("switch", { name: "Árbol caído" }),
@@ -43,6 +45,77 @@ describe("MapLayersPanel", () => {
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole("switch", { name: "Sin especificar" }),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("switch", { name: "Estaciones hidrométricas" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("shows hydrometry stations only on the Indicadores tab", async () => {
+		const user = userEvent.setup();
+		render(<MapLayersPanel />);
+
+		await user.click(screen.getByRole("button", { name: "Capas" }));
+		await user.click(screen.getByRole("tab", { name: "Indicadores" }));
+
+		expect(
+			await screen.findByRole("switch", {
+				name: "Estaciones hidrométricas",
+			}),
+		).toHaveAttribute("aria-checked", "true");
+		expect(
+			screen.queryByRole("switch", { name: "Calle inundada" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("moves between tabs with arrow, Home and End keys", async () => {
+		const user = userEvent.setup();
+		render(<MapLayersPanel />);
+
+		await user.click(screen.getByRole("button", { name: "Capas" }));
+		const pointsTab = await screen.findByRole("tab", { name: "Puntos" });
+		const indicatorsTab = screen.getByRole("tab", {
+			name: "Indicadores",
+		});
+		pointsTab.focus();
+
+		await user.keyboard("{ArrowRight}");
+		expect(indicatorsTab).toHaveAttribute("aria-selected", "true");
+		expect(indicatorsTab).toHaveFocus();
+
+		await user.keyboard("{ArrowLeft}");
+		expect(pointsTab).toHaveAttribute("aria-selected", "true");
+		expect(pointsTab).toHaveFocus();
+
+		await user.keyboard("{End}");
+		expect(indicatorsTab).toHaveAttribute("aria-selected", "true");
+		expect(indicatorsTab).toHaveFocus();
+
+		await user.keyboard("{Home}");
+		expect(pointsTab).toHaveAttribute("aria-selected", "true");
+		expect(pointsTab).toHaveFocus();
+	});
+
+	it("marks the tab holding hidden layers while keeping the total on the trigger", async () => {
+		useMapLayerVisibilityStore.getState().setHydrometryVisible(false);
+		useMapLayerVisibilityStore
+			.getState()
+			.setMarkerTypeVisible("poste-caido", false);
+		const user = userEvent.setup();
+		render(<MapLayersPanel />);
+
+		expect(
+			screen.getByRole("button", { name: /Capas \(2 ocultas\)/ }),
+		).toBeInTheDocument();
+		await user.click(
+			screen.getByRole("button", { name: /Capas \(2 ocultas\)/ }),
+		);
+
+		expect(
+			await screen.findByRole("tab", { name: /Puntos \(1 oculta\)/ }),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("tab", { name: /Indicadores \(1 oculta\)/ }),
 		).toBeInTheDocument();
 	});
 
@@ -73,11 +146,12 @@ describe("MapLayersPanel", () => {
 		expect(persisted.state.markerTypes["calle-inundada"]).toBe(false);
 	});
 
-	it("toggles hydrometry stations from the panel", async () => {
+	it("toggles hydrometry stations from the Indicadores tab and persists the choice", async () => {
 		const user = userEvent.setup();
 		render(<MapLayersPanel />);
 
 		await user.click(screen.getByRole("button", { name: "Capas" }));
+		await user.click(screen.getByRole("tab", { name: "Indicadores" }));
 		const stationsSwitch = await screen.findByRole("switch", {
 			name: "Estaciones hidrométricas",
 		});
@@ -87,6 +161,15 @@ describe("MapLayersPanel", () => {
 		expect(
 			useMapLayerVisibilityStore.getState().hydrometryStations,
 		).toBe(false);
+
+		const raw = window.localStorage.getItem(
+			MAP_LAYER_VISIBILITY_STORAGE_KEY,
+		);
+		expect(raw).toBeTruthy();
+		const persisted = JSON.parse(raw ?? "{}") as {
+			state: { hydrometryStations: boolean };
+		};
+		expect(persisted.state.hydrometryStations).toBe(false);
 	});
 
 	it("announces hidden layers on the button and resets from the panel", async () => {
@@ -116,5 +199,41 @@ describe("MapLayersPanel", () => {
 		expect(
 			screen.queryByRole("button", { name: "Restablecer" }),
 		).not.toBeInTheDocument();
+	});
+
+	it("resets every tab from Restablecer while on the Indicadores tab", async () => {
+		useMapLayerVisibilityStore.getState().setHydrometryVisible(false);
+		useMapLayerVisibilityStore
+			.getState()
+			.setMarkerTypeVisible("calle-inundada", false);
+		const user = userEvent.setup();
+		render(<MapLayersPanel />);
+
+		await user.click(
+			screen.getByRole("button", { name: /Capas \(2 ocultas\)/ }),
+		);
+		await user.click(
+			await screen.findByRole("tab", { name: /Indicadores \(1 oculta\)/ }),
+		);
+		await user.click(
+			screen.getByRole("button", { name: "Restablecer" }),
+		);
+
+		await waitFor(() => {
+			expect(
+				useMapLayerVisibilityStore.getState().hydrometryStations,
+			).toBe(true);
+			expect(
+				useMapLayerVisibilityStore.getState().markerTypes[
+					"calle-inundada"
+				],
+			).toBe(true);
+		});
+		expect(
+			screen.queryByRole("button", { name: "Restablecer" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole("tab", { name: "Indicadores" }),
+		).toBeInTheDocument();
 	});
 });
