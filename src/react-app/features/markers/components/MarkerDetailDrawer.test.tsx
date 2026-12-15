@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MarkerDetailDrawer } from "./MarkerDetailDrawer";
@@ -215,5 +215,46 @@ describe("MarkerDetailDrawer", () => {
 			screen.queryByRole("button", { name: "Confirmar eliminación" }),
 		).not.toBeInTheDocument();
 		expect(onDelete).not.toHaveBeenCalled();
+	});
+
+	it("offers directions to the marker coordinates", async () => {
+		const open = vi
+			.spyOn(window, "open")
+			.mockImplementation(() => ({} as Window));
+		const user = userEvent.setup();
+		render(
+			<MarkerDetailDrawer marker={marker} onClose={vi.fn()} onDelete={vi.fn()} />,
+		);
+
+		await user.click(
+			screen.getByRole("button", { name: "Cómo llegar a Calle inundada" }),
+		);
+
+		await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+		expect(open).toHaveBeenCalledWith(
+			"https://www.google.com/maps/dir/?api=1&destination=-25.280000,-57.700000&travelmode=driving",
+			"_blank",
+		);
+	});
+
+	it("hides directions while confirming deletion", async () => {
+		const user = userEvent.setup();
+		render(
+			<MarkerDetailDrawer marker={marker} onClose={vi.fn()} onDelete={vi.fn()} />,
+		);
+
+		expect(
+			screen.getByRole("button", { name: "Cómo llegar a Calle inundada" }),
+		).toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Eliminar" }));
+		expect(
+			screen.queryByRole("button", { name: "Cómo llegar a Calle inundada" }),
+		).not.toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Cancelar" }));
+		expect(
+			screen.getByRole("button", { name: "Cómo llegar a Calle inundada" }),
+		).toBeInTheDocument();
 	});
 });
