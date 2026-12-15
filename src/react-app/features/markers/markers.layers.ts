@@ -9,6 +9,9 @@ export const MARKERS_LAYER_ID = "markers";
 export const MARKERS_SOURCE_ID = "markers-source";
 export const MARKERS_CIRCLE_LAYER_ID = "markers-circles";
 export const MARKERS_HIT_LAYER_ID = "markers-hit";
+export const MARKERS_ICON_LAYER_ID = "markers-icons";
+
+export const MARKERS_ICON_MIN_ZOOM = 14.5;
 
 export function markersToFeatureCollection(
 	markers: readonly MarkerResponse[],
@@ -69,6 +72,51 @@ export function createMarkersLayerDefinition(
 					],
 					"circle-stroke-width": 2,
 					"circle-stroke-color": "#ffffff",
+				},
+			},
+			{
+				id: MARKERS_ICON_LAYER_ID,
+				type: "symbol",
+				source: MARKERS_SOURCE_ID,
+				minzoom: MARKERS_ICON_MIN_ZOOM,
+				layout: {
+					"icon-image": [
+						"match",
+						["get", "type"],
+						"calle-inundada",
+						"marker-icon-calle-inundada",
+						"arbol-caido",
+						"marker-icon-arbol-caido",
+						"poste-caido",
+						"marker-icon-poste-caido",
+						"punto-de-donaciones",
+						"marker-icon-punto-de-donaciones",
+						"marker-icon-sin-clasificar",
+					],
+					"icon-size": [
+						"interpolate",
+						["linear"],
+						["zoom"],
+						MARKERS_ICON_MIN_ZOOM,
+						0.5,
+						16.5,
+						0.92,
+					],
+					"icon-anchor": "center",
+					"icon-allow-overlap": false,
+					"icon-ignore-placement": false,
+					"icon-padding": 6,
+				},
+				paint: {
+					"icon-opacity": [
+						"interpolate",
+						["linear"],
+						["zoom"],
+						MARKERS_ICON_MIN_ZOOM,
+						0,
+						15.2,
+						1,
+					],
 				},
 			},
 		],
