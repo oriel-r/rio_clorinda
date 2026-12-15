@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import { useMarkerPlacementStore } from "@/features/markers";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -447,6 +448,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 	let fetchMock: ReturnType<typeof vi.fn>;
 
 	beforeEach(() => {
+		useMarkerPlacementStore.setState({ isPlacing: false });
 		mapRegistry.lastInstance = null;
 		mapRegistry.bounds = [-57.86, -25.4, -57.52, -25.16];
 		mapRegistry.zoom = 11.5;
@@ -1172,7 +1174,12 @@ describe("HydrometryMapOverlay & App integration", () => {
 			document.querySelectorAll('[data-testid^="edge-indicator-"]'),
 		).toHaveLength(0);
 
+		expect(addButton).toHaveAttribute("aria-pressed", "false");
 		await user.click(addButton);
+		expect(addButton).toHaveAttribute("aria-pressed", "true");
+		expect(useMarkerPlacementStore.getState().isPlacing).toBe(true);
+		await user.click(addButton);
+		expect(addButton).toHaveAttribute("aria-pressed", "false");
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		expect(levelsTab).toHaveAttribute("aria-pressed", "false");
 

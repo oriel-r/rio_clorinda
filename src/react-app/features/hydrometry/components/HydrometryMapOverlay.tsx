@@ -14,6 +14,7 @@ import {
 	MobileBottomBar,
 } from "@/components/layout/MobileBottomBar";
 import { ThemeSettingsPanel } from "@/components/layout/ThemeSettingsPanel";
+import { PWAInstallSettingsPanel } from "@/features/pwa";
 import { EdgeIndicatorsOverlay } from "@/features/hydrometry/components/EdgeIndicatorsOverlay";
 import { StationDetailDrawer } from "@/features/hydrometry/components/StationDetailDrawer";
 import { StationMarkersOverlay } from "@/features/hydrometry/components/StationMarkersOverlay";
@@ -34,6 +35,7 @@ import {
 } from "@/features/hydrometry/hydrometry.layers";
 import { useHydrometrySnapshot } from "@/features/hydrometry/use-hydrometry-snapshot";
 import { useMapStore } from "@/features/map";
+import { useMarkerPlacementStore } from "@/features/markers";
 import { useIsCompactViewport } from "@/lib/use-media-query";
 import type {
 	HydrometryStationSnapshot,
@@ -57,6 +59,10 @@ export function HydrometryMapOverlay() {
 		}
 	}
 
+	const isPlacingMarker = useMarkerPlacementStore((state) => state.isPlacing);
+	const togglePlacingMarker = useMarkerPlacementStore(
+		(state) => state.togglePlacing,
+	);
 	const center = useMapStore((state) => state.center);
 	const zoom = useMapStore((state) => state.zoom);
 	const bearing = useMapStore((state) => state.bearing);
@@ -131,6 +137,12 @@ export function HydrometryMapOverlay() {
 	const handleCloseDrawer = useCallback(() => {
 		setSelectedFeature(null);
 	}, [setSelectedFeature]);
+
+	const handleAddMarker = useCallback(() => {
+		setActiveMobileTab(null);
+		setSelectedFeature(null);
+		togglePlacingMarker();
+	}, [setSelectedFeature, togglePlacingMarker]);
 
 	const handleSelectMobileTab = useCallback((tab: MobileTab) => {
 		setActiveMobileTab((prev) => (prev === tab ? null : tab));
@@ -231,10 +243,12 @@ export function HydrometryMapOverlay() {
 
 			{isCompact ? (
 				<>
-					{selectedStation === null && (
+					{selectedFeature === null && (
 						<MobileBottomBar
 							activeTab={activeMobileTab}
 							onSelectTab={handleSelectMobileTab}
+							onAddPoint={handleAddMarker}
+							isAddingPoint={isPlacingMarker}
 						/>
 					)}
 
@@ -328,7 +342,7 @@ export function HydrometryMapOverlay() {
 												Ajustes
 											</DrawerTitle>
 											<DrawerDescription className="text-xs text-muted-foreground">
-												Modo de apariencia del mapa
+												Modo de apariencia e instalación
 											</DrawerDescription>
 										</div>
 										<DrawerClose
@@ -345,8 +359,9 @@ export function HydrometryMapOverlay() {
 											<IconClose className="size-5" aria-hidden="true" />
 										</DrawerClose>
 									</DrawerHeader>
-									<div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+									<div className="space-y-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
 										<ThemeSettingsPanel />
+										<PWAInstallSettingsPanel />
 									</div>
 								</>
 							)}

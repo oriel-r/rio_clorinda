@@ -9,6 +9,7 @@ export interface MobileBottomBarProps {
 	activeTab: MobileTab | null;
 	onSelectTab: (tab: MobileTab) => void;
 	onAddPoint?: () => void;
+	isAddingPoint?: boolean;
 }
 
 const TAB_BUTTON_CLASS =
@@ -18,6 +19,7 @@ export function MobileBottomBar({
 	activeTab,
 	onSelectTab,
 	onAddPoint,
+	isAddingPoint = false,
 }: MobileBottomBarProps) {
 	const renderTab = (tab: MobileTab, label: string, Icon: typeof IconMonitoring) => {
 		const isActive = activeTab === tab;
@@ -52,10 +54,14 @@ export function MobileBottomBar({
 				<button
 					type="button"
 					aria-label="Agregar punto en el mapa"
+					aria-pressed={isAddingPoint}
 					onClick={() => onAddPoint?.()}
 					className="inline-flex size-14 -translate-y-3 touch-manipulation items-center justify-center self-center justify-self-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-95"
 				>
-					<IconAdd className="size-7" aria-hidden="true" />
+					<IconAdd
+						className={cn("size-7 transition-transform", isAddingPoint && "rotate-45")}
+						aria-hidden="true"
+					/>
 				</button>
 				<div className="flex justify-end">
 					{renderTab("settings", "Ajustes", IconSettings)}

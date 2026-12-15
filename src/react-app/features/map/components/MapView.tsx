@@ -297,6 +297,11 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 		const handleClick = (event: MapMouseEvent) => {
 			const definitions = Object.values(useMapStore.getState().layers);
 			const interactiveMap = getInteractiveSubLayerMap(definitions);
+			const interceptor = useMapStore.getState().mapClickInterceptor;
+			if (interceptor) {
+				interceptor([event.lngLat.lng, event.lngLat.lat]);
+				return;
+			}
 			if (interactiveMap.size === 0) {
 				return;
 			}
@@ -322,6 +327,10 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 		const handleMouseMove = (event: MapMouseEvent) => {
 			const canvas = map.getCanvas();
 			if (!canvas) {
+				return;
+			}
+			if (useMapStore.getState().mapClickInterceptor) {
+				canvas.style.cursor = "crosshair";
 				return;
 			}
 			const definitions = Object.values(useMapStore.getState().layers);
@@ -354,6 +363,7 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 		map.on("error", handleError);
 
 		mapRef.current = map;
+		useMapStore.getState().setMap(map);
 		syncViewport();
 
 		return () => {
@@ -367,6 +377,7 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 			map.off("error", handleError);
 			map.remove();
 			mapRef.current = null;
+			useMapStore.getState().setMap(null);
 			styleLoadedRef.current = false;
 			appliedFlavorRef.current = null;
 			trackedLayersRef.current = createTrackedCustomLayerIds();

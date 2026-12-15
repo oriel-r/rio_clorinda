@@ -65,6 +65,7 @@ export {
 	type ViewportSize,
 } from "@/features/map/map.projection";
 export {
+	type MapClickInterceptor,
 	type MapViewportState,
 	useMapStore,
 } from "@/features/map/map.store";

@@ -23,7 +23,14 @@ import {
 } from "./hydrometry.schema";
 import type { FetchFn } from "./sources/types";
 
-const BASE_NOW = new Date(Date.now() - 60 * 60 * 1000);
+// Anchor to UTC midnight of the run day: DMH dates derive from the UTC calendar
+// day, while snapshots fetched via SELF use the real now. A relative offset
+// (e.g. now - 1h) crosses into the previous UTC day during 00:00-01:00 UTC and
+// shifts the 7-day day-precision window, dropping the oldest DMH point.
+const BASE_NOW = (() => {
+	const now = new Date();
+	return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+})();
 
 interface MockUpstreamConfig {
 	inaSeries?: Record<

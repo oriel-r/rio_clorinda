@@ -1,3 +1,4 @@
+import type { Map as MapLibreMap } from "maplibre-gl";
 import { create } from "zustand";
 import type {
 	CustomMapLayerDefinition,
@@ -25,6 +26,8 @@ export interface MapViewportState {
 	containerSize?: ViewportSize;
 }
 
+export type MapClickInterceptor = (lngLat: [number, number]) => void;
+
 interface MapStoreState {
 	layers: Record<string, CustomMapLayerDefinition>;
 	selectedFeature: SelectedMapFeature | null;
@@ -35,6 +38,10 @@ interface MapStoreState {
 	bounds: ViewportBounds;
 	containerSize: ViewportSize;
 	error: string | null;
+	map: MapLibreMap | null;
+	mapClickInterceptor: MapClickInterceptor | null;
+	setMap: (map: MapLibreMap | null) => void;
+	setMapClickInterceptor: (interceptor: MapClickInterceptor | null) => void;
 	registerLayer: (definition: CustomMapLayerDefinition) => void;
 	unregisterLayer: (layerId: string) => void;
 	updateGeoJsonData: (layerId: string, data: GeoJsonSourceData) => void;
@@ -72,6 +79,8 @@ const INITIAL_STATE = {
 	bounds: INITIAL_BOUNDS,
 	containerSize: { width: 0, height: 0 } as ViewportSize,
 	error: null as string | null,
+	map: null as MapLibreMap | null,
+	mapClickInterceptor: null as MapClickInterceptor | null,
 };
 
 function sanitizeContainerSize(
@@ -243,6 +252,8 @@ export const useMapStore = create<MapStoreState>((set) => ({
 				containerSize: nextContainerSize,
 			};
 		}),
+	setMap: (map) => set({ map }),
+	setMapClickInterceptor: (mapClickInterceptor) => set({ mapClickInterceptor }),
 	setReady: (isReady) => set({ isReady }),
 	setError: (error) => set({ error }),
 	reset: () =>
