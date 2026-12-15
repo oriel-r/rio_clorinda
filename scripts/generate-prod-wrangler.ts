@@ -23,6 +23,7 @@ export interface ProdWranglerEnv {
 	databaseId: string | undefined;
 	workerName?: string | undefined;
 	databaseName?: string | undefined;
+	mediaPublicBaseUrl?: string | undefined;
 }
 
 export interface AuthEnv {
@@ -111,6 +112,16 @@ export function buildProdWranglerConfig(
 	const databaseName = env.databaseName?.trim();
 	if (databaseName) {
 		dbEntry.database_name = databaseName;
+	}
+
+	const mediaPublicBaseUrl = env.mediaPublicBaseUrl?.trim().replace(/\/+$/, "");
+	if (mediaPublicBaseUrl) {
+		config.vars = {
+			...(typeof config.vars === "object" && config.vars !== null && !Array.isArray(config.vars)
+				? config.vars
+				: {}),
+			MEDIA_PUBLIC_BASE_URL: mediaPublicBaseUrl,
+		};
 	}
 
 	return config;
@@ -206,6 +217,7 @@ export function runCli(
 		databaseId: env.CLOUDFLARE_D1_DATABASE_ID,
 		workerName: env.CLOUDFLARE_WORKER_NAME,
 		databaseName: env.CLOUDFLARE_D1_DATABASE_NAME,
+		mediaPublicBaseUrl: env.MEDIA_PUBLIC_BASE_URL,
 	});
 
 	writeFileSync(options.output, `${JSON.stringify(config, null, 2)}\n`, "utf8");

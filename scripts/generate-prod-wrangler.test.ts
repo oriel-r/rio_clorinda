@@ -78,6 +78,17 @@ describe("buildProdWranglerConfig", () => {
 		]);
 	});
 
+	it("injects the public media base URL as a Worker var when configured", () => {
+		const result = buildProdWranglerConfig(SAMPLE_JSONC, {
+			databaseId: VALID_UUID,
+			mediaPublicBaseUrl: " https://media.clorindaenalerta.com/ ",
+		});
+
+		expect(result.vars).toEqual({
+			MEDIA_PUBLIC_BASE_URL: "https://media.clorindaenalerta.com",
+		});
+	});
+
 	it("targets the entry with binding DB even when it is not at index 0", () => {
 		const multiDbJsonc = JSON.stringify({
 			name: "rio-clorinda",
