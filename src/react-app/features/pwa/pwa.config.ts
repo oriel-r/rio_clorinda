@@ -4,10 +4,10 @@ export const PWA_THEME_COLOR = "#0f172a";
 export const PWA_BACKGROUND_COLOR = "#0f172a";
 
 export const pwaManifest: Partial<ManifestOptions> = {
-	name: "Río Clorinda",
-	short_name: "Río Clorinda",
+	name: "Clorinda en Alerta",
+	short_name: "Clorinda en Alerta",
 	description:
-		"Niveles de los ríos Pilcomayo y Paraguay en Clorinda, con mapa y marcadores de referencia.",
+		"Alertas y niveles de los ríos Pilcomayo y Paraguay en Clorinda, con mapa y marcadores de referencia.",
 	id: "/",
 	start_url: "/",
 	scope: "/",

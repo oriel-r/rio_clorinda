@@ -2,7 +2,7 @@
 
 ## Nuestro compromiso
 
-En el interés de fomentar una comunidad abierta, respetuosa y segura, quienes participamos y mantenemos **Río Clorinda** nos comprometemos a sostener un espacio libre de acoso para todas las personas, independientemente de su edad, aspecto físico, discapacidad, etnia, identidad y expresión de género, nivel de experiencia, educación, situación socioeconómica, nacionalidad, raza, religión, orientación sexual o cualquier otra característica personal.
+En el interés de fomentar una comunidad abierta, respetuosa y segura, quienes participamos y mantenemos **Clorinda en Alerta** nos comprometemos a sostener un espacio libre de acoso para todas las personas, independientemente de su edad, aspecto físico, discapacidad, etnia, identidad y expresión de género, nivel de experiencia, educación, situación socioeconómica, nacionalidad, raza, religión, orientación sexual o cualquier otra característica personal.
 
 ## Estándares de comportamiento
 
@@ -23,7 +23,7 @@ Comportamientos inaceptables:
 
 ## Alcance
 
-Este Código de Conducta aplica en todos los espacios del proyecto (Issues, Pull Requests, Discussions, revisiones de código y commits) y en cualquier espacio público o evento donde alguien represente oficialmente a **Río Clorinda**.
+Este Código de Conducta aplica en todos los espacios del proyecto (Issues, Pull Requests, Discussions, revisiones de código y commits) y en cualquier espacio público o evento donde alguien represente oficialmente a **Clorinda en Alerta**.
 
 ## Reportes, reparación y responsabilidad
 
