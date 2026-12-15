@@ -1297,6 +1297,32 @@ describe("HydrometryMapOverlay & App integration", () => {
 		});
 		expect(levelsTab).toHaveAttribute("aria-pressed", "false");
 
+		const emergenciesTab = within(bottomBar).getByRole("button", {
+			name: "Emergencias",
+		});
+		expect(emergenciesTab).toHaveAttribute("aria-pressed", "false");
+		await user.click(emergenciesTab);
+		expect(emergenciesTab).toHaveAttribute("aria-pressed", "true");
+		const emergenciesDialog = await screen.findByRole("dialog");
+		expect(
+			within(emergenciesDialog).getByText("Números de interés"),
+		).toBeInTheDocument();
+		expect(
+			within(emergenciesDialog).getByRole("link", {
+				name: "Llamar a Bomberos al 3718 562269",
+			}),
+		).toHaveAttribute("href", "tel:+543718562269");
+		expect(
+			within(emergenciesDialog).getByRole("link", {
+				name: "Llamar a Guardia de REFSA al 3704 439800",
+			}),
+		).toHaveAttribute("href", "tel:+543704439800");
+		await user.click(emergenciesTab);
+		await waitFor(() => {
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		});
+		expect(emergenciesTab).toHaveAttribute("aria-pressed", "false");
+
 		const settingsButton = screen.getByRole("button", { name: "Ajustes" });
 		await user.click(settingsButton);
 		const darkRadio = await screen.findByRole("radio", {
