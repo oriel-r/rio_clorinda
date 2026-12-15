@@ -45,7 +45,7 @@ export interface HudExclusionRect {
 	bottom: number;
 }
 
-// Clears top-right theme toggle (56px), bottom-right MapControls (66px wide), and bottom-left AttributionControl (~40px tall).
+// Clears top-right layers/settings controls, bottom-right MapControls (66px wide), and bottom-left AttributionControl (~40px tall).
 export const DEFAULT_EDGE_CLAMP_PADDING: EdgeClampPadding = {
 	top: 24,
 	right: 80,

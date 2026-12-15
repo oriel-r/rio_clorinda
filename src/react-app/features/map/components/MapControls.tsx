@@ -1,32 +1,13 @@
 import IconAdd from "~icons/material-symbols/add-rounded";
-import IconContrast from "~icons/material-symbols/contrast";
-import IconDarkMode from "~icons/material-symbols/dark-mode-rounded";
-import IconLightMode from "~icons/material-symbols/light-mode-rounded";
 import IconMyLocation from "~icons/material-symbols/my-location-rounded";
 import IconNavigation from "~icons/material-symbols/navigation-rounded";
 import IconRemove from "~icons/material-symbols/remove-rounded";
+import { SettingsPopover } from "@/components/layout/SettingsPopover";
 import { Button } from "@/components/ui/button";
 import { MapLayersPanel } from "@/features/map/components/MapLayersPanel";
 import { CLORINDA_MAX_ZOOM, CLORINDA_MIN_ZOOM } from "@/features/map/map.config";
 import { cn } from "@/lib/utils";
 import { useIsCompactViewport } from "@/lib/use-media-query";
-import { type ThemeMode, useThemeStore } from "@/stores/theme.store";
-
-const THEME_LABELS: Record<ThemeMode, string> = {
-	system: "Sistema",
-	light: "Claro",
-	dark: "Oscuro",
-};
-
-function ThemeIcon({ theme }: { theme: ThemeMode }) {
-	if (theme === "dark") {
-		return <IconDarkMode className="size-5" aria-hidden="true" />;
-	}
-	if (theme === "light") {
-		return <IconLightMode className="size-5" aria-hidden="true" />;
-	}
-	return <IconContrast className="size-5" aria-hidden="true" />;
-}
 
 export interface MapControlsProps {
 	hasMap: boolean;
@@ -50,8 +31,6 @@ export function MapControls({
 	onResetNorth,
 	onRecenter,
 }: MapControlsProps) {
-	const theme = useThemeStore((state) => state.theme);
-	const cycleTheme = useThemeStore((state) => state.cycleTheme);
 	const isCompact = useIsCompactViewport();
 
 	const canZoomIn = hasMap && zoom < CLORINDA_MAX_ZOOM - 0.01;
@@ -63,18 +42,9 @@ export function MapControls({
 				<div className="pointer-events-auto">
 					<MapLayersPanel />
 				</div>
-				{!isCompact && (
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						onClick={cycleTheme}
-						aria-label={`Cambiar tema (actual: ${THEME_LABELS[theme]})`}
-						className="pointer-events-auto size-11 rounded-2xl border border-border bg-background/85 text-foreground shadow-md backdrop-blur-md hover:bg-muted/90"
-					>
-						<ThemeIcon theme={theme} />
-					</Button>
-				)}
+				<div className="pointer-events-auto">
+					<SettingsPopover />
+				</div>
 			</div>
 
 			{hasMap && (

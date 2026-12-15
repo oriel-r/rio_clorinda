@@ -1194,7 +1194,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(within(dialog).getByText("0 cm")).toBeInTheDocument();
 	});
 
-	it("shows the mobile bottom bar and opens levels/settings sheets on compact viewports", async () => {
+	it("shows the mobile bottom bar and opens the levels sheet on compact viewports", async () => {
 		const user = userEvent.setup();
 		vi.stubGlobal(
 			"matchMedia",
@@ -1225,14 +1225,13 @@ describe("HydrometryMapOverlay & App integration", () => {
 		const levelsTab = within(bottomBar).getByRole("button", {
 			name: "Niveles",
 		});
-		const settingsTab = within(bottomBar).getByRole("button", {
-			name: "Ajustes",
-		});
+		expect(
+			within(bottomBar).queryByRole("button", { name: "Ajustes" }),
+		).not.toBeInTheDocument();
 		const addButton = within(bottomBar).getByRole("button", {
 			name: "Agregar punto en el mapa",
 		});
 		expect(levelsTab).toHaveAttribute("aria-pressed", "false");
-		expect(settingsTab).toHaveAttribute("aria-pressed", "false");
 
 		const remansoMarker = await screen.findByTestId(
 			"station-marker-dmh-remanso",
@@ -1298,11 +1297,9 @@ describe("HydrometryMapOverlay & App integration", () => {
 		});
 		expect(levelsTab).toHaveAttribute("aria-pressed", "false");
 
-		await user.click(settingsTab);
-		expect(settingsTab).toHaveAttribute("aria-pressed", "true");
-		const settingsDialog = await screen.findByRole("dialog");
-		expect(within(settingsDialog).getByText("Ajustes")).toBeInTheDocument();
-		const darkRadio = within(settingsDialog).getByRole("radio", {
+		const settingsButton = screen.getByRole("button", { name: "Ajustes" });
+		await user.click(settingsButton);
+		const darkRadio = await screen.findByRole("radio", {
 			name: /Oscuro/,
 		});
 		expect(darkRadio).toHaveAttribute("aria-checked", "false");
@@ -1311,12 +1308,14 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(document.documentElement.classList.contains("dark")).toBe(true);
 		expect(darkRadio).toHaveAttribute("aria-checked", "true");
 
-		const systemRadio = within(settingsDialog).getByRole("radio", {
+		const systemRadio = screen.getByRole("radio", {
 			name: /Sistema/,
 		});
 		await user.click(systemRadio);
 		expect(useThemeStore.getState().theme).toBe("system");
 		expect(document.documentElement.classList.contains("dark")).toBe(false);
+
+		await user.click(settingsButton);
 
 		await user.click(levelsTab);
 		const levelsDialog2 = await screen.findByRole("dialog");
