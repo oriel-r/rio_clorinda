@@ -1,9 +1,14 @@
 import { Marker } from "maplibre-gl";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useMapStore } from "@/features/map";
 import {
+	CLORINDA_DEFAULT_ZOOM,
+	CLORINDA_MAX_ZOOM,
+} from "@/features/map/map.config";
+import {
 	createMarkersLayerDefinition,
+	MARKERS_CIRCLE_LAYER_ID,
 	MARKERS_LAYER_ID,
 	markersToFeatureCollection,
 } from "@/features/markers/markers.layers";
@@ -13,19 +18,41 @@ import {
 	useMarkers,
 	useMoveMarker,
 } from "@/features/markers/use-markers";
+import {
+	getCurrentUserMarkerPosition,
+	UserLocationError,
+} from "@/features/markers/user-location";
 import { MarkerDetailDrawer } from "@/features/markers/components/MarkerDetailDrawer";
 import { useMarkerPlacementStore } from "@/features/markers/marker-placement.store";
 import { useIsCompactViewport } from "@/lib/use-media-query";
-import type { MarkerResponse } from "../../../../shared/markers";
+import type {
+	MarkerPosition,
+	MarkerResponse,
+} from "../../../../shared/markers";
+
+const MARKER_CREATION_ZOOM = 16;
 
 export function MarkersMapOverlay() {
 	const { data: markers } = useMarkers();
 	const createMutation = useCreateMarker();
+	const createMarkerAt = createMutation.mutate;
 	const moveMutation = useMoveMarker();
 	const deleteMutation = useDeleteMarker();
 	const isCompact = useIsCompactViewport();
 	const isPlacing = useMarkerPlacementStore((state) => state.isPlacing);
+	const isLocatingUserLocation = useMarkerPlacementStore(
+		(state) => state.isLocatingUserLocation,
+	);
+	const locationError = useMarkerPlacementStore(
+		(state) => state.locationError,
+	);
 	const setPlacing = useMarkerPlacementStore((state) => state.setPlacing);
+	const setLocatingUserLocation = useMarkerPlacementStore(
+		(state) => state.setLocatingUserLocation,
+	);
+	const setLocationError = useMarkerPlacementStore(
+		(state) => state.setLocationError,
+	);
 	const togglePlacing = useMarkerPlacementStore((state) => state.togglePlacing);
 
 	const map = useMapStore((state) => state.map);
@@ -37,6 +64,13 @@ export function MarkersMapOverlay() {
 	const setMapClickInterceptor = useMapStore(
 		(state) => state.setMapClickInterceptor,
 	);
+
+	const mapRef = useRef(map);
+	const placementAttemptRef = useRef(0);
+
+	useEffect(() => {
+		mapRef.current = map;
+	}, [map]);
 
 	const list = useMemo(() => markers ?? [], [markers]);
 
@@ -53,12 +87,93 @@ export function MarkersMapOverlay() {
 		if (!isPlacing) {
 			return;
 		}
-		setMapClickInterceptor(([lng, lat]) => {
+		const attempt = ++placementAttemptRef.current;
+		let settled = false;
+
+		const handleCreated = (created: MarkerResponse, shouldCenter: boolean) => {
+			const mapInstance = mapRef.current;
+			if (
+				shouldCenter &&
+				mapInstance &&
+				typeof mapInstance.flyTo === "function"
+			) {
+				const currentZoom =
+					typeof mapInstance.getZoom === "function"
+						? mapInstance.getZoom()
+						: CLORINDA_DEFAULT_ZOOM;
+				mapInstance.flyTo({
+					center: [created.lng, created.lat],
+					zoom: Math.min(
+						CLORINDA_MAX_ZOOM,
+						Math.max(currentZoom, MARKER_CREATION_ZOOM),
+					),
+					duration: 600,
+				});
+			}
+			setSelectedFeature({
+				layerId: MARKERS_LAYER_ID,
+				mapLayerId: MARKERS_CIRCLE_LAYER_ID,
+				lngLat: [created.lng, created.lat],
+				properties: { markerId: created.id },
+				featureId: created.id,
+			});
+		};
+
+		const createAtPosition = (
+			position: MarkerPosition,
+			shouldCenter: boolean,
+		) => {
+			if (settled) {
+				return;
+			}
+			settled = true;
 			setPlacing(false);
-			createMutation.mutate({ lng, lat });
+			createMarkerAt(position, {
+				onSuccess: (created) => handleCreated(created, shouldCenter),
+			});
+		};
+
+		setMapClickInterceptor(([lng, lat]) => {
+			createAtPosition({ lng, lat }, false);
 		});
-		return () => setMapClickInterceptor(null);
-	}, [isPlacing, setPlacing, setMapClickInterceptor, createMutation]);
+
+		setLocatingUserLocation(true);
+		setLocationError(null);
+		getCurrentUserMarkerPosition()
+			.then((position) => {
+				if (settled || placementAttemptRef.current !== attempt) {
+					return;
+				}
+				setLocatingUserLocation(false);
+				createAtPosition(position, true);
+			})
+			.catch((error: unknown) => {
+				if (settled || placementAttemptRef.current !== attempt) {
+					return;
+				}
+				setLocatingUserLocation(false);
+				setLocationError(
+					error instanceof UserLocationError
+						? error.message
+						: "No se pudo obtener tu ubicación. Tocá el mapa para ubicar el marcador.",
+				);
+			});
+
+		return () => {
+			placementAttemptRef.current += 1;
+			settled = true;
+			setMapClickInterceptor(null);
+			setLocatingUserLocation(false);
+		};
+	}, [
+		createMarkerAt,
+		isPlacing,
+		setLocatingUserLocation,
+		setLocationError,
+		setMapClickInterceptor,
+		setPlacing,
+		setSelectedFeature,
+	]);
 
 	const selectedMarker: MarkerResponse | null = useMemo(() => {
 		if (selectedFeature?.layerId !== MARKERS_LAYER_ID) {
@@ -109,7 +224,14 @@ export function MarkersMapOverlay() {
 				)}
 				{isPlacing && (
 					<p role="status" className="rounded bg-background/90 px-2 py-1 text-sm">
-						Tocá el mapa para ubicar el marcador
+						{isLocatingUserLocation
+							? "Obteniendo tu ubicación…"
+							: "Tocá el mapa para ubicar el marcador"}
+					</p>
+				)}
+				{isPlacing && locationError && (
+					<p role="alert" className="rounded bg-background/90 px-2 py-1 text-sm text-destructive">
+						{locationError}
 					</p>
 				)}
 				{createMutation.isError && (
@@ -128,4 +250,3 @@ export function MarkersMapOverlay() {
 		</>
 	);
 }
-
