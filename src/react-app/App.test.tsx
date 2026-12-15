@@ -255,7 +255,7 @@ describe("MapView & App", () => {
 		);
 	});
 
-	it("updates .dark class, switches map style on theme cycle, and re-syncs custom layers", async () => {
+	it("updates .dark class, switches map style on theme change, and re-syncs custom layers", async () => {
 		const user = userEvent.setup();
 		useMapStore.getState().registerLayer({
 			id: "cursos-agua",
@@ -287,12 +287,14 @@ describe("MapView & App", () => {
 			"places_locality",
 		);
 
-		const themeButton = screen.getByRole("button", { name: /Cambiar tema/i });
-		await user.click(themeButton);
+		await user.click(screen.getByRole("button", { name: "Ajustes" }));
+		const lightRadio = await screen.findByRole("radio", { name: "Claro" });
+		await user.click(lightRadio);
 		expect(useThemeStore.getState().theme).toBe("light");
 		expect(document.documentElement.classList.contains("dark")).toBe(false);
 
-		await user.click(themeButton);
+		const darkRadio = screen.getByRole("radio", { name: "Oscuro" });
+		await user.click(darkRadio);
 		expect(useThemeStore.getState().theme).toBe("dark");
 		expect(document.documentElement.classList.contains("dark")).toBe(true);
 		expect(mockState.mapInstance.setStyle).toHaveBeenCalledWith(
@@ -324,7 +326,7 @@ describe("MapView & App", () => {
 			screen.getByRole("status", { name: "Mapa sin configurar" }),
 		).toBeInTheDocument();
 		expect(
-			screen.getByRole("button", { name: /Cambiar tema/i }),
+			screen.getByRole("button", { name: "Ajustes" }),
 		).toBeInTheDocument();
 		expect(
 			screen.queryByRole("button", { name: "Acercar mapa" }),

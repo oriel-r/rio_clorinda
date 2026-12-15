@@ -1,9 +1,8 @@
 import IconAdd from "~icons/material-symbols/add-rounded";
 import IconMonitoring from "~icons/material-symbols/monitoring-rounded";
-import IconSettings from "~icons/material-symbols/settings-rounded";
 import { cn } from "@/lib/utils";
 
-export type MobileTab = "levels" | "settings";
+export type MobileTab = "levels";
 
 export interface MobileBottomBarProps {
 	activeTab: MobileTab | null;
@@ -63,9 +62,7 @@ export function MobileBottomBar({
 						aria-hidden="true"
 					/>
 				</button>
-				<div className="flex justify-end">
-					{renderTab("settings", "Ajustes", IconSettings)}
-				</div>
+				<div aria-hidden="true" />
 			</div>
 		</nav>
 	);

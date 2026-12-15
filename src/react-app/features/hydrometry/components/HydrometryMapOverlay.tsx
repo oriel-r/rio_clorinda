@@ -13,9 +13,6 @@ import {
 	type MobileTab,
 	MobileBottomBar,
 } from "@/components/layout/MobileBottomBar";
-import { FontSizeSettingsPanel } from "@/components/layout/FontSizeSettingsPanel";
-import { ThemeSettingsPanel } from "@/components/layout/ThemeSettingsPanel";
-import { PWAInstallSettingsPanel } from "@/features/pwa";
 import { EdgeIndicatorsOverlay } from "@/features/hydrometry/components/EdgeIndicatorsOverlay";
 import { StationDetailDrawer } from "@/features/hydrometry/components/StationDetailDrawer";
 import { StationMarkersOverlay } from "@/features/hydrometry/components/StationMarkersOverlay";
@@ -359,59 +356,6 @@ export function HydrometryMapOverlay() {
 											activeRiver={activeRiver}
 											onActiveRiverChange={setActiveRiver}
 										/>
-									</div>
-								</>
-							)}
-						</DrawerContent>
-					</Drawer>
-
-					<Drawer
-						open={activeMobileTab === "settings"}
-						onOpenChange={(open) => {
-							if (!open) {
-								setActiveMobileTab(null);
-							}
-						}}
-						swipeDirection="down"
-						showSwipeHandle
-						modal={true}
-					>
-						<DrawerContent
-							className="flex max-w-none flex-col gap-0"
-							style={{
-								bottom: "calc(var(--mobile-bottom-bar-height, 3.75rem) + env(safe-area-inset-bottom, 0px))",
-							}}
-						>
-							{activeMobileTab === "settings" && (
-								<>
-									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 border-b border-border p-4 text-left">
-										<div className="min-w-0 flex-1 space-y-1 text-left">
-											<DrawerTitle className="text-base font-semibold text-balance text-foreground">
-												Ajustes
-											</DrawerTitle>
-											<DrawerDescription className="text-xs text-muted-foreground">
-												Tamaño del texto, modo de apariencia e
-												instalación
-											</DrawerDescription>
-										</div>
-										<DrawerClose
-											render={
-												<Button
-													type="button"
-													variant="ghost"
-													size="icon"
-													aria-label="Cerrar ajustes"
-													className="size-11 shrink-0 touch-manipulation rounded-xl"
-												/>
-											}
-										>
-											<IconClose className="size-5" aria-hidden="true" />
-										</DrawerClose>
-									</DrawerHeader>
-									<div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
-										<FontSizeSettingsPanel />
-										<ThemeSettingsPanel />
-										<PWAInstallSettingsPanel />
 									</div>
 								</>
 							)}
