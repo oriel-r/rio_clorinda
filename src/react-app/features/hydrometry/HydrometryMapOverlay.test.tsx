@@ -18,6 +18,7 @@ import {
 	CLORINDA_CENTER,
 	DEFAULT_MAP_CONFIG,
 	MapView,
+	useMapLayerVisibilityStore,
 	useMapStore,
 } from "@/features/map";
 import { createAppQueryClient } from "@/lib/query-client";
@@ -487,6 +488,8 @@ describe("HydrometryMapOverlay & App integration", () => {
 
 	afterEach(() => {
 		useMapStore.getState().reset();
+		useMapLayerVisibilityStore.getState().resetLayerVisibility();
+		window.localStorage.clear();
 		useThemeStore.setState({ theme: "system" });
 		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
@@ -544,6 +547,44 @@ describe("HydrometryMapOverlay & App integration", () => {
 			"referencia correlacionada con Asunción",
 		);
 		expect(remansoEdge.className).toContain("border-dashed");
+	});
+
+	it("hides the MapLibre layer and the DOM station markers when hydrometry visibility is off, and restores them when back on", async () => {
+		renderWithMapConfig("https://example.com/clorinda.pmtiles");
+
+		expect(
+			await screen.findByTestId("station-marker-dmh-remanso"),
+		).toBeInTheDocument();
+		expect(useMapStore.getState().layers[HYDROMETRY_LAYER_ID]?.visible).not.toBe(
+			false,
+		);
+
+		act(() => {
+			useMapLayerVisibilityStore.getState().setHydrometryVisible(false);
+		});
+
+		await waitFor(() => {
+			expect(
+				screen.queryByTestId("station-marker-dmh-remanso"),
+			).not.toBeInTheDocument();
+		});
+		expect(
+			screen.queryByTestId("edge-indicator-dmh-villeta"),
+		).not.toBeInTheDocument();
+		expect(useMapStore.getState().layers[HYDROMETRY_LAYER_ID]?.visible).toBe(
+			false,
+		);
+
+		act(() => {
+			useMapLayerVisibilityStore.getState().setHydrometryVisible(true);
+		});
+
+		expect(
+			await screen.findByTestId("station-marker-dmh-remanso"),
+		).toBeInTheDocument();
+		expect(useMapStore.getState().layers[HYDROMETRY_LAYER_ID]?.visible).not.toBe(
+			false,
+		);
 	});
 
 	it("opens StationDetailDrawer via marker click or MapLibre canvas click and shows Remanso proxyNote and stale error", async () => {

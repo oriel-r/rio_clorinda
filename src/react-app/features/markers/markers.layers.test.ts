@@ -38,6 +38,20 @@ describe("markers layers", () => {
 		});
 	});
 
+	it("excludes markers whose type is filtered out by the visibility predicate", () => {
+		const arbolMarker: MarkerResponse = {
+			...marker,
+			id: "arbol-id",
+			type: "arbol-caido",
+		};
+		const collection = markersToFeatureCollection(
+			[marker, arbolMarker],
+			(candidate) => candidate.type === "calle-inundada",
+		);
+		expect(collection.features).toHaveLength(1);
+		expect(collection.features[0]?.id).toBe(marker.id);
+	});
+
 	it("excludes resolved markers from the map features", () => {
 		const collection = markersToFeatureCollection([
 			marker,

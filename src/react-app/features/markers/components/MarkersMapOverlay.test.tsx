@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useMapStore } from "@/features/map";
+import { useMapLayerVisibilityStore, useMapStore } from "@/features/map";
 import { useMarkerPlacementStore } from "@/features/markers/marker-placement.store";
 import { MARKERS_LAYER_ID } from "@/features/markers/markers.layers";
 import {
@@ -222,6 +222,8 @@ beforeEach(() => {
 		off: vi.fn(),
 	};
 	useMapStore.getState().reset();
+	window.localStorage.clear();
+	useMapLayerVisibilityStore.getState().resetLayerVisibility();
 	useMapStore.setState({
 		map: fakeMap as unknown as MapLibreMap,
 	});
@@ -546,5 +548,140 @@ describe("MarkersMapOverlay typed draft creation", () => {
 		).toBeInTheDocument();
 		expect(useMarkerPlacementStore.getState().draft).toBeNull();
 		expect(createMarker).not.toHaveBeenCalled();
+	});
+
+	it("excludes markers of hidden types from the GeoJSON layer data", async () => {
+		vi.mocked(listMarkers).mockResolvedValue({
+			markers: [
+				{
+					id: CREATED_MARKER_ID,
+					type: "calle-inundada",
+					status: "active",
+					description: null,
+					lng: -57.7,
+					lat: -25.28,
+					createdAt: "2026-12-14T00:00:00.000Z",
+					updatedAt: "2026-12-14T00:00:00.000Z",
+					images: [],
+				},
+				{
+					id: "arbol-marker-id",
+					type: "arbol-caido",
+					status: "active",
+					description: null,
+					lng: -57.72,
+					lat: -25.3,
+					createdAt: "2026-12-14T00:00:00.000Z",
+					updatedAt: "2026-12-14T00:00:00.000Z",
+					images: [],
+				},
+			],
+		});
+		renderOverlay();
+
+		const readFeatureIds = () => {
+			const source = useMapStore.getState().layers[MARKERS_LAYER_ID]
+				?.source;
+			if (!source || source.type !== "geojson") {
+				return [];
+			}
+			const data = source.data as { features?: Array<{ id?: unknown }> };
+			return (data.features ?? []).map((feature) => feature.id);
+		};
+
+		await waitFor(() => {
+			expect(readFeatureIds()).toHaveLength(2);
+		});
+
+		act(() => {
+			useMapLayerVisibilityStore
+				.getState()
+				.setMarkerTypeVisible("arbol-caido", false);
+		});
+
+		await waitFor(() => {
+			expect(readFeatureIds()).toEqual([CREATED_MARKER_ID]);
+		});
+	});
+
+	it("clears the selected marker when its type becomes hidden", async () => {
+		vi.mocked(listMarkers).mockResolvedValue({
+			markers: [
+				{
+					id: CREATED_MARKER_ID,
+					type: "calle-inundada",
+					status: "active",
+					description: null,
+					lng: -57.7,
+					lat: -25.28,
+					createdAt: "2026-12-14T00:00:00.000Z",
+					updatedAt: "2026-12-14T00:00:00.000Z",
+					images: [],
+				},
+			],
+		});
+		renderOverlay();
+
+		await waitFor(() => {
+			expect(
+				useMapStore.getState().layers[MARKERS_LAYER_ID],
+			).toBeDefined();
+		});
+
+		act(() => {
+			useMapStore.getState().setSelectedFeature({
+				layerId: MARKERS_LAYER_ID,
+				mapLayerId: "markers-circles",
+				lngLat: [-57.7, -25.28],
+				properties: { markerId: CREATED_MARKER_ID },
+				featureId: CREATED_MARKER_ID,
+			});
+		});
+		expect(useMapStore.getState().selectedFeature).not.toBeNull();
+
+		act(() => {
+			useMapLayerVisibilityStore
+				.getState()
+				.setMarkerTypeVisible("calle-inundada", false);
+		});
+
+		await waitFor(() => {
+			expect(useMapStore.getState().selectedFeature).toBeNull();
+		});
+	});
+
+	it("keeps the placement draft visible even when its type is hidden, and shows the type again after saving", async () => {
+		mockGeolocationSuccess(USER_POSITION);
+		useMapLayerVisibilityStore
+			.getState()
+			.setMarkerTypeVisible("calle-inundada", false);
+		renderOverlay();
+		const user = await startPlacingAndPickType(/Calle inundada/);
+
+		await waitFor(() => {
+			expect(useMarkerPlacementStore.getState().draft?.position).toEqual(
+				USER_POSITION,
+			);
+		});
+
+		const source = useMapStore.getState().layers[MARKERS_LAYER_ID]?.source;
+		if (!source || source.type !== "geojson") {
+			throw new Error("expected geojson markers source");
+		}
+		const data = source.data as { features?: Array<{ id?: unknown }> };
+		expect((data.features ?? []).map((feature) => feature.id)).toContain(
+			"__marker-draft__",
+		);
+
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+
+		await waitFor(() => {
+			expect(createMarker).toHaveBeenCalledTimes(1);
+			expect(
+				useMapLayerVisibilityStore.getState().markerTypes[
+					"calle-inundada"
+				],
+			).toBe(true);
+		});
 	});
 });

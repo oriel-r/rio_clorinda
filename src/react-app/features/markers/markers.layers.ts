@@ -15,11 +15,16 @@ export const MARKERS_ICON_MIN_ZOOM = 14.5;
 
 export function markersToFeatureCollection(
 	markers: readonly MarkerResponse[],
+	isMarkerVisible?: (marker: MarkerResponse) => boolean,
 ): GeoJsonSourceData {
 	return {
 		type: "FeatureCollection",
 		features: markers
-			.filter((marker) => marker.status === "active")
+			.filter(
+				(marker) =>
+					marker.status === "active" &&
+					(isMarkerVisible === undefined || isMarkerVisible(marker)),
+			)
 			.map((marker) => ({
 				type: "Feature",
 				id: marker.id,

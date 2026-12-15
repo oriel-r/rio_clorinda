@@ -34,7 +34,7 @@ import {
 	stationsToFeatureCollection,
 } from "@/features/hydrometry/hydrometry.layers";
 import { useHydrometrySnapshot } from "@/features/hydrometry/use-hydrometry-snapshot";
-import { useMapStore } from "@/features/map";
+import { useMapStore, useMapLayerVisibilityStore } from "@/features/map";
 import { useMarkerPlacementStore } from "@/features/markers";
 import { useIsCompactViewport } from "@/lib/use-media-query";
 import type {
@@ -72,14 +72,27 @@ export function HydrometryMapOverlay() {
 	const registerLayer = useMapStore((state) => state.registerLayer);
 	const unregisterLayer = useMapStore((state) => state.unregisterLayer);
 	const updateGeoJsonData = useMapStore((state) => state.updateGeoJsonData);
+	const setLayerVisibility = useMapStore((state) => state.setLayerVisibility);
 	const setSelectedFeature = useMapStore((state) => state.setSelectedFeature);
+	const hydrometryVisible = useMapLayerVisibilityStore(
+		(state) => state.hydrometryStations,
+	);
 
 	useEffect(() => {
-		registerLayer(createHydrometryLayerDefinition([]));
+		registerLayer(
+			createHydrometryLayerDefinition([], {
+				visible:
+					useMapLayerVisibilityStore.getState().hydrometryStations,
+			}),
+		);
 		return () => {
 			unregisterLayer(HYDROMETRY_LAYER_ID);
 		};
 	}, [registerLayer, unregisterLayer]);
+
+	useEffect(() => {
+		setLayerVisibility(HYDROMETRY_LAYER_ID, hydrometryVisible);
+	}, [hydrometryVisible, setLayerVisibility]);
 
 	const stations = useMemo(
 		() => snapshot?.stations ?? [],
@@ -225,15 +238,17 @@ export function HydrometryMapOverlay() {
 
 	return (
 		<>
-			<StationMarkersOverlay
-				stations={partitioned.inBounds}
-				selectedStationId={selectedStationId}
-				onSelectStation={handleSelectStation}
-				viewportSize={partitioned.effectiveSize}
-				compact={isCompact}
-			/>
+			{hydrometryVisible && (
+				<StationMarkersOverlay
+					stations={partitioned.inBounds}
+					selectedStationId={selectedStationId}
+					onSelectStation={handleSelectStation}
+					viewportSize={partitioned.effectiveSize}
+					compact={isCompact}
+				/>
+			)}
 
-			{!isCompact && (
+			{hydrometryVisible && !isCompact && (
 				<EdgeIndicatorsOverlay
 					indicators={partitioned.outOfBounds}
 					selectedStationId={selectedStationId}
