@@ -11,9 +11,11 @@ export type MarkerTypeVisibility = Record<MarkerType, boolean>;
 
 interface LayerVisibilityState {
 	hydrometryStations: boolean;
+	pumpingStations: boolean;
 	markerTypes: MarkerTypeVisibility;
 	setHydrometryVisible: (visible: boolean) => void;
 	toggleHydrometryVisible: () => void;
+	setPumpingStationsVisible: (visible: boolean) => void;
 	setMarkerTypeVisible: (type: MarkerType, visible: boolean) => void;
 	toggleMarkerTypeVisible: (type: MarkerType) => void;
 	resetLayerVisibility: () => void;
@@ -21,6 +23,7 @@ interface LayerVisibilityState {
 
 interface PersistedLayerVisibility {
 	hydrometryStations: boolean;
+	pumpingStations: boolean;
 	markerTypes: MarkerTypeVisibility;
 }
 
@@ -50,7 +53,7 @@ function sanitizeMarkerTypes(value: unknown): MarkerTypeVisibility {
 	return sanitized;
 }
 
-function sanitizeHydrometryStations(value: unknown): boolean {
+function sanitizeLayerFlag(value: unknown): boolean {
 	return typeof value === "boolean" ? value : true;
 }
 
@@ -58,6 +61,7 @@ export const useMapLayerVisibilityStore = create<LayerVisibilityState>()(
 	persist(
 		(set) => ({
 			hydrometryStations: true,
+			pumpingStations: true,
 			markerTypes: { ...DEFAULT_MARKER_TYPES },
 			setHydrometryVisible: (visible) =>
 				set((state) =>
@@ -69,6 +73,12 @@ export const useMapLayerVisibilityStore = create<LayerVisibilityState>()(
 				set((state) => ({
 					hydrometryStations: !state.hydrometryStations,
 				})),
+			setPumpingStationsVisible: (visible) =>
+				set((state) =>
+					state.pumpingStations === visible
+						? state
+						: { pumpingStations: visible },
+				),
 			setMarkerTypeVisible: (type, visible) =>
 				set((state) =>
 					state.markerTypes[type] === visible
@@ -90,6 +100,7 @@ export const useMapLayerVisibilityStore = create<LayerVisibilityState>()(
 			resetLayerVisibility: () =>
 				set({
 					hydrometryStations: true,
+					pumpingStations: true,
 					markerTypes: { ...DEFAULT_MARKER_TYPES },
 				}),
 		}),
@@ -98,6 +109,7 @@ export const useMapLayerVisibilityStore = create<LayerVisibilityState>()(
 			version: 1,
 			partialize: (state): PersistedLayerVisibility => ({
 				hydrometryStations: state.hydrometryStations,
+				pumpingStations: state.pumpingStations,
 				markerTypes: { ...state.markerTypes },
 			}),
 			merge: (persistedState, currentState) => {
@@ -108,9 +120,10 @@ export const useMapLayerVisibilityStore = create<LayerVisibilityState>()(
 						: undefined;
 				return {
 					...currentState,
-					hydrometryStations: sanitizeHydrometryStations(
+					hydrometryStations: sanitizeLayerFlag(
 						persisted?.hydrometryStations,
 					),
+					pumpingStations: sanitizeLayerFlag(persisted?.pumpingStations),
 					markerTypes: sanitizeMarkerTypes(persisted?.markerTypes),
 				};
 			},

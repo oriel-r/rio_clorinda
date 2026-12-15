@@ -1,6 +1,7 @@
 import type { HydrometryModule } from "../../modules/hydrometry/hydrometry.module";
 import type { MarkersModule } from "../../modules/markers/markers.module";
 import type { MediaModule } from "../../modules/media/media.module";
+import type { PumpingStationsModule } from "../../modules/pumping-stations/pumping-stations.module";
 import type { SystemModule } from "../../modules/system/system.module";
 
 export interface MediaBindings {
@@ -17,6 +18,7 @@ export interface AppServices {
 	readonly system: SystemModule;
 	readonly hydrometry: HydrometryModule;
 	readonly markers: MarkersModule;
+	readonly pumpingStations: PumpingStationsModule;
 	readonly media: MediaModule;
 }
 
