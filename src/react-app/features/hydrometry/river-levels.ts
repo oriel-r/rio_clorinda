@@ -1,4 +1,5 @@
 import type {
+	HydrometryReferenceLevel,
 	HydrometryStationSnapshot,
 	HydrometryUpstreamTrend,
 	RiverId,
@@ -103,6 +104,45 @@ export function getRiverLevelObservedAt(row: {
 export interface RiverLevelSection {
 	river: RiverId;
 	rows: RiverLevelRow[];
+}
+
+export type ReferenceComparisonState =
+	| "below"
+	| "equal"
+	| "above"
+	| "unavailable";
+
+export interface ReferenceComparison {
+	state: ReferenceComparisonState;
+	deltaMeters: number | null;
+}
+
+export function compareToReferenceLevel(
+	currentLevelMeters: number | null | undefined,
+	reference: Pick<HydrometryReferenceLevel, "levelMeters">,
+): ReferenceComparison {
+	if (
+		typeof currentLevelMeters !== "number" ||
+		!Number.isFinite(currentLevelMeters)
+	) {
+		return { state: "unavailable", deltaMeters: null };
+	}
+	const rawDelta =
+		Math.round((currentLevelMeters - reference.levelMeters) * 100) / 100;
+	const deltaMeters = Object.is(rawDelta, -0) ? 0 : rawDelta;
+	return {
+		state: deltaMeters < 0 ? "below" : deltaMeters > 0 ? "above" : "equal",
+		deltaMeters,
+	};
+}
+
+export function getReferenceLevelsForStation(
+	referenceLevels: readonly HydrometryReferenceLevel[] | undefined,
+	stationId: string,
+): HydrometryReferenceLevel[] {
+	return (referenceLevels ?? [])
+		.filter((reference) => reference.stationId === stationId)
+		.sort((left, right) => left.peakObservedAt.localeCompare(right.peakObservedAt));
 }
 
 export interface BuildRiverLevelRowsInput {

@@ -313,6 +313,7 @@ export function HydrometryMapOverlay() {
 									<div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
 										<RiverLevelsList
 											upstreamTrends={snapshot?.upstreamTrends ?? []}
+											referenceLevels={snapshot?.referenceLevels ?? []}
 											stations={stations}
 											isLoading={isLoading}
 											isError={isError}
@@ -386,6 +387,7 @@ export function HydrometryMapOverlay() {
 			) : (
 				<RiverLevelsPanel
 					upstreamTrends={snapshot?.upstreamTrends ?? []}
+					referenceLevels={snapshot?.referenceLevels ?? []}
 					stations={stations}
 					isLoading={isLoading}
 					isError={isError}
@@ -404,6 +406,7 @@ export function HydrometryMapOverlay() {
 
 			<StationDetailDrawer
 				station={selectedStation}
+				referenceLevels={snapshot?.referenceLevels ?? []}
 				proxySourceStationName={proxySourceStationName}
 				onClose={handleCloseDrawer}
 				compact={isCompact}

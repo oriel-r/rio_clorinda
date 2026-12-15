@@ -4,7 +4,12 @@ import {
 	type HydrometryStationSnapshot,
 	type HydrometryUpstreamTrend,
 } from "../../../shared/api";
-import { buildRiverLevelRows, getRiverLevelObservedAt } from "./river-levels";
+import {
+	buildRiverLevelRows,
+	compareToReferenceLevel,
+	getReferenceLevelsForStation,
+	getRiverLevelObservedAt,
+} from "./river-levels";
 
 function buildStation(
 	stationId: string,
@@ -191,5 +196,77 @@ describe("buildRiverLevelRows", () => {
 		const rows = withVisibility.flatMap((s) => s.rows);
 		expect(rows.find((r) => r.station.id === "dmh-asuncion")?.isVisibleOnMap).toBe(true);
 		expect(rows.find((r) => r.station.id === "dmh-villeta")?.isVisibleOnMap).toBe(false);
+	});
+});
+
+describe("compareToReferenceLevel", () => {
+	const mark2014 = { levelMeters: 7.85 };
+
+	it("reports how far below, equal, or above the mark the current level is", () => {
+		expect(compareToReferenceLevel(7.28, mark2014)).toEqual({
+			state: "below",
+			deltaMeters: -0.57,
+		});
+		expect(compareToReferenceLevel(7.85, mark2014)).toEqual({
+			state: "equal",
+			deltaMeters: 0,
+		});
+		expect(compareToReferenceLevel(8.1, mark2014)).toEqual({
+			state: "above",
+			deltaMeters: 0.25,
+		});
+		expect(compareToReferenceLevel(7.854, mark2014)).toEqual({
+			state: "equal",
+			deltaMeters: 0,
+		});
+	});
+
+	it("is unavailable without a finite current level", () => {
+		for (const current of [null, undefined, Number.NaN]) {
+			expect(compareToReferenceLevel(current, mark2014)).toEqual({
+				state: "unavailable",
+				deltaMeters: null,
+			});
+		}
+	});
+});
+
+describe("getReferenceLevelsForStation", () => {
+	it("keeps only the requested station marks sorted by peak date", () => {
+		const marks = [
+			{
+				id: "puerto-pilcomayo-pna-2019",
+				stationId: "ina-puerto-pilcomayo-pna",
+				label: "2019",
+				levelMeters: 8.03,
+				peakObservedAt: "2019-05-29T03:00:00.000Z",
+				source: "INA Alerta5 serie 55 (PNA)",
+			},
+			{
+				id: "puerto-pilcomayo-pna-1983",
+				stationId: "ina-puerto-pilcomayo-pna",
+				label: "1983",
+				levelMeters: 9.22,
+				peakObservedAt: "1983-05-30T15:00:00.000Z",
+				source: "INA Alerta5 serie 55 (PNA)",
+			},
+			{
+				id: "misla-2019",
+				stationId: "ina-mision-la-paz",
+				label: "2019",
+				levelMeters: 6.5,
+				peakObservedAt: "2019-05-29T03:00:00.000Z",
+				source: "INA Alerta5 serie 55 (PNA)",
+			},
+		];
+
+		expect(
+			getReferenceLevelsForStation(marks, "ina-puerto-pilcomayo-pna").map(
+				(mark) => mark.label,
+			),
+		).toEqual(["1983", "2019"]);
+		expect(getReferenceLevelsForStation(undefined, "ina-puerto-pilcomayo-pna")).toEqual(
+			[],
+		);
 	});
 });

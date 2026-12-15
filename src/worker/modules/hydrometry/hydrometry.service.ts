@@ -2,6 +2,7 @@ import {
 	computeTrendDirection,
 	getUpstreamStationForRiver,
 	type HydrometryReading,
+	type HydrometryReferenceLevel,
 	type HydrometrySnapshotResponse,
 	hydrometrySnapshotResponseSchema,
 	type HydrometryStationSnapshot,
@@ -10,6 +11,7 @@ import {
 	type ReadonlyStationCatalogEntry,
 	RIVER_IDS,
 	STATION_CATALOG,
+	STATION_CATALOG_BY_ID,
 	type StationSyncStatus,
 	UPSTREAM_TREND_RANGE_DAYS,
 } from "../../../shared/hydrometry";
@@ -375,11 +377,13 @@ export function createHydrometryService(options: HydrometryServiceOptions) {
 			const upstreamStations = getUpstreamStations();
 			const upstreamStationIds = upstreamStations.map((station) => station.id);
 
-			const [stationRows, syncMetadata, trendRows] = await Promise.all([
-				repository.getAllStationStates(),
-				repository.getSyncMetadata(),
-				repository.getTrendPointsForStations(upstreamStationIds),
-			]);
+			const [stationRows, syncMetadata, trendRows, referenceLevelRows] =
+				await Promise.all([
+					repository.getAllStationStates(),
+					repository.getSyncMetadata(),
+					repository.getTrendPointsForStations(upstreamStationIds),
+					repository.getReferenceLevels(),
+				]);
 
 			const rowsByStationId = new Map(
 				stationRows.map((row) => [row.id, row]),
@@ -418,12 +422,25 @@ export function createHydrometryService(options: HydrometryServiceOptions) {
 				);
 			});
 
+			const referenceLevels: HydrometryReferenceLevel[] =
+				referenceLevelRows
+					.filter((row) => STATION_CATALOG_BY_ID.has(row.stationId))
+					.map((row) => ({
+						id: row.id,
+						stationId: row.stationId,
+						label: row.label,
+						levelMeters: row.levelMeters,
+						peakObservedAt: row.peakObservedAt,
+						source: row.source,
+					}));
+
 			return hydrometrySnapshotResponseSchema.parse({
 				generatedAt: windowBounds.nowIso,
 				lastSyncAt: syncMetadata.lastSyncAt,
 				lastSuccessfulSyncAt: syncMetadata.lastSuccessfulSyncAt,
 				stations,
 				upstreamTrends,
+				referenceLevels,
 			});
 		},
 	};

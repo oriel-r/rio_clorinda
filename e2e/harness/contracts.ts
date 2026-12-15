@@ -328,6 +328,18 @@ export type HydrometryUpstreamTrend = z.infer<
 	typeof hydrometryUpstreamTrendSchema
 >;
 
+export const hydrometryReferenceLevelSchema = z.strictObject({
+	id: nonBlankStringSchema,
+	stationId: nonBlankStringSchema,
+	label: nonBlankStringSchema,
+	levelMeters: z.number().finite(),
+	peakObservedAt: isoUtcDatetimeSchema,
+	source: nonBlankStringSchema,
+});
+export type HydrometryReferenceLevel = z.infer<
+	typeof hydrometryReferenceLevelSchema
+>;
+
 export const hydrometrySnapshotResponseSchema = z
 	.strictObject({
 		generatedAt: isoUtcDatetimeSchema,
@@ -337,6 +349,7 @@ export const hydrometrySnapshotResponseSchema = z
 		upstreamTrends: z
 			.array(hydrometryUpstreamTrendSchema)
 			.max(RIVER_IDS.length),
+		referenceLevels: z.array(hydrometryReferenceLevelSchema).default([]),
 	})
 	.superRefine((snapshot, ctx) => {
 		const seenIds = new Set<string>();

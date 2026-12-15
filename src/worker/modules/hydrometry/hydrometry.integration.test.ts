@@ -370,6 +370,19 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 			expect(trend.trendDirection).toBeNull();
 			expect(trend.floodRiseApproaching).toBe(false);
 		}
+
+		expect(
+			snapshot.referenceLevels.map((mark) => [
+				mark.label,
+				mark.levelMeters,
+				mark.stationId,
+			]),
+		).toEqual([
+			["1983", 9.22, "ina-puerto-pilcomayo-pna"],
+			["1992", 8.8, "ina-puerto-pilcomayo-pna"],
+			["2014", 7.85, "ina-puerto-pilcomayo-pna"],
+			["2019", 8.03, "ina-puerto-pilcomayo-pna"],
+		]);
 	});
 
 	it("persists normalized readings and <= 1 upstream trend per river in D1, serving them via GET /api/hydrometry/snapshot", async () => {

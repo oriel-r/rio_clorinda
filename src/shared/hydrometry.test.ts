@@ -180,6 +180,16 @@ function createValidSnapshotResponse(
 				],
 			}),
 		],
+		referenceLevels: [
+			{
+				id: "puerto-pilcomayo-pna-1983",
+				stationId: "ina-puerto-pilcomayo-pna",
+				label: "1983",
+				levelMeters: 9.22,
+				peakObservedAt: "1983-05-30T15:00:00.000Z",
+				source: "INA Alerta5 serie 55 (PNA)",
+			},
+		],
 		...overrides,
 	};
 }
@@ -1037,6 +1047,28 @@ describe("Suite 4 — upstreamTrends max-1-per-river enforcement", () => {
 							river: "paraguay",
 							stationId: "dmh-pilar",
 						}),
+					],
+				}),
+			).success,
+		).toBe(false);
+	});
+
+	it("rejects duplicate reference level ids and unknown reference stationIds", () => {
+		const validMark = createValidSnapshotResponse().referenceLevels[0];
+
+		expect(
+			hydrometrySnapshotResponseSchema.safeParse(
+				createValidSnapshotResponse({
+					referenceLevels: [validMark, validMark],
+				}),
+			).success,
+		).toBe(false);
+
+		expect(
+			hydrometrySnapshotResponseSchema.safeParse(
+				createValidSnapshotResponse({
+					referenceLevels: [
+						{ ...validMark, id: "unknown-station-mark", stationId: "ina-missing" },
 					],
 				}),
 			).success,

@@ -169,12 +169,48 @@ vi.mock("@/features/map/pmtiles-protocol", () => ({
 	resetPmtilesProtocolForTests: vi.fn(),
 }));
 
+const SAMPLE_REFERENCE_LEVELS: HydrometrySnapshotResponse["referenceLevels"] = [
+	{
+		id: "puerto-pilcomayo-pna-1983",
+		stationId: "ina-puerto-pilcomayo-pna",
+		label: "1983",
+		levelMeters: 9.22,
+		peakObservedAt: "1983-05-30T15:00:00.000Z",
+		source: "INA Alerta5 serie 55 (PNA)",
+	},
+	{
+		id: "puerto-pilcomayo-pna-1992",
+		stationId: "ina-puerto-pilcomayo-pna",
+		label: "1992",
+		levelMeters: 8.8,
+		peakObservedAt: "1992-06-06T15:00:00.000Z",
+		source: "INA Alerta5 serie 55 (PNA)",
+	},
+	{
+		id: "puerto-pilcomayo-pna-2014",
+		stationId: "ina-puerto-pilcomayo-pna",
+		label: "2014",
+		levelMeters: 7.85,
+		peakObservedAt: "2014-07-12T07:00:00.000Z",
+		source: "INA Alerta5 serie 55 (PNA)",
+	},
+	{
+		id: "puerto-pilcomayo-pna-2019",
+		stationId: "ina-puerto-pilcomayo-pna",
+		label: "2019",
+		levelMeters: 8.03,
+		peakObservedAt: "2019-05-29T03:00:00.000Z",
+		source: "INA Alerta5 serie 55 (PNA)",
+	},
+];
+
 function buildSampleSnapshot(): HydrometrySnapshotResponse {
 	const nowIso = "2026-12-13T18:00:00.000Z";
 	return {
 		generatedAt: nowIso,
 		lastSyncAt: nowIso,
 		lastSuccessfulSyncAt: nowIso,
+		referenceLevels: SAMPLE_REFERENCE_LEVELS,
 		stations: STATION_CATALOG.map((entry) => {
 			if (entry.id === "ina-puerto-pilcomayo-sat") {
 				return {
@@ -360,6 +396,7 @@ function buildColdDbSnapshot(): HydrometrySnapshotResponse {
 		generatedAt: "2026-12-13T18:00:00.000Z",
 		lastSyncAt: null,
 		lastSuccessfulSyncAt: null,
+		referenceLevels: [],
 		stations: STATION_CATALOG.map((entry) => ({
 			id: entry.id,
 			name: entry.name,
