@@ -10,3 +10,8 @@ interface ImportMetaEnv {
 interface ImportMeta {
 	readonly env: ImportMetaEnv;
 }
+
+declare module "~icons/material-symbols/*?raw" {
+	const src: string;
+	export default src;
+}

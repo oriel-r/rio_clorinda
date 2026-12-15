@@ -46,6 +46,10 @@ const TAP_POSITION: [number, number] = [-57.72, -25.3];
 let fakeMap: {
 	flyTo: ReturnType<typeof vi.fn>;
 	getZoom: ReturnType<typeof vi.fn>;
+	addImage: ReturnType<typeof vi.fn>;
+	hasImage: ReturnType<typeof vi.fn>;
+	on: ReturnType<typeof vi.fn>;
+	off: ReturnType<typeof vi.fn>;
 };
 
 function buildPosition(lng: number, lat: number): GeolocationPosition {
@@ -159,6 +163,10 @@ beforeEach(() => {
 	fakeMap = {
 		flyTo: vi.fn(),
 		getZoom: vi.fn(() => 13.5),
+		addImage: vi.fn(),
+		hasImage: vi.fn(() => false),
+		on: vi.fn(),
+		off: vi.fn(),
 	};
 	useMapStore.getState().reset();
 	useMapStore.setState({
@@ -174,6 +182,38 @@ beforeEach(() => {
 });
 
 describe("MarkersMapOverlay typed draft creation", () => {
+	it("registers marker icon images on the map and again on style load", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		mockGeolocationSuccess(USER_POSITION);
+		renderOverlay();
+
+		await waitFor(() => {
+			expect(fakeMap.hasImage).toHaveBeenCalledWith(
+				"marker-icon-calle-inundada",
+			);
+		});
+		const styleLoadCall = vi
+			.mocked(fakeMap.on)
+			.mock.calls.find(([event]) => event === "style.load");
+		expect(styleLoadCall).toBeTruthy();
+
+		const before = vi
+			.mocked(fakeMap.hasImage)
+			.mock.calls.filter(([id]) => id === "marker-icon-calle-inundada").length;
+		act(() => {
+			(styleLoadCall?.[1] as () => void)();
+		});
+		await waitFor(() => {
+			const after = vi
+				.mocked(fakeMap.hasImage)
+				.mock.calls.filter(([id]) => id === "marker-icon-calle-inundada")
+				.length;
+			expect(after).toBeGreaterThan(before);
+		});
+		warn.mockRestore();
+	});
+
+
 	it("shows the type picker without creating anything or locating yet", async () => {
 		const getCurrentPosition = mockGeolocationSuccess(USER_POSITION);
 		const user = userEvent.setup();

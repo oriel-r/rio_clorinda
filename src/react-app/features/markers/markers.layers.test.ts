@@ -3,6 +3,8 @@ import {
 	createMarkersLayerDefinition,
 	MARKERS_CIRCLE_LAYER_ID,
 	MARKERS_HIT_LAYER_ID,
+	MARKERS_ICON_LAYER_ID,
+	MARKERS_ICON_MIN_ZOOM,
 	MARKERS_LAYER_ID,
 	markersToFeatureCollection,
 } from "./markers.layers";
@@ -63,6 +65,59 @@ describe("markers layers", () => {
 			MARKER_TYPE_META["punto-de-donaciones"].colorHex,
 			MARKER_TYPE_META["sin-clasificar"].colorHex,
 		]);
+	});
+
+	it("adds a zoom-gated symbol layer with one icon image per type", () => {
+		const definition = createMarkersLayerDefinition([marker]);
+		const iconLayer = definition.layers.find(
+			(layer) => layer.id === MARKERS_ICON_LAYER_ID,
+		);
+		expect(iconLayer?.type).toBe("symbol");
+		if (iconLayer?.type !== "symbol") {
+			throw new Error("expected symbol layer");
+		}
+		expect(iconLayer.minzoom).toBe(MARKERS_ICON_MIN_ZOOM);
+		expect(iconLayer.layout?.["icon-image"]).toEqual([
+			"match",
+			["get", "type"],
+			"calle-inundada",
+			"marker-icon-calle-inundada",
+			"arbol-caido",
+			"marker-icon-arbol-caido",
+			"poste-caido",
+			"marker-icon-poste-caido",
+			"punto-de-donaciones",
+			"marker-icon-punto-de-donaciones",
+			"marker-icon-sin-clasificar",
+		]);
+		expect(iconLayer.layout?.["icon-allow-overlap"]).toBe(false);
+		expect(iconLayer.layout?.["icon-anchor"]).toBe("center");
+		expect(iconLayer.layout?.["icon-size"]).toEqual([
+			"interpolate",
+			["linear"],
+			["zoom"],
+			MARKERS_ICON_MIN_ZOOM,
+			0.5,
+			16.5,
+			0.92,
+		]);
+		expect(iconLayer.paint?.["icon-opacity"]).toEqual([
+			"interpolate",
+			["linear"],
+			["zoom"],
+			MARKERS_ICON_MIN_ZOOM,
+			0,
+			15.2,
+			1,
+		]);
+
+		const circleIndex = definition.layers.findIndex(
+			(layer) => layer.id === MARKERS_CIRCLE_LAYER_ID,
+		);
+		const iconIndex = definition.layers.findIndex(
+			(layer) => layer.id === MARKERS_ICON_LAYER_ID,
+		);
+		expect(iconIndex).toBeGreaterThan(circleIndex);
 	});
 
 	it("adds a transparent enlarged hit layer for touch targets", () => {

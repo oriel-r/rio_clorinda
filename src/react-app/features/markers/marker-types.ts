@@ -1,8 +1,13 @@
 import IconBolt from "~icons/material-symbols/electric-bolt-rounded";
+import IconBoltRaw from "~icons/material-symbols/electric-bolt-rounded?raw";
 import IconFlood from "~icons/material-symbols/flood-rounded";
+import IconFloodRaw from "~icons/material-symbols/flood-rounded?raw";
 import IconPin from "~icons/material-symbols/pin-drop-rounded";
+import IconPinRaw from "~icons/material-symbols/pin-drop-rounded?raw";
 import IconTree from "~icons/material-symbols/park-rounded";
+import IconTreeRaw from "~icons/material-symbols/park-rounded?raw";
 import IconDonations from "~icons/material-symbols/volunteer-activism-rounded";
+import IconDonationsRaw from "~icons/material-symbols/volunteer-activism-rounded?raw";
 import {
 	CREATABLE_MARKER_TYPES,
 	type CreatableMarkerType,
@@ -18,6 +23,7 @@ export interface MarkerTypeMeta {
 	group: MarkerTypeGroup | null;
 	groupLabel: string | null;
 	icon: typeof IconFlood;
+	iconSvgRaw: string;
 	colorHex: string;
 	descriptionPlaceholder: string;
 	badgeClass: string;
@@ -36,6 +42,7 @@ export const MARKER_TYPE_META: Record<MarkerType, MarkerTypeMeta> = {
 		group: "hazard",
 		groupLabel: MARKER_GROUP_LABELS.hazard,
 		icon: IconFlood,
+		iconSvgRaw: IconFloodRaw,
 		colorHex: "#2563eb",
 		descriptionPlaceholder: "Ej.: entre España y Sarmiento, no pasan autos",
 		badgeClass:
@@ -48,6 +55,7 @@ export const MARKER_TYPE_META: Record<MarkerType, MarkerTypeMeta> = {
 		group: "hazard",
 		groupLabel: MARKER_GROUP_LABELS.hazard,
 		icon: IconTree,
+		iconSvgRaw: IconTreeRaw,
 		colorHex: "#b45309",
 		descriptionPlaceholder: "Ej.: bloquea media calzada",
 		badgeClass:
@@ -60,6 +68,7 @@ export const MARKER_TYPE_META: Record<MarkerType, MarkerTypeMeta> = {
 		group: "hazard",
 		groupLabel: MARKER_GROUP_LABELS.hazard,
 		icon: IconBolt,
+		iconSvgRaw: IconBoltRaw,
 		colorHex: "#dc2626",
 		descriptionPlaceholder: "Ej.: cables en el suelo, no acercarse",
 		badgeClass:
@@ -72,6 +81,7 @@ export const MARKER_TYPE_META: Record<MarkerType, MarkerTypeMeta> = {
 		group: "aid",
 		groupLabel: MARKER_GROUP_LABELS.aid,
 		icon: IconDonations,
+		iconSvgRaw: IconDonationsRaw,
 		colorHex: "#059669",
 		descriptionPlaceholder: "Ej.: reciben ropa y alimentos de 9 a 18 h",
 		badgeClass:
@@ -84,6 +94,7 @@ export const MARKER_TYPE_META: Record<MarkerType, MarkerTypeMeta> = {
 		group: null,
 		groupLabel: null,
 		icon: IconPin,
+		iconSvgRaw: IconPinRaw,
 		colorHex: "#71717a",
 		descriptionPlaceholder: "",
 		badgeClass:

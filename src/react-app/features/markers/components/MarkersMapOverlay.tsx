@@ -13,6 +13,10 @@ import {
 	MARKERS_LAYER_ID,
 	markersToFeatureCollection,
 } from "@/features/markers/markers.layers";
+import {
+	buildMarkerIconFragment,
+	registerMarkerIconImages,
+} from "@/features/markers/marker-icon-images";
 import { getMarkerTypeMeta } from "@/features/markers/marker-types";
 import {
 	useCreateMarker,
@@ -135,6 +139,26 @@ export function MarkersMapOverlay() {
 	}, [registerLayer, unregisterLayer]);
 
 	useEffect(() => {
+		if (
+			!map ||
+			typeof map.addImage !== "function" ||
+			typeof map.hasImage !== "function"
+		) {
+			return;
+		}
+		const registerIcons = () => {
+			void registerMarkerIconImages(map);
+		};
+		registerIcons();
+		if (typeof map.on === "function" && typeof map.off === "function") {
+			map.on("style.load", registerIcons);
+			return () => {
+				map.off("style.load", registerIcons);
+			};
+		}
+	}, [map]);
+
+	useEffect(() => {
 		updateGeoJsonData(MARKERS_LAYER_ID, markersToFeatureCollection(displayedMarkers));
 	}, [displayedMarkers, updateGeoJsonData]);
 
@@ -239,15 +263,32 @@ export function MarkersMapOverlay() {
 	const selectedId = selectedMarker?.id ?? null;
 	const selectedLng = selectedMarker?.lng;
 	const selectedLat = selectedMarker?.lat;
-	const selectedColor = selectedMarker
-		? getMarkerTypeMeta(selectedMarker.type).colorHex
-		: "#e11d48";
+	const selectedMeta = selectedMarker
+		? getMarkerTypeMeta(selectedMarker.type)
+		: null;
 
 	useEffect(() => {
-		if (!map || !selectedId || selectedLng === undefined || selectedLat === undefined) {
+		if (
+			!map ||
+			!selectedId ||
+			!selectedMeta ||
+			selectedLng === undefined ||
+			selectedLat === undefined
+		) {
 			return;
 		}
-		const handle = new Marker({ draggable: true, color: selectedColor })
+		const element = document.createElement("div");
+		element.style.cssText =
+			`width:44px;height:44px;border-radius:9999px;` +
+			`background:${selectedMeta.colorHex};border:3px solid #ffffff;` +
+			`box-shadow:0 4px 14px rgba(0,0,0,0.35);display:flex;` +
+			`align-items:center;justify-content:center;cursor:grab;`;
+		element.innerHTML = buildMarkerIconFragment(selectedMeta.iconSvgRaw, 24);
+		const handle = new Marker({
+			draggable: true,
+			element,
+			anchor: "center",
+		})
 			.setLngLat([selectedLng, selectedLat])
 			.addTo(map);
 		handle.on("dragend", () => {
@@ -257,7 +298,7 @@ export function MarkersMapOverlay() {
 		return () => {
 			handle.remove();
 		};
-	}, [map, selectedColor, selectedId, selectedLng, selectedLat, moveMutation]);
+	}, [map, selectedId, selectedLng, selectedLat, selectedMeta, moveMutation]);
 
 	const handleClose = useCallback(
 		() => setSelectedFeature(null),
