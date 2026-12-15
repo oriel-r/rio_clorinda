@@ -151,7 +151,7 @@ describe("RiverLevelsPanel reference comparator", () => {
 			"true",
 		);
 		expect(screen.getByTestId("reference-comparison")).toHaveTextContent(
-			"9.22 m · may 1983",
+			"1983 · 9.22 m",
 		);
 		expect(screen.getByTestId("reference-comparison")).toHaveTextContent(
 			"Faltan 1.12 m",
@@ -163,7 +163,7 @@ describe("RiverLevelsPanel reference comparator", () => {
 			"true",
 		);
 		expect(screen.getByTestId("reference-comparison")).toHaveTextContent(
-			"7.85 m · jul 2014",
+			"2014 · 7.85 m",
 		);
 		expect(screen.getByTestId("reference-comparison")).toHaveTextContent(
 			"Superado por 0.25 m",
@@ -175,8 +175,8 @@ describe("RiverLevelsPanel reference comparator", () => {
 
 		const hero = screen.getByTestId("hero-level-card-ina-puerto-pilcomayo-pna");
 		expect(hero).toHaveTextContent("7.53 m");
-		expect(hero).toHaveTextContent("Viene subiendo");
 		expect(hero).toHaveTextContent("+0.33 m en 24 h");
+		expect(hero).not.toHaveTextContent("Viene subiendo");
 		expect(hero.getAttribute("aria-label")).toContain("Viene subiendo");
 	});
 
@@ -186,9 +186,11 @@ describe("RiverLevelsPanel reference comparator", () => {
 
 		await user.click(screen.getByRole("tab", { name: "Río Pilcomayo" }));
 
-		expect(
-			screen.getByTestId("hero-level-card-ina-puerto-pilcomayo-pna"),
-		).toBeInTheDocument();
+		const hero = screen.getByTestId(
+			"hero-level-card-ina-puerto-pilcomayo-pna",
+		);
+		expect(hero).toBeInTheDocument();
+		expect(hero).toHaveTextContent("· Paraguay");
 		expect(screen.getByTestId("reference-comparator")).toBeInTheDocument();
 		expect(screen.getByTestId("reference-comparison")).toHaveTextContent(
 			"Faltan 1.12 m",
@@ -204,7 +206,10 @@ describe("RiverLevelsPanel reference comparator", () => {
 
 		const hero = screen.getByTestId("hero-level-card-ina-puerto-pilcomayo-sat");
 		expect(hero).toHaveTextContent("7.60 m");
-		expect(hero).toHaveTextContent("PNA sin dato: mostrando escala SAT");
+		expect(hero).toHaveTextContent("PNA S/D");
+		expect(hero.getAttribute("aria-label")).toContain(
+			"PNA sin dato, mostrando escala SAT",
+		);
 		expect(screen.getByTestId("reference-comparison")).toHaveTextContent(
 			"9.22 m",
 		);

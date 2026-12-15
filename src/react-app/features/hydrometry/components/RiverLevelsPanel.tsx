@@ -16,7 +16,6 @@ import {
 	formatMeters,
 	formatObservationShort,
 	formatObservationTime,
-	formatPeakMonthYear,
 	formatSignedMeters,
 } from "@/features/hydrometry/hydrometry.format";
 import type { HudExclusionRect } from "@/features/hydrometry/hydrometry.geometry";
@@ -241,6 +240,7 @@ function RiverLevelCard({
 function HeroLevelCard({
 	row,
 	isFallback,
+	contextRiver,
 	referenceMarks,
 	selectedMark,
 	onSelectReference,
@@ -248,6 +248,7 @@ function HeroLevelCard({
 }: {
 	row: RiverLevelRow;
 	isFallback: boolean;
+	contextRiver: RiverId;
 	referenceMarks: readonly HydrometryReferenceLevel[];
 	selectedMark: HydrometryReferenceLevel | undefined;
 	onSelectReference: (referenceId: string) => void;
@@ -282,13 +283,16 @@ function HeroLevelCard({
 	const referenceComparisonText =
 		referenceComparison === null || referenceComparison.deltaMeters === null
 			? isFallback
-				? "Referencia en escala PNA"
+				? "escala PNA"
 				: "Actual S/D"
 			: referenceComparison.state === "below"
 				? `Faltan ${formatMeters(Math.abs(referenceComparison.deltaMeters))}`
 				: referenceComparison.state === "above"
 					? `Superado por ${formatMeters(referenceComparison.deltaMeters)}`
 					: "Igualado";
+	const floodStatus = reading?.floodStatus ?? null;
+	const showFloodBadgeText =
+		floodStatus !== null && floodStatus !== "normal" && floodStatus !== "unknown";
 	const observedFullText = row.observedAt
 		? `medido el ${formatObservationTime(row.observedAt, row.observationTimePrecision ?? "instant")}`
 		: "sin medición";
@@ -316,19 +320,25 @@ function HeroLevelCard({
 				data-testid={`hero-level-card-${station.id}`}
 				aria-label={ariaLabel}
 				onClick={() => onSelectStation(station.id)}
-				className="flex w-full touch-manipulation flex-col gap-1 p-3 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted/80"
+				className="flex w-full touch-manipulation flex-col gap-1 px-2.5 py-2 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted/80"
 			>
-				<span className="flex items-start justify-between gap-2">
-					<span className="min-w-0">
-						<span className="block text-xs leading-tight text-muted-foreground">
-							{row.zoneLabel ?? "Acá, en Clorinda"} ·{" "}
-							{RIVER_LABELS[row.river]}
-						</span>
-						<span className="block text-sm leading-tight font-semibold text-foreground">
-							{row.displayName}
-						</span>
+				<span className="flex items-center justify-between gap-2">
+					<span className="min-w-0 text-sm leading-tight font-semibold text-foreground">
+						{row.displayName}
+						{contextRiver === "pilcomayo" && (
+							<span className="font-normal text-muted-foreground">
+								{" "}
+								· Paraguay
+							</span>
+						)}
+						{isFallback && (
+							<span className="font-medium text-amber-700 dark:text-amber-300">
+								{" "}
+								· PNA S/D
+							</span>
+						)}
 					</span>
-					<span className="flex shrink-0 items-center gap-1.5 pt-0.5">
+					<span className="flex shrink-0 items-center gap-1.5">
 						{syncMeta && (
 							<span
 								aria-hidden="true"
@@ -340,44 +350,43 @@ function HeroLevelCard({
 								)}
 							/>
 						)}
-						{floodMeta && (
-							<span
-								className={cn(
-									"inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium",
-									floodMeta.badgeClass,
-								)}
-							>
-								{floodMeta.label}
-							</span>
-						)}
+						{floodMeta &&
+							(showFloodBadgeText ? (
+								<span
+									className={cn(
+										"inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium",
+										floodMeta.badgeClass,
+									)}
+								>
+									{floodMeta.label}
+								</span>
+							) : (
+								<span
+									aria-hidden="true"
+									className="size-2 rounded-full"
+									style={{ backgroundColor: floodMeta.colorHex }}
+								/>
+							))}
 					</span>
 				</span>
 				<span className="flex flex-wrap items-end gap-x-2 gap-y-0.5">
-					<span className="text-3xl leading-none font-bold text-foreground tabular-nums">
+					<span className="text-2xl leading-none font-bold text-foreground tabular-nums">
 						{latestText}
 					</span>
-					<span className="flex items-center gap-1 pb-0.5 text-sm font-medium text-foreground">
+					<span className="flex items-center gap-1 pb-0.5 text-xs font-medium text-foreground tabular-nums">
 						<TrendDirectionIcon direction={dailyTrend.direction} />
-						{dailyDirectionLabel ?? "Sin variación en 24 h"}
+						{dailyDeltaText}
+					</span>
+					<span className="pb-0.5 text-xs leading-tight text-muted-foreground tabular-nums">
+						{observedText}
 					</span>
 				</span>
-				<span className="text-xs leading-tight text-muted-foreground tabular-nums">
-					{dailyDeltaText} · {observedText}
-				</span>
-				{isFallback && (
-					<span className="text-xs leading-tight font-medium text-amber-700 dark:text-amber-300">
-						PNA sin dato: mostrando escala SAT
-					</span>
-				)}
 			</button>
 			{referenceMarks.length > 0 && selectedMark && (
 				<div
-					className="space-y-2 border-t border-border px-3 py-2.5"
+					className="space-y-1.5 border-t border-border px-2.5 py-2"
 					data-testid="reference-comparator"
 				>
-					<span className="text-xs font-medium text-muted-foreground">
-						Referencia histórica
-					</span>
 					<div
 						role="group"
 						aria-label="Referencia histórica"
@@ -406,12 +415,11 @@ function HeroLevelCard({
 					</div>
 					<p
 						data-testid="reference-comparison"
-						className="flex items-center justify-between gap-2 rounded-xl bg-muted/70 px-3 py-2 text-xs tabular-nums"
+						className="flex items-center justify-between gap-2 text-xs tabular-nums"
 					>
-						<span className="text-muted-foreground">
-							{formatMeters(selectedMark.levelMeters)} ·{" "}
-							{formatPeakMonthYear(selectedMark.peakObservedAt)}
-							{isFallback ? " · escala PNA" : ""}
+						<span className="truncate text-muted-foreground">
+							{selectedMark.label} ·{" "}
+							{formatMeters(selectedMark.levelMeters)}
 						</span>
 						<span className="shrink-0 font-semibold text-foreground">
 							{referenceComparisonText}
@@ -440,6 +448,12 @@ function UpstreamLevelCard({
 		station.syncStatus === "stale" || station.syncStatus === "error"
 			? SYNC_STATUS_META[station.syncStatus]
 			: null;
+	const shortDeltaText =
+		trend?.deltaMeters != null
+			? `${formatSignedMeters(trend.deltaMeters, "—")} en 7 días`
+			: reading?.dailyDeltaMeters != null
+				? `${formatSignedMeters(reading.dailyDeltaMeters, "—")} en 24 h`
+				: null;
 	const observedFullText = row.observedAt
 		? `medido el ${formatObservationTime(row.observedAt, row.observationTimePrecision ?? "instant")}`
 		: "sin medición";
@@ -464,16 +478,14 @@ function UpstreamLevelCard({
 			data-testid={`upstream-card-${station.id}`}
 			aria-label={ariaLabel}
 			onClick={() => onSelectStation(station.id)}
-			className="flex w-full touch-manipulation flex-col gap-1 rounded-xl border border-border bg-card/80 p-3 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted/80"
+			className="flex w-full touch-manipulation flex-col gap-1 rounded-xl border border-border bg-card/80 px-2.5 py-2 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted/80"
 		>
-			<span className="flex items-start justify-between gap-2">
-				<span className="min-w-0">
-					<span className="block text-xs leading-tight text-muted-foreground">
-						Aguas arriba ahora
-					</span>
-					<span className="block text-sm leading-tight font-semibold text-foreground">
-						{row.displayName}
-					</span>
+			<span className="flex items-center justify-between gap-2">
+				<span className="min-w-0 truncate text-sm leading-tight font-semibold text-foreground">
+					<span className="font-normal text-muted-foreground">
+						Aguas arriba ·
+					</span>{" "}
+					{row.displayName}
 				</span>
 				<span className="flex shrink-0 items-center gap-1.5">
 					{syncMeta && (
@@ -488,9 +500,8 @@ function UpstreamLevelCard({
 						/>
 					)}
 					{trend?.floodRiseApproaching && (
-						<span className="flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
-							<IconWarning className="size-3.5" aria-hidden="true" />
-							Viene la crecida
+						<span className="text-amber-600 dark:text-amber-400">
+							<IconWarning className="size-4" aria-hidden="true" />
 						</span>
 					)}
 				</span>
@@ -499,21 +510,13 @@ function UpstreamLevelCard({
 				<span className="text-xl leading-none font-bold text-foreground tabular-nums">
 					{latestText}
 				</span>
-				<span className="flex items-center gap-1 pb-0.5 text-xs font-medium text-foreground">
+				<span className="flex items-center gap-1 pb-0.5 text-xs font-medium text-foreground tabular-nums">
 					<TrendDirectionIcon direction={trend?.trendDirection ?? null} />
-					{directionLabel}
+					{shortDeltaText ?? directionLabel}
 				</span>
-				{comparisonText && (
-					<span className="pb-0.5 text-xs text-muted-foreground tabular-nums">
-						{comparisonText}
-					</span>
-				)}
-			</span>
-			<span className="text-xs leading-tight text-muted-foreground tabular-nums">
-				{observedText}
-				{trend?.floodRiseApproaching
-					? " · Ojo: viene la crecida"
-					: null}
+				<span className="pb-0.5 text-xs leading-tight text-muted-foreground tabular-nums">
+					{observedText}
+				</span>
 			</span>
 		</button>
 	);
@@ -649,17 +652,7 @@ export function RiverLevelsList({
 					Sin datos de niveles por ahora.
 				</p>
 			) : (
-				<div className="space-y-3">
-					{heroRow && heroSelection && (
-						<HeroLevelCard
-							row={heroRow}
-							isFallback={heroSelection.isFallback}
-							referenceMarks={heroMarks}
-							selectedMark={selectedMark}
-							onSelectReference={setSelectedReferenceId}
-							onSelectStation={onSelectStation}
-						/>
-					)}
+				<div className="space-y-2">
 					<div
 						role="tablist"
 						aria-label="Ríos"
@@ -727,6 +720,17 @@ export function RiverLevelsList({
 									)}
 								>
 									<div className="space-y-2">
+										{isSelected && heroRow && heroSelection && (
+											<HeroLevelCard
+												row={heroRow}
+												isFallback={heroSelection.isFallback}
+												contextRiver={section.river}
+												referenceMarks={heroMarks}
+												selectedMark={selectedMark}
+												onSelectReference={setSelectedReferenceId}
+												onSelectStation={onSelectStation}
+											/>
+										)}
 										{upstreamRow && (
 											<UpstreamLevelCard
 												row={upstreamRow}
@@ -746,8 +750,8 @@ export function RiverLevelsList({
 													className="flex min-h-11 w-full touch-manipulation items-center justify-between gap-2 rounded-xl border border-border bg-muted/60 px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted"
 												>
 													{showAllMeasurements
-														? "Ver menos mediciones"
-														: `Ver más mediciones (${remainingRows.length})`}
+														? "Ver menos"
+														: `Ver más (${remainingRows.length})`}
 													{showAllMeasurements ? (
 														<IconExpandLess
 															className="size-5 shrink-0"
