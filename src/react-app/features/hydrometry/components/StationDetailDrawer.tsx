@@ -29,14 +29,20 @@ import {
 	SCALE_SYSTEM_LABELS,
 	SYNC_STATUS_META,
 } from "@/features/hydrometry/hydrometry.labels";
+import {
+	compareToReferenceLevel,
+	getReferenceLevelsForStation,
+} from "@/features/hydrometry/river-levels";
 import { cn } from "@/lib/utils";
 import {
 	getStationCatalogEntry,
+	type HydrometryReferenceLevel,
 	type HydrometryStationSnapshot,
 } from "../../../../shared/api";
 
 export interface StationDetailDrawerProps {
 	station: HydrometryStationSnapshot | null;
+	referenceLevels?: readonly HydrometryReferenceLevel[];
 	proxySourceStationName?: string | null;
 	onClose: () => void;
 	compact?: boolean;
@@ -44,6 +50,7 @@ export interface StationDetailDrawerProps {
 
 export function StationDetailDrawer({
 	station,
+	referenceLevels,
 	proxySourceStationName,
 	onClose,
 	compact = false,
@@ -69,7 +76,11 @@ export function StationDetailDrawer({
 				Boolean(proxySourceStationName ?? station.proxySourceStationId)),
 	);
 
-	const referenceLevels = [
+	const historicalMarks = station
+		? getReferenceLevelsForStation(referenceLevels, station.id)
+		: [];
+
+	const officialLevels = [
 		{ label: "Aguas bajas", value: lowWaterLevelMeters },
 		{ label: "Alerta", value: alertLevelMeters },
 		{ label: "Evacuación", value: evacuationLevelMeters },
@@ -380,7 +391,7 @@ export function StationDetailDrawer({
 												Niveles de referencia oficiales
 											</h3>
 											<dl className="grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
-												{referenceLevels.map((level) => (
+												{officialLevels.map((level) => (
 													<div
 														key={level.label}
 														className="rounded-xl border border-border bg-card p-2.5"
@@ -405,7 +416,7 @@ export function StationDetailDrawer({
 										Niveles de referencia oficiales
 									</h3>
 									<dl className="grid grid-cols-1 gap-2 text-center text-xs tabular-nums min-[360px]:grid-cols-3">
-										{referenceLevels.map((level) => (
+										{officialLevels.map((level) => (
 											<div
 												key={level.label}
 												className="rounded-xl border border-border bg-card p-2.5"
@@ -419,6 +430,41 @@ export function StationDetailDrawer({
 											</div>
 										))}
 									</dl>
+								</section>
+							)}
+
+							{historicalMarks.length > 0 && (
+								<section className="space-y-2">
+									<h3 className="text-sm font-semibold text-foreground">
+										Crecidas históricas
+									</h3>
+									<ul className="divide-y divide-border rounded-xl border border-border bg-card text-sm tabular-nums">
+										{historicalMarks.map((mark) => {
+											const comparison = compareToReferenceLevel(
+												reading?.levelMeters,
+												mark,
+											);
+											return (
+												<li
+													key={mark.id}
+													className="flex items-center justify-between gap-2 px-3 py-2"
+												>
+													<span className="font-medium text-foreground">
+														{mark.label}{" "}
+														<span className="font-normal text-muted-foreground">
+															{formatMeters(mark.levelMeters)}
+														</span>
+													</span>
+													<span className="font-semibold text-foreground">
+														{formatSignedMeters(
+															comparison.deltaMeters,
+															"S/D",
+														)}
+													</span>
+												</li>
+											);
+										})}
+									</ul>
 								</section>
 							)}
 

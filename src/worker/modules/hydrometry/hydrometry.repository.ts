@@ -7,6 +7,8 @@ import type {
 import { STATION_CATALOG_BY_ID } from "../../../shared/hydrometry";
 import type { Database } from "../../platform/cloudflare/db";
 import {
+	type HydrometryReferenceLevelRow,
+	hydrometryReferenceLevels,
 	type HydrometryStationRow,
 	hydrometryStations,
 	type HydrometrySyncRunStatus,
@@ -78,6 +80,13 @@ export function createHydrometryRepository(
 	return {
 		async getAllStationStates(): Promise<HydrometryStationRow[]> {
 			return db.select().from(hydrometryStations);
+		},
+
+		async getReferenceLevels(): Promise<HydrometryReferenceLevelRow[]> {
+			return db
+				.select()
+				.from(hydrometryReferenceLevels)
+				.orderBy(asc(hydrometryReferenceLevels.peakObservedAt));
 		},
 
 		async getSyncMetadata(): Promise<HydrometrySyncMetadata> {

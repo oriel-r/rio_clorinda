@@ -5,6 +5,7 @@ import {
 	real,
 	sqliteTable,
 	text,
+	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import {
 	AGENCY_IDS,
@@ -94,6 +95,31 @@ export const hydrometryTrendPoints = sqliteTable(
 export type HydrometryTrendPointRow = typeof hydrometryTrendPoints.$inferSelect;
 export type NewHydrometryTrendPointRow =
 	typeof hydrometryTrendPoints.$inferInsert;
+
+export const hydrometryReferenceLevels = sqliteTable(
+	"hydrometry_reference_levels",
+	{
+		id: text("id").primaryKey(),
+		stationId: text("station_id").notNull(),
+		label: text("label").notNull(),
+		levelMeters: real("level_meters").notNull(),
+		peakObservedAt: text("peak_observed_at").notNull(),
+		source: text("source").notNull(),
+		updatedAt: text("updated_at").notNull(),
+	},
+	(table) => [
+		index("hydrometry_reference_levels_station_id_idx").on(table.stationId),
+		uniqueIndex("hydrometry_reference_levels_station_label_idx").on(
+			table.stationId,
+			table.label,
+		),
+	],
+);
+
+export type HydrometryReferenceLevelRow =
+	typeof hydrometryReferenceLevels.$inferSelect;
+export type NewHydrometryReferenceLevelRow =
+	typeof hydrometryReferenceLevels.$inferInsert;
 
 export const hydrometrySyncRuns = sqliteTable(
 	"hydrometry_sync_runs",

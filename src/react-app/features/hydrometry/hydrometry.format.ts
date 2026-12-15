@@ -33,6 +33,12 @@ const SHORT_TIME_FORMATTER = new Intl.DateTimeFormat("es-AR", {
 	timeZone: "America/Argentina/Buenos_Aires",
 });
 
+const PEAK_MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat("es-AR", {
+	month: "short",
+	year: "numeric",
+	timeZone: "America/Argentina/Buenos_Aires",
+});
+
 function normalizeZero(value: number): number {
 	return Object.is(value, -0) ? 0 : value;
 }
@@ -108,6 +114,14 @@ export function formatObservationShort(
 		return day;
 	}
 	return `${day} · ${SHORT_TIME_FORMATTER.format(parsed)}`;
+}
+
+export function formatPeakMonthYear(isoUtc: string): string {
+	const parsed = new Date(isoUtc);
+	if (Number.isNaN(parsed.getTime())) {
+		return isoUtc;
+	}
+	return PEAK_MONTH_YEAR_FORMATTER.format(parsed).replace(/\.$/, "").trim();
 }
 
 export function formatObservationTime(

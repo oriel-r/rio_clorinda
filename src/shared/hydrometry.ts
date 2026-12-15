@@ -608,6 +608,18 @@ export type HydrometryUpstreamTrend = z.infer<
 	typeof hydrometryUpstreamTrendSchema
 >;
 
+export const hydrometryReferenceLevelSchema = z.strictObject({
+	id: nonBlankStringSchema,
+	stationId: nonBlankStringSchema,
+	label: nonBlankStringSchema,
+	levelMeters: z.number().finite(),
+	peakObservedAt: isoUtcDatetimeSchema,
+	source: nonBlankStringSchema,
+});
+export type HydrometryReferenceLevel = z.infer<
+	typeof hydrometryReferenceLevelSchema
+>;
+
 export const hydrometrySnapshotResponseSchema = z
 	.strictObject({
 		generatedAt: isoUtcDatetimeSchema,
@@ -617,6 +629,7 @@ export const hydrometrySnapshotResponseSchema = z
 		upstreamTrends: z
 			.array(hydrometryUpstreamTrendSchema)
 			.max(RIVER_IDS.length),
+		referenceLevels: z.array(hydrometryReferenceLevelSchema).default([]),
 	})
 	.superRefine((snapshot, ctx) => {
 		const seenStationIds = new Set<string>();
@@ -642,6 +655,26 @@ export const hydrometrySnapshotResponseSchema = z
 				});
 			} else {
 				seenTrendRivers.add(trend.river);
+			}
+		});
+
+		const seenReferenceIds = new Set<string>();
+		snapshot.referenceLevels.forEach((reference, index) => {
+			if (seenReferenceIds.has(reference.id)) {
+				ctx.addIssue({
+					code: "custom",
+					path: ["referenceLevels", index, "id"],
+					message: `Duplicate reference level id in snapshot: ${reference.id}`,
+				});
+			} else {
+				seenReferenceIds.add(reference.id);
+			}
+			if (!STATION_CATALOG_BY_ID.has(reference.stationId)) {
+				ctx.addIssue({
+					code: "custom",
+					path: ["referenceLevels", index, "stationId"],
+					message: `Unknown stationId in reference level: ${reference.stationId}`,
+				});
 			}
 		});
 	});

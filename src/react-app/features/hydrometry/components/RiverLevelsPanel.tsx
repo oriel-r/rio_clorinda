@@ -16,6 +16,7 @@ import {
 	formatMeters,
 	formatObservationShort,
 	formatObservationTime,
+	formatPeakMonthYear,
 	formatSignedMeters,
 } from "@/features/hydrometry/hydrometry.format";
 import type { HudExclusionRect } from "@/features/hydrometry/hydrometry.geometry";
@@ -27,11 +28,14 @@ import {
 } from "@/features/hydrometry/hydrometry.labels";
 import {
 	buildRiverLevelRows,
+	compareToReferenceLevel,
+	getReferenceLevelsForStation,
 	RIVER_LEVEL_SECTION_ORDER,
 	type RiverLevelRow,
 } from "@/features/hydrometry/river-levels";
 import { cn } from "@/lib/utils";
 import type {
+	HydrometryReferenceLevel,
 	HydrometryStationSnapshot,
 	HydrometryUpstreamTrend,
 	RiverId,
@@ -40,6 +44,7 @@ import type {
 
 export interface RiverLevelsPanelProps {
 	upstreamTrends: readonly HydrometryUpstreamTrend[];
+	referenceLevels?: readonly HydrometryReferenceLevel[];
 	stations?: readonly HydrometryStationSnapshot[];
 	isLoading: boolean;
 	isError: boolean;
@@ -79,6 +84,7 @@ function TrendDirectionIcon({
 
 export interface RiverLevelsListProps {
 	upstreamTrends: readonly HydrometryUpstreamTrend[];
+	referenceLevels?: readonly HydrometryReferenceLevel[];
 	stations?: readonly HydrometryStationSnapshot[];
 	isLoading: boolean;
 	isError: boolean;
@@ -214,6 +220,7 @@ function RiverLevelCard({
 
 export function RiverLevelsList({
 	upstreamTrends,
+	referenceLevels,
 	stations,
 	isLoading,
 	isError,
@@ -225,6 +232,9 @@ export function RiverLevelsList({
 }: RiverLevelsListProps) {
 	const [uncontrolledRiver, setUncontrolledRiver] = useState<RiverId>("paraguay");
 	const [transitionDirection, setTransitionDirection] = useState(1);
+	const [selectedReferenceId, setSelectedReferenceId] = useState<string | null>(
+		null,
+	);
 	const activeRiver = controlledRiver ?? uncontrolledRiver;
 	const tabsBaseId = useId().replace(/:/g, "");
 	const tabRefs = useRef(new Map<RiverId, HTMLButtonElement | null>());
@@ -248,6 +258,37 @@ export function RiverLevelsList({
 	const activeSection = sections.find(
 		(section) => section.river === effectiveRiver,
 	);
+
+	const anchorStationId = (referenceLevels ?? []).find((reference) =>
+		(stations ?? []).some(
+			(station) =>
+				station.id === reference.stationId && station.river === "paraguay",
+		),
+	)?.stationId;
+	const anchorMarks = anchorStationId
+		? getReferenceLevelsForStation(referenceLevels, anchorStationId)
+		: [];
+	const anchorStation = anchorStationId
+		? (stations ?? []).find((station) => station.id === anchorStationId)
+		: undefined;
+	const selectedMark =
+		anchorMarks.find((mark) => mark.id === selectedReferenceId) ??
+		anchorMarks[0];
+	const referenceComparison =
+		selectedMark && anchorStation
+			? compareToReferenceLevel(
+					anchorStation.reading?.levelMeters,
+					selectedMark,
+				)
+			: null;
+	const referenceComparisonText =
+		referenceComparison === null || referenceComparison.deltaMeters === null
+			? "Actual S/D"
+			: referenceComparison.state === "below"
+				? `Faltan ${formatMeters(Math.abs(referenceComparison.deltaMeters))}`
+				: referenceComparison.state === "above"
+					? `Superado por ${formatMeters(referenceComparison.deltaMeters)}`
+					: "Igualado";
 
 	const handleSelectRiver = (river: RiverId) => {
 		const availableRivers = RIVER_LEVEL_SECTION_ORDER.filter((candidate) =>
@@ -357,6 +398,52 @@ export function RiverLevelsList({
 						})}
 					</div>
 
+					{effectiveRiver === "paraguay" && selectedMark && (
+						<div className="space-y-2" data-testid="reference-comparator">
+							<span className="text-xs font-medium text-muted-foreground">
+								Referencia
+							</span>
+							<div
+								role="group"
+								aria-label="Referencia"
+								className="grid grid-cols-4 gap-1 rounded-full bg-muted p-1"
+							>
+								{anchorMarks.map((mark) => {
+									const isSelected = mark.id === selectedMark.id;
+									return (
+										<button
+											key={mark.id}
+											type="button"
+											data-testid={`reference-chip-${mark.label}`}
+											aria-pressed={isSelected}
+											onClick={() => setSelectedReferenceId(mark.id)}
+											className={cn(
+												"min-h-11 touch-manipulation rounded-full px-2 py-1.5 text-sm font-medium tabular-nums focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 motion-safe:transition-[color,background-color,box-shadow] motion-safe:duration-200",
+												isSelected
+													? "bg-background text-foreground shadow-sm"
+													: "text-muted-foreground hover:text-foreground",
+											)}
+										>
+											{mark.label}
+										</button>
+									);
+								})}
+							</div>
+							<p
+								data-testid="reference-comparison"
+								className="flex items-center justify-between gap-2 rounded-xl bg-muted/70 px-3 py-2 text-xs tabular-nums"
+							>
+								<span className="text-muted-foreground">
+									{formatMeters(selectedMark.levelMeters)} ·{" "}
+									{formatPeakMonthYear(selectedMark.peakObservedAt)}
+								</span>
+								<span className="shrink-0 font-semibold text-foreground">
+									{referenceComparisonText}
+								</span>
+							</p>
+						</div>
+					)}
+
 					<div className="relative grid">
 						{sections.map((section) => {
 							const isSelected = section.river === effectiveRiver;
@@ -405,6 +492,7 @@ export const UpstreamTrendList = RiverLevelsList;
 
 export function RiverLevelsPanel({
 	upstreamTrends,
+	referenceLevels,
 	stations,
 	isLoading,
 	isError,
@@ -532,6 +620,7 @@ export function RiverLevelsPanel({
 				>
 					<RiverLevelsList
 						upstreamTrends={upstreamTrends}
+						referenceLevels={referenceLevels}
 						stations={stations}
 						isLoading={isLoading}
 						isError={isError}
