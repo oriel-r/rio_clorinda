@@ -1,0 +1,107 @@
+import IconBolt from "~icons/material-symbols/electric-bolt-rounded";
+import IconFlood from "~icons/material-symbols/flood-rounded";
+import IconPin from "~icons/material-symbols/pin-drop-rounded";
+import IconTree from "~icons/material-symbols/park-rounded";
+import IconDonations from "~icons/material-symbols/volunteer-activism-rounded";
+import {
+	CREATABLE_MARKER_TYPES,
+	type CreatableMarkerType,
+	type MarkerType,
+} from "../../../shared/markers";
+
+export type MarkerTypeGroup = "hazard" | "aid";
+
+export interface MarkerTypeMeta {
+	id: MarkerType;
+	label: string;
+	hint: string;
+	group: MarkerTypeGroup | null;
+	groupLabel: string | null;
+	icon: typeof IconFlood;
+	colorHex: string;
+	descriptionPlaceholder: string;
+	badgeClass: string;
+}
+
+export const MARKER_GROUP_LABELS: Record<MarkerTypeGroup, string> = {
+	hazard: "Peligros",
+	aid: "Ayuda",
+};
+
+export const MARKER_TYPE_META: Record<MarkerType, MarkerTypeMeta> = {
+	"calle-inundada": {
+		id: "calle-inundada",
+		label: "Calle inundada",
+		hint: "Agua sobre la calle",
+		group: "hazard",
+		groupLabel: MARKER_GROUP_LABELS.hazard,
+		icon: IconFlood,
+		colorHex: "#2563eb",
+		descriptionPlaceholder: "Ej.: entre España y Sarmiento, no pasan autos",
+		badgeClass:
+			"border-blue-600/40 bg-blue-500/15 text-blue-950 dark:border-blue-400/40 dark:bg-blue-500/20 dark:text-blue-100",
+	},
+	"arbol-caido": {
+		id: "arbol-caido",
+		label: "Árbol caído",
+		hint: "Obstáculo en la vía",
+		group: "hazard",
+		groupLabel: MARKER_GROUP_LABELS.hazard,
+		icon: IconTree,
+		colorHex: "#b45309",
+		descriptionPlaceholder: "Ej.: bloquea media calzada",
+		badgeClass:
+			"border-amber-700/40 bg-amber-600/15 text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-100",
+	},
+	"poste-caido": {
+		id: "poste-caido",
+		label: "Poste caído",
+		hint: "Tendido eléctrico en el suelo",
+		group: "hazard",
+		groupLabel: MARKER_GROUP_LABELS.hazard,
+		icon: IconBolt,
+		colorHex: "#dc2626",
+		descriptionPlaceholder: "Ej.: cables en el suelo, no acercarse",
+		badgeClass:
+			"border-red-600/40 bg-red-500/15 text-red-950 dark:border-red-400/40 dark:bg-red-500/20 dark:text-red-100",
+	},
+	"punto-de-donaciones": {
+		id: "punto-de-donaciones",
+		label: "Punto de donaciones",
+		hint: "Ropa, alimentos y más",
+		group: "aid",
+		groupLabel: MARKER_GROUP_LABELS.aid,
+		icon: IconDonations,
+		colorHex: "#059669",
+		descriptionPlaceholder: "Ej.: reciben ropa y alimentos de 9 a 18 h",
+		badgeClass:
+			"border-emerald-600/40 bg-emerald-500/15 text-emerald-950 dark:border-emerald-400/40 dark:bg-emerald-500/20 dark:text-emerald-100",
+	},
+	"sin-clasificar": {
+		id: "sin-clasificar",
+		label: "Sin especificar",
+		hint: "Marcador anterior sin tipo",
+		group: null,
+		groupLabel: null,
+		icon: IconPin,
+		colorHex: "#71717a",
+		descriptionPlaceholder: "",
+		badgeClass:
+			"border-zinc-500/40 bg-zinc-500/15 text-zinc-950 dark:border-zinc-400/40 dark:bg-zinc-500/20 dark:text-zinc-100",
+	},
+};
+
+export const CREATABLE_MARKER_TYPE_META: MarkerTypeMeta[] =
+	CREATABLE_MARKER_TYPES.map((id) => MARKER_TYPE_META[id]);
+
+export function getMarkerTypeMeta(
+	type: MarkerType,
+): MarkerTypeMeta {
+	return MARKER_TYPE_META[type];
+}
+
+export function isCreatableMarkerType(
+	type: MarkerType,
+): type is CreatableMarkerType {
+	return type !== "sin-clasificar";
+}

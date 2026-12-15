@@ -8,6 +8,7 @@ import {
 	DrawerTitle,
 } from "@/components/ui/drawer";
 import { cn } from "@/lib/utils";
+import { getMarkerTypeMeta } from "@/features/markers/marker-types";
 import type { MarkerResponse } from "../../../../shared/markers";
 
 export interface MarkerDetailDrawerProps {
@@ -16,6 +17,19 @@ export interface MarkerDetailDrawerProps {
 	onDelete: (id: string) => void;
 	isDeleting?: boolean;
 	compact?: boolean;
+}
+
+function formatMarkerDate(iso: string): string {
+	const date = new Date(iso);
+	if (Number.isNaN(date.getTime())) {
+		return "";
+	}
+	return date.toLocaleString("es-AR", {
+		day: "numeric",
+		month: "short",
+		hour: "2-digit",
+		minute: "2-digit",
+	});
 }
 
 export function MarkerDetailDrawer({
@@ -32,6 +46,9 @@ export function MarkerDetailDrawer({
 		onClose();
 	};
 
+	const meta = marker ? getMarkerTypeMeta(marker.type) : null;
+	const Icon = meta?.icon;
+
 	return (
 		<Drawer
 			open={marker !== null}
@@ -47,15 +64,44 @@ export function MarkerDetailDrawer({
 			<DrawerContent
 				className={cn("flex flex-col gap-0", compact ? "max-w-none" : "sm:max-w-md")}
 			>
-				{marker && (
+				{marker && meta && Icon && (
 					<>
 						<DrawerHeader>
-							<DrawerTitle>Marcador</DrawerTitle>
+							<div className="flex items-center gap-3">
+								<span
+									className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-white shadow-sm"
+									style={{ backgroundColor: meta.colorHex }}
+									aria-hidden="true"
+								>
+									<Icon className="size-6" aria-hidden="true" />
+								</span>
+								<DrawerTitle>{meta.label}</DrawerTitle>
+							</div>
 							<DrawerDescription>
 								Arrastrá el punto en el mapa para moverlo.
 							</DrawerDescription>
 						</DrawerHeader>
-						<dl className="grid grid-cols-2 gap-3 px-4 text-sm">
+						<div className="px-4">
+							{meta.groupLabel && (
+								<span
+									className={cn(
+										"inline-flex rounded-full border px-2 py-0.5 text-xs font-medium",
+										meta.badgeClass,
+									)}
+								>
+									{meta.groupLabel}
+								</span>
+							)}
+							<p data-testid="marker-description" className="mt-3 text-sm">
+								{marker.description ?? (
+									<span className="text-muted-foreground">Sin descripción</span>
+								)}
+							</p>
+							<p className="mt-1 text-xs text-muted-foreground">
+								Agregado el {formatMarkerDate(marker.createdAt)}
+							</p>
+						</div>
+						<dl className="grid grid-cols-2 gap-3 px-4 pt-3 text-sm">
 							<dt className="text-muted-foreground">Latitud</dt>
 							<dd data-testid="marker-lat">{marker.lat.toFixed(6)}</dd>
 							<dt className="text-muted-foreground">Longitud</dt>

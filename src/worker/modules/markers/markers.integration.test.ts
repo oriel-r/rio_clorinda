@@ -8,7 +8,7 @@ import {
 } from "../../../shared/markers";
 
 const BASE = "http://example.com/api/markers";
-const IN_BOUNDS = { lng: -57.7, lat: -25.28 };
+const IN_BOUNDS = { lng: -57.7, lat: -25.28, type: "calle-inundada" } as const;
 
 function post(body: unknown) {
 	return exports.default.fetch(BASE, {
@@ -40,12 +40,44 @@ describe("markers API", () => {
 		expect(await list()).toEqual([]);
 	});
 
-	it("creates a marker and lists it", async () => {
-		const response = await post(IN_BOUNDS);
+	it("creates a marker with type and trimmed description, and lists it", async () => {
+		const response = await post({
+			...IN_BOUNDS,
+			description: "  Agua hasta la vereda  ",
+		});
 		expect(response.status).toBe(201);
 		const created = await response.json<MarkerResponse>();
-		expect(created).toMatchObject(IN_BOUNDS);
+		expect(created).toMatchObject({
+			...IN_BOUNDS,
+			description: "Agua hasta la vereda",
+		});
 		expect(await list()).toEqual([created]);
+	});
+
+	it("stores a blank description as null", async () => {
+		const response = await post({ ...IN_BOUNDS, description: "   " });
+		expect(response.status).toBe(201);
+		expect((await response.json<MarkerResponse>()).description).toBeNull();
+	});
+
+	it("rejects unknown, missing and legacy marker types", async () => {
+		for (const body of [
+			{ ...IN_BOUNDS, type: "otro" },
+			{ lng: IN_BOUNDS.lng, lat: IN_BOUNDS.lat },
+			{ ...IN_BOUNDS, type: "sin-clasificar" },
+		]) {
+			expect((await post(body)).status).toBe(400);
+		}
+		expect(await list()).toEqual([]);
+	});
+
+	it("rejects descriptions longer than 140 characters", async () => {
+		const response = await post({
+			...IN_BOUNDS,
+			description: "x".repeat(141),
+		});
+		expect(response.status).toBe(400);
+		expect(await list()).toEqual([]);
 	});
 
 	it("rejects coordinates outside Clorinda bounds", async () => {
@@ -107,8 +139,15 @@ describe("markers API", () => {
 		const now = new Date().toISOString();
 		const statements = Array.from({ length: MAX_ACTIVE_MARKERS }, () =>
 			env.DB.prepare(
-				"INSERT INTO markers (id, lng, lat, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-			).bind(crypto.randomUUID(), IN_BOUNDS.lng, IN_BOUNDS.lat, now, now),
+				"INSERT INTO markers (id, type, lng, lat, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+			).bind(
+				crypto.randomUUID(),
+				IN_BOUNDS.type,
+				IN_BOUNDS.lng,
+				IN_BOUNDS.lat,
+				now,
+				now,
+			),
 		);
 		await env.DB.batch(statements);
 

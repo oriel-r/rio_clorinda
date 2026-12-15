@@ -1,5 +1,6 @@
 import { Marker } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import IconAddLocation from "~icons/material-symbols/add-location-rounded";
 import { Button } from "@/components/ui/button";
 import { useMapStore } from "@/features/map";
 import {
@@ -12,6 +13,7 @@ import {
 	MARKERS_LAYER_ID,
 	markersToFeatureCollection,
 } from "@/features/markers/markers.layers";
+import { getMarkerTypeMeta } from "@/features/markers/marker-types";
 import {
 	useCreateMarker,
 	useDeleteMarker,
@@ -22,6 +24,7 @@ import {
 	getCurrentUserMarkerPosition,
 	UserLocationError,
 } from "@/features/markers/user-location";
+import { MarkerCreateSheet } from "@/features/markers/components/MarkerCreateSheet";
 import { MarkerDetailDrawer } from "@/features/markers/components/MarkerDetailDrawer";
 import { useMarkerPlacementStore } from "@/features/markers/marker-placement.store";
 import { useIsCompactViewport } from "@/lib/use-media-query";
@@ -31,22 +34,37 @@ import type {
 } from "../../../../shared/markers";
 
 const MARKER_CREATION_ZOOM = 16;
+const DRAFT_MARKER_ID = "__marker-draft__";
+const EPOCH_ISO = "1970-01-01T00:00:00.000Z";
 
 export function MarkersMapOverlay() {
 	const { data: markers } = useMarkers();
 	const createMutation = useCreateMarker();
-	const createMarkerAt = createMutation.mutate;
 	const moveMutation = useMoveMarker();
 	const deleteMutation = useDeleteMarker();
 	const isCompact = useIsCompactViewport();
 	const isPlacing = useMarkerPlacementStore((state) => state.isPlacing);
+	const draft = useMarkerPlacementStore((state) => state.draft);
 	const isLocatingUserLocation = useMarkerPlacementStore(
 		(state) => state.isLocatingUserLocation,
 	);
 	const locationError = useMarkerPlacementStore(
 		(state) => state.locationError,
 	);
-	const setPlacing = useMarkerPlacementStore((state) => state.setPlacing);
+	const locateNonce = useMarkerPlacementStore((state) => state.locateNonce);
+	const selectDraftType = useMarkerPlacementStore(
+		(state) => state.selectDraftType,
+	);
+	const backToTypePicker = useMarkerPlacementStore(
+		(state) => state.backToTypePicker,
+	);
+	const setDraftPosition = useMarkerPlacementStore(
+		(state) => state.setDraftPosition,
+	);
+	const requestLocation = useMarkerPlacementStore(
+		(state) => state.requestLocation,
+	);
+	const clearDraft = useMarkerPlacementStore((state) => state.clearDraft);
 	const setLocatingUserLocation = useMarkerPlacementStore(
 		(state) => state.setLocatingUserLocation,
 	);
@@ -72,7 +90,44 @@ export function MarkersMapOverlay() {
 		mapRef.current = map;
 	}, [map]);
 
+	const flyToPosition = useCallback((position: MarkerPosition) => {
+		const mapInstance = mapRef.current;
+		if (!mapInstance || typeof mapInstance.flyTo !== "function") {
+			return;
+		}
+		const currentZoom =
+			typeof mapInstance.getZoom === "function"
+				? mapInstance.getZoom()
+				: CLORINDA_DEFAULT_ZOOM;
+		mapInstance.flyTo({
+			center: [position.lng, position.lat],
+			zoom: Math.min(
+				CLORINDA_MAX_ZOOM,
+				Math.max(currentZoom, MARKER_CREATION_ZOOM),
+			),
+			duration: 600,
+		});
+	}, []);
+
 	const list = useMemo(() => markers ?? [], [markers]);
+
+	const displayedMarkers = useMemo<MarkerResponse[]>(() => {
+		if (!draft?.position) {
+			return list;
+		}
+		return [
+			...list,
+			{
+				id: DRAFT_MARKER_ID,
+				type: draft.type,
+				description: null,
+				lng: draft.position.lng,
+				lat: draft.position.lat,
+				createdAt: EPOCH_ISO,
+				updatedAt: EPOCH_ISO,
+			},
+		];
+	}, [draft, list]);
 
 	useEffect(() => {
 		registerLayer(createMarkersLayerDefinition([]));
@@ -80,75 +135,43 @@ export function MarkersMapOverlay() {
 	}, [registerLayer, unregisterLayer]);
 
 	useEffect(() => {
-		updateGeoJsonData(MARKERS_LAYER_ID, markersToFeatureCollection(list));
-	}, [list, updateGeoJsonData]);
+		updateGeoJsonData(MARKERS_LAYER_ID, markersToFeatureCollection(displayedMarkers));
+	}, [displayedMarkers, updateGeoJsonData]);
 
 	useEffect(() => {
 		if (!isPlacing) {
 			return;
 		}
-		const attempt = ++placementAttemptRef.current;
-		let settled = false;
-
-		const handleCreated = (created: MarkerResponse, shouldCenter: boolean) => {
-			const mapInstance = mapRef.current;
-			if (
-				shouldCenter &&
-				mapInstance &&
-				typeof mapInstance.flyTo === "function"
-			) {
-				const currentZoom =
-					typeof mapInstance.getZoom === "function"
-						? mapInstance.getZoom()
-						: CLORINDA_DEFAULT_ZOOM;
-				mapInstance.flyTo({
-					center: [created.lng, created.lat],
-					zoom: Math.min(
-						CLORINDA_MAX_ZOOM,
-						Math.max(currentZoom, MARKER_CREATION_ZOOM),
-					),
-					duration: 600,
-				});
-			}
-			setSelectedFeature({
-				layerId: MARKERS_LAYER_ID,
-				mapLayerId: MARKERS_CIRCLE_LAYER_ID,
-				lngLat: [created.lng, created.lat],
-				properties: { markerId: created.id },
-				featureId: created.id,
-			});
-		};
-
-		const createAtPosition = (
-			position: MarkerPosition,
-			shouldCenter: boolean,
-		) => {
-			if (settled) {
-				return;
-			}
-			settled = true;
-			setPlacing(false);
-			createMarkerAt(position, {
-				onSuccess: (created) => handleCreated(created, shouldCenter),
-			});
-		};
-
 		setMapClickInterceptor(([lng, lat]) => {
-			createAtPosition({ lng, lat }, false);
+			setDraftPosition({ lng, lat }, "map");
 		});
+		return () => {
+			setMapClickInterceptor(null);
+		};
+	}, [isPlacing, setDraftPosition, setMapClickInterceptor]);
+
+	const draftType = draft?.type ?? null;
+	const hasDraftPosition = draft?.position != null;
+
+	useEffect(() => {
+		if (!isPlacing || !draftType || hasDraftPosition) {
+			return;
+		}
+		const attempt = ++placementAttemptRef.current;
 
 		setLocatingUserLocation(true);
 		setLocationError(null);
 		getCurrentUserMarkerPosition()
 			.then((position) => {
-				if (settled || placementAttemptRef.current !== attempt) {
+				if (placementAttemptRef.current !== attempt) {
 					return;
 				}
 				setLocatingUserLocation(false);
-				createAtPosition(position, true);
+				setDraftPosition(position, "gps");
+				flyToPosition(position);
 			})
 			.catch((error: unknown) => {
-				if (settled || placementAttemptRef.current !== attempt) {
+				if (placementAttemptRef.current !== attempt) {
 					return;
 				}
 				setLocatingUserLocation(false);
@@ -161,19 +184,49 @@ export function MarkersMapOverlay() {
 
 		return () => {
 			placementAttemptRef.current += 1;
-			settled = true;
-			setMapClickInterceptor(null);
 			setLocatingUserLocation(false);
 		};
 	}, [
-		createMarkerAt,
+		draftType,
+		flyToPosition,
+		hasDraftPosition,
 		isPlacing,
+		locateNonce,
+		setDraftPosition,
 		setLocatingUserLocation,
 		setLocationError,
-		setMapClickInterceptor,
-		setPlacing,
-		setSelectedFeature,
 	]);
+
+	const handleSave = useCallback(
+		(descriptionText: string) => {
+			if (!draft?.type || !draft.position) {
+				return;
+			}
+			const position = draft.position;
+			const description = descriptionText.trim();
+			createMutation.mutate(
+				{
+					lng: position.lng,
+					lat: position.lat,
+					type: draft.type,
+					description: description ? description : undefined,
+				},
+				{
+					onSuccess: (created) => {
+						clearDraft();
+						setSelectedFeature({
+							layerId: MARKERS_LAYER_ID,
+							mapLayerId: MARKERS_CIRCLE_LAYER_ID,
+							lngLat: [created.lng, created.lat],
+							properties: { markerId: created.id },
+							featureId: created.id,
+						});
+					},
+				},
+			);
+		},
+		[clearDraft, createMutation, draft, setSelectedFeature],
+	);
 
 	const selectedMarker: MarkerResponse | null = useMemo(() => {
 		if (selectedFeature?.layerId !== MARKERS_LAYER_ID) {
@@ -186,12 +239,15 @@ export function MarkersMapOverlay() {
 	const selectedId = selectedMarker?.id ?? null;
 	const selectedLng = selectedMarker?.lng;
 	const selectedLat = selectedMarker?.lat;
+	const selectedColor = selectedMarker
+		? getMarkerTypeMeta(selectedMarker.type).colorHex
+		: "#e11d48";
 
 	useEffect(() => {
 		if (!map || !selectedId || selectedLng === undefined || selectedLat === undefined) {
 			return;
 		}
-		const handle = new Marker({ draggable: true, color: "#e11d48" })
+		const handle = new Marker({ draggable: true, color: selectedColor })
 			.setLngLat([selectedLng, selectedLat])
 			.addTo(map);
 		handle.on("dragend", () => {
@@ -201,7 +257,7 @@ export function MarkersMapOverlay() {
 		return () => {
 			handle.remove();
 		};
-	}, [map, selectedId, selectedLng, selectedLat, moveMutation]);
+	}, [map, selectedColor, selectedId, selectedLng, selectedLat, moveMutation]);
 
 	const handleClose = useCallback(
 		() => setSelectedFeature(null),
@@ -210,36 +266,35 @@ export function MarkersMapOverlay() {
 
 	return (
 		<>
-			<div
-				className={
-					isCompact
-						? "absolute inset-x-4 bottom-[calc(var(--mobile-bottom-bar-height,3.75rem)+env(safe-area-inset-bottom,0px)+1.5rem)] z-20 flex flex-col items-center gap-2"
-						: "absolute bottom-4 left-4 z-20 flex flex-col gap-2"
-				}
-			>
-				{!isCompact && (
-					<Button type="button" aria-pressed={isPlacing} onClick={togglePlacing}>
-						{isPlacing ? "Cancelar" : "Agregar marcador"}
+			{!isCompact && !isPlacing && (
+				<div className="absolute bottom-4 left-4 z-20">
+					<Button
+						type="button"
+						aria-pressed={isPlacing}
+						onClick={togglePlacing}
+						className="min-h-11 touch-manipulation"
+					>
+						<IconAddLocation className="size-5" aria-hidden="true" />
+						Agregar punto
 					</Button>
-				)}
-				{isPlacing && (
-					<p role="status" className="rounded bg-background/90 px-2 py-1 text-sm">
-						{isLocatingUserLocation
-							? "Obteniendo tu ubicación…"
-							: "Tocá el mapa para ubicar el marcador"}
-					</p>
-				)}
-				{isPlacing && locationError && (
-					<p role="alert" className="rounded bg-background/90 px-2 py-1 text-sm text-destructive">
-						{locationError}
-					</p>
-				)}
-				{createMutation.isError && (
-					<p role="alert" className="rounded bg-background/90 px-2 py-1 text-sm text-destructive">
-						{createMutation.error.message}
-					</p>
-				)}
-			</div>
+				</div>
+			)}
+			<MarkerCreateSheet
+				isPlacing={isPlacing}
+				draft={draft}
+				isLocatingUserLocation={isLocatingUserLocation}
+				locationError={locationError}
+				isSaving={createMutation.isPending}
+				saveError={
+					createMutation.isError ? createMutation.error.message : null
+				}
+				compact={isCompact}
+				onSelectType={selectDraftType}
+				onBackToTypePicker={backToTypePicker}
+				onLocateAgain={requestLocation}
+				onCancel={clearDraft}
+				onSave={handleSave}
+			/>
 			<MarkerDetailDrawer
 				marker={selectedMarker}
 				onClose={handleClose}

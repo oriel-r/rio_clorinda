@@ -35,8 +35,8 @@ vi.mock("maplibre-gl", () => ({
 vi.mock("@/lib/api", () => ({
 	listMarkers: vi.fn(),
 	createMarker: vi.fn(),
-	moveMarker: vi.fn(),
 	deleteMarker: vi.fn(),
+	moveMarker: vi.fn(),
 }));
 
 const CREATED_MARKER_ID = "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60";
@@ -125,18 +125,30 @@ function tapMapAt(lngLat: [number, number]) {
 	});
 }
 
+async function startPlacingAndPickType(typeName: RegExp) {
+	const user = userEvent.setup();
+	await user.click(screen.getByRole("button", { name: "Agregar punto" }));
+	const radio = await screen.findByRole("radio", { name: typeName });
+	await user.click(radio);
+	return user;
+}
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.mocked(listMarkers).mockResolvedValue({ markers: [] });
-	vi.mocked(createMarker).mockImplementation(async (position) => ({
+	vi.mocked(createMarker).mockImplementation(async (input) => ({
 		id: CREATED_MARKER_ID,
-		lng: position.lng,
-		lat: position.lat,
+		type: input.type,
+		description: input.description ?? null,
+		lng: input.lng,
+		lat: input.lat,
 		createdAt: "2026-12-14T00:00:00.000Z",
 		updatedAt: "2026-12-14T00:00:00.000Z",
 	}));
 	vi.mocked(moveMarker).mockImplementation(async (id, position) => ({
 		id,
+		type: "calle-inundada",
+		description: null,
 		lng: position.lng,
 		lat: position.lat,
 		createdAt: "2026-12-14T00:00:00.000Z",
@@ -154,68 +166,123 @@ beforeEach(() => {
 	});
 	useMarkerPlacementStore.setState({
 		isPlacing: false,
+		draft: null,
 		isLocatingUserLocation: false,
 		locationError: null,
+		locateNonce: 0,
 	});
 });
 
-describe("MarkersMapOverlay user location placement", () => {
-	it("creates the marker at the user location, centers the map and selects it", async () => {
+describe("MarkersMapOverlay typed draft creation", () => {
+	it("shows the type picker without creating anything or locating yet", async () => {
 		const getCurrentPosition = mockGeolocationSuccess(USER_POSITION);
 		const user = userEvent.setup();
 		renderOverlay();
 
-		await user.click(
-			screen.getByRole("button", { name: "Agregar marcador" }),
-		);
+		await user.click(screen.getByRole("button", { name: "Agregar punto" }));
+
+		expect(
+			await screen.findByRole("heading", { name: "¿Qué querés marcar?" }),
+		).toBeInTheDocument();
+		expect(getCurrentPosition).not.toHaveBeenCalled();
+		expect(createMarker).not.toHaveBeenCalled();
+		expect(useMarkerPlacementStore.getState().draft).toBeNull();
+	});
+
+	it("creates at the GPS draft only after saving, with trimmed description", async () => {
+		mockGeolocationSuccess(USER_POSITION);
+		renderOverlay();
+		const user = await startPlacingAndPickType(/Calle inundada/);
 
 		await waitFor(() => {
-			expect(createMarker).toHaveBeenCalledWith(USER_POSITION);
+			expect(useMarkerPlacementStore.getState().draft?.position).toEqual(
+				USER_POSITION,
+			);
 		});
-		expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+		expect(createMarker).not.toHaveBeenCalled();
+		expect(fakeMap.flyTo).toHaveBeenCalledWith({
+			center: [USER_POSITION.lng, USER_POSITION.lat],
+			zoom: 16,
+			duration: 600,
+		});
+
+		await user.type(
+			screen.getByLabelText(/Descripción breve/),
+			"  Agua alta  ",
+		);
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+
+		await waitFor(() => {
+			expect(createMarker).toHaveBeenCalledTimes(1);
+			expect(createMarker).toHaveBeenCalledWith({
+				...USER_POSITION,
+				type: "calle-inundada",
+				description: "Agua alta",
+			});
+		});
 		await waitFor(() => {
 			expect(useMapStore.getState().selectedFeature).toMatchObject({
 				layerId: MARKERS_LAYER_ID,
 				properties: { markerId: CREATED_MARKER_ID },
 			});
 		});
-		expect(fakeMap.flyTo).toHaveBeenCalledWith({
-			center: [USER_POSITION.lng, USER_POSITION.lat],
-			zoom: 16,
-			duration: 600,
-		});
 		expect(useMarkerPlacementStore.getState().isPlacing).toBe(false);
+		expect(useMarkerPlacementStore.getState().draft).toBeNull();
+	});
+
+	it("saves without a description when the field is left blank", async () => {
+		mockGeolocationSuccess(USER_POSITION);
+		renderOverlay();
+		const user = await startPlacingAndPickType(/Punto de donaciones/);
+
+		await waitFor(() => {
+			expect(
+				screen.getByRole("button", { name: "Guardar punto" }),
+			).toBeEnabled();
+		});
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+
+		await waitFor(() => {
+			expect(createMarker).toHaveBeenCalledWith({
+				...USER_POSITION,
+				type: "punto-de-donaciones",
+				description: undefined,
+			});
+		});
 	});
 
 	it("falls back to tapping the map when permission is denied", async () => {
 		mockGeolocationError(1);
-		const user = userEvent.setup();
 		renderOverlay();
-
-		await user.click(
-			screen.getByRole("button", { name: "Agregar marcador" }),
-		);
+		const user = await startPlacingAndPickType(/Árbol caído/);
 
 		expect(
 			await screen.findByText(/Permiso de ubicación denegado/),
 		).toBeInTheDocument();
 		expect(createMarker).not.toHaveBeenCalled();
 		expect(useMarkerPlacementStore.getState().isPlacing).toBe(true);
-		expect(screen.getByRole("status")).toHaveTextContent(
-			"Tocá el mapa para ubicar el marcador",
-		);
+		expect(
+			screen.getByRole("button", { name: "Guardar punto" }),
+		).toBeDisabled();
 
 		tapMapAt(TAP_POSITION);
 
 		await waitFor(() => {
+			expect(useMarkerPlacementStore.getState().draft).toMatchObject({
+				type: "arbol-caido",
+				position: { lng: TAP_POSITION[0], lat: TAP_POSITION[1] },
+				positionSource: "map",
+			});
+		});
+		expect(createMarker).not.toHaveBeenCalled();
+
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+		await waitFor(() => {
 			expect(createMarker).toHaveBeenCalledWith({
 				lng: TAP_POSITION[0],
 				lat: TAP_POSITION[1],
-			});
-		});
-		await waitFor(() => {
-			expect(useMapStore.getState().selectedFeature).toMatchObject({
-				properties: { markerId: CREATED_MARKER_ID },
+				type: "arbol-caido",
+				description: undefined,
 			});
 		});
 		expect(fakeMap.flyTo).not.toHaveBeenCalled();
@@ -223,34 +290,61 @@ describe("MarkersMapOverlay user location placement", () => {
 
 	it("falls back to tapping the map when the user is outside the marker bounds", async () => {
 		mockGeolocationSuccess({ lng: 0, lat: 0 });
-		const user = userEvent.setup();
 		renderOverlay();
-
-		await user.click(
-			screen.getByRole("button", { name: "Agregar marcador" }),
-		);
+		await startPlacingAndPickType(/Poste caído/);
 
 		expect(
 			await screen.findByText(/fuera de la zona del mapa/),
 		).toBeInTheDocument();
 		expect(createMarker).not.toHaveBeenCalled();
 		expect(useMarkerPlacementStore.getState().isPlacing).toBe(true);
+		expect(
+			screen.getByRole("button", { name: "Guardar punto" }),
+		).toBeDisabled();
 	});
 
-	it("does not create a marker when placement is cancelled while locating", async () => {
+	it("ignores a late GPS fix after the map was tapped, keeping the tapped draft", async () => {
 		const geolocation = mockDeferredGeolocation();
-		const user = userEvent.setup();
 		renderOverlay();
+		const user = await startPlacingAndPickType(/Calle inundada/);
 
-		await user.click(
-			screen.getByRole("button", { name: "Agregar marcador" }),
-		);
 		expect(screen.getByRole("status")).toHaveTextContent(
 			"Obteniendo tu ubicación…",
 		);
+		tapMapAt(TAP_POSITION);
 
+		act(() => {
+			geolocation.succeed(USER_POSITION);
+		});
+		await act(async () => {});
+
+		expect(useMarkerPlacementStore.getState().draft?.position).toEqual({
+			lng: TAP_POSITION[0],
+			lat: TAP_POSITION[1],
+		});
+
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+		await waitFor(() => {
+			expect(createMarker).toHaveBeenCalledTimes(1);
+			expect(createMarker).toHaveBeenCalledWith({
+				lng: TAP_POSITION[0],
+				lat: TAP_POSITION[1],
+				type: "calle-inundada",
+				description: undefined,
+			});
+		});
+		expect(fakeMap.flyTo).not.toHaveBeenCalled();
+	});
+
+	it("does not create a marker when cancelled while locating", async () => {
+		const geolocation = mockDeferredGeolocation();
+		renderOverlay();
+		await startPlacingAndPickType(/Calle inundada/);
+
+		const user = userEvent.setup();
 		await user.click(screen.getByRole("button", { name: "Cancelar" }));
 		expect(useMarkerPlacementStore.getState().isPlacing).toBe(false);
+		expect(useMarkerPlacementStore.getState().draft).toBeNull();
 
 		act(() => {
 			geolocation.succeed(USER_POSITION);
@@ -260,29 +354,62 @@ describe("MarkersMapOverlay user location placement", () => {
 		expect(createMarker).not.toHaveBeenCalled();
 	});
 
-	it("creates only once when the map is tapped while locating", async () => {
-		const geolocation = mockDeferredGeolocation();
-		const user = userEvent.setup();
+	it("keeps the draft and description when saving fails, then retries", async () => {
+		mockGeolocationSuccess(USER_POSITION);
+		vi.mocked(createMarker)
+			.mockRejectedValueOnce(new Error("Sin conexión"))
+			.mockImplementation(async (input) => ({
+				id: CREATED_MARKER_ID,
+				type: input.type,
+				description: input.description ?? null,
+				lng: input.lng,
+				lat: input.lat,
+				createdAt: "2026-12-14T00:00:00.000Z",
+				updatedAt: "2026-12-14T00:00:00.000Z",
+			}));
 		renderOverlay();
-
-		await user.click(
-			screen.getByRole("button", { name: "Agregar marcador" }),
-		);
-		tapMapAt(TAP_POSITION);
+		const user = await startPlacingAndPickType(/Calle inundada/);
 
 		await waitFor(() => {
-			expect(createMarker).toHaveBeenCalledTimes(1);
-			expect(createMarker).toHaveBeenCalledWith({
-				lng: TAP_POSITION[0],
-				lat: TAP_POSITION[1],
-			});
+			expect(
+				screen.getByRole("button", { name: "Guardar punto" }),
+			).toBeEnabled();
 		});
+		await user.type(screen.getByLabelText(/Descripción breve/), "Agua alta");
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
 
-		act(() => {
-			geolocation.succeed(USER_POSITION);
+		expect(await screen.findByText("Sin conexión")).toBeInTheDocument();
+		expect(useMarkerPlacementStore.getState().draft).toMatchObject({
+			type: "calle-inundada",
+			position: USER_POSITION,
 		});
-		await act(async () => {});
+		expect(screen.getByLabelText(/Descripción breve/)).toHaveValue("Agua alta");
 
-		expect(createMarker).toHaveBeenCalledTimes(1);
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+		await waitFor(() => {
+			expect(createMarker).toHaveBeenCalledTimes(2);
+		});
+		await waitFor(() => {
+			expect(useMarkerPlacementStore.getState().isPlacing).toBe(false);
+		});
+	});
+
+	it("goes back to the type picker from a draft without creating", async () => {
+		mockGeolocationSuccess(USER_POSITION);
+		renderOverlay();
+		const user = await startPlacingAndPickType(/Calle inundada/);
+
+		await waitFor(() => {
+			expect(useMarkerPlacementStore.getState().draft?.position).toEqual(
+				USER_POSITION,
+			);
+		});
+		await user.click(screen.getByRole("button", { name: "Cambiar" }));
+
+		expect(
+			await screen.findByRole("heading", { name: "¿Qué querés marcar?" }),
+		).toBeInTheDocument();
+		expect(useMarkerPlacementStore.getState().draft).toBeNull();
+		expect(createMarker).not.toHaveBeenCalled();
 	});
 });

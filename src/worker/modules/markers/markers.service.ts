@@ -1,4 +1,5 @@
 import {
+	type CreateMarkerBody,
 	MAX_ACTIVE_MARKERS,
 	type MarkerPosition,
 	type MarkerResponse,
@@ -16,6 +17,8 @@ export class MarkerLimitReachedError extends Error {
 function toResponse(marker: Marker): MarkerResponse {
 	return {
 		id: marker.id,
+		type: marker.type,
+		description: marker.description,
 		lng: marker.lng,
 		lat: marker.lat,
 		createdAt: marker.createdAt,
@@ -28,11 +31,11 @@ export function createMarkersService(repository: MarkersRepository) {
 		async list(): Promise<MarkerResponse[]> {
 			return (await repository.listActive()).map(toResponse);
 		},
-		async create(position: MarkerPosition): Promise<MarkerResponse> {
+		async create(input: CreateMarkerBody): Promise<MarkerResponse> {
 			if ((await repository.countActive()) >= MAX_ACTIVE_MARKERS) {
 				throw new MarkerLimitReachedError();
 			}
-			return toResponse(await repository.create(position));
+			return toResponse(await repository.create(input));
 		},
 		async move(
 			id: string,

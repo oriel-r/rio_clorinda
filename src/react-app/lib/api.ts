@@ -11,6 +11,7 @@ import {
 	systemSettingResponseSchema,
 } from "../../shared/api";
 import {
+	type CreateMarkerBody,
 	type MarkerListResponse,
 	type MarkerPosition,
 	type MarkerResponse,
@@ -96,11 +97,11 @@ export function listMarkers(signal?: AbortSignal): Promise<MarkerListResponse> {
 	return fetchJson("/api/markers", markerListResponseSchema, { signal });
 }
 
-export function createMarker(position: MarkerPosition): Promise<MarkerResponse> {
+export function createMarker(input: CreateMarkerBody): Promise<MarkerResponse> {
 	return fetchJson("/api/markers", markerResponseSchema, {
 		method: "POST",
 		headers: JSON_HEADERS,
-		body: JSON.stringify(position),
+		body: JSON.stringify(input),
 	});
 }
 
