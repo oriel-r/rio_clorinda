@@ -5,15 +5,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	createMarker,
 	requestPresignedUploads,
+	updateMarkerStatus,
 	uploadImageToR2,
 } from "@/lib/api";
-import { useCreateMarker } from "./use-markers";
+import { useCreateMarker, useUpdateMarkerStatus } from "./use-markers";
 
 vi.mock("@/lib/api", () => ({
 	listMarkers: vi.fn(),
 	createMarker: vi.fn(),
 	deleteMarker: vi.fn(),
 	moveMarker: vi.fn(),
+	updateMarkerStatus: vi.fn(),
 	requestPresignedUploads: vi.fn(),
 	uploadImageToR2: vi.fn(),
 }));
@@ -22,6 +24,7 @@ const PENDING_KEY = "pending/7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60.webp";
 const CREATED = {
 	id: "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f61",
 	type: "calle-inundada" as const,
+	status: "active" as const,
 	description: null,
 	lng: -57.71,
 	lat: -25.29,
@@ -139,5 +142,33 @@ describe("useCreateMarker with photos", () => {
 		).rejects.toThrow("No se pudo subir la foto");
 
 		expect(createMarker).not.toHaveBeenCalled();
+	});
+});
+
+describe("useUpdateMarkerStatus", () => {
+	it("patches the marker status through the API", async () => {
+		vi.mocked(updateMarkerStatus).mockResolvedValue({
+			...CREATED,
+			status: "resolved",
+		});
+		const queryClient = new QueryClient({
+			defaultOptions: {
+				queries: { retry: false },
+				mutations: { retry: false },
+			},
+		});
+		const wrapper = ({ children }: { children: ReactNode }) =>
+			createElement(QueryClientProvider, { client: queryClient }, children);
+		const { result } = renderHook(() => useUpdateMarkerStatus(), { wrapper });
+
+		await waitFor(async () => {
+			await result.current.mutateAsync({
+				id: CREATED.id,
+				status: "resolved",
+			});
+		});
+
+		expect(updateMarkerStatus).toHaveBeenCalledWith(CREATED.id, "resolved");
+		expect(result.current.data?.status).toBe("resolved");
 	});
 });

@@ -23,6 +23,7 @@ import {
 	useDeleteMarker,
 	useMarkers,
 	useMoveMarker,
+	useUpdateMarkerStatus,
 } from "@/features/markers/use-markers";
 import {
 	getCurrentUserMarkerPosition,
@@ -46,6 +47,7 @@ export function MarkersMapOverlay() {
 	const createMutation = useCreateMarker();
 	const moveMutation = useMoveMarker();
 	const deleteMutation = useDeleteMarker();
+	const statusMutation = useUpdateMarkerStatus();
 	const isCompact = useIsCompactViewport();
 	const isPlacing = useMarkerPlacementStore((state) => state.isPlacing);
 	const draft = useMarkerPlacementStore((state) => state.draft);
@@ -124,6 +126,7 @@ export function MarkersMapOverlay() {
 			{
 				id: DRAFT_MARKER_ID,
 				type: draft.type,
+				status: "active",
 				description: null,
 				lng: draft.position.lng,
 				lat: draft.position.lat,
@@ -263,6 +266,7 @@ export function MarkersMapOverlay() {
 	}, [list, selectedFeature]);
 
 	const selectedId = selectedMarker?.id ?? null;
+	const selectedStatus = selectedMarker?.status ?? null;
 	const selectedLng = selectedMarker?.lng;
 	const selectedLat = selectedMarker?.lat;
 	const selectedMeta = selectedMarker
@@ -273,6 +277,7 @@ export function MarkersMapOverlay() {
 		if (
 			!map ||
 			!selectedId ||
+			selectedStatus !== "active" ||
 			!selectedMeta ||
 			selectedLng === undefined ||
 			selectedLat === undefined
@@ -300,7 +305,15 @@ export function MarkersMapOverlay() {
 		return () => {
 			handle.remove();
 		};
-	}, [map, selectedId, selectedLng, selectedLat, selectedMeta, moveMutation]);
+	}, [
+		map,
+		selectedId,
+		selectedStatus,
+		selectedLng,
+		selectedLat,
+		selectedMeta,
+		moveMutation,
+	]);
 
 	const handleClose = useCallback(
 		() => setSelectedFeature(null),
@@ -343,6 +356,13 @@ export function MarkersMapOverlay() {
 				onClose={handleClose}
 				onDelete={(id) => deleteMutation.mutate(id)}
 				isDeleting={deleteMutation.isPending}
+				onStatusChange={(id, status) =>
+					statusMutation.mutate({ id, status })
+				}
+				isUpdatingStatus={statusMutation.isPending}
+				statusError={
+					statusMutation.isError ? statusMutation.error.message : null
+				}
 				compact={isCompact}
 			/>
 		</>

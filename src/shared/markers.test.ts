@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
 	createMarkerBodySchema,
+	isHazardMarkerType,
 	MAX_MARKER_DESCRIPTION_LENGTH,
 	markerResponseSchema,
+	updateMarkerBodySchema,
 } from "./markers";
 
 const POSITION = { lng: -57.7, lat: -25.28 };
@@ -117,10 +119,53 @@ describe("createMarkerBodySchema images", () => {
 	});
 });
 
+describe("updateMarkerBodySchema", () => {
+	it("accepts position-only, status-only and combined patches", () => {
+		expect(updateMarkerBodySchema.safeParse(POSITION).success).toBe(true);
+		expect(
+			updateMarkerBodySchema.safeParse({ status: "resolved" }).success,
+		).toBe(true);
+		expect(
+			updateMarkerBodySchema.safeParse({ status: "active" }).success,
+		).toBe(true);
+		expect(
+			updateMarkerBodySchema.safeParse({ ...POSITION, status: "resolved" })
+				.success,
+		).toBe(true);
+	});
+
+	it("rejects empty patches, half positions and unknown statuses", () => {
+		expect(updateMarkerBodySchema.safeParse({}).success).toBe(false);
+		expect(updateMarkerBodySchema.safeParse({ lng: POSITION.lng }).success).toBe(
+			false,
+		);
+		expect(updateMarkerBodySchema.safeParse({ lat: POSITION.lat }).success).toBe(
+			false,
+		);
+		expect(
+			updateMarkerBodySchema.safeParse({ status: "otro" }).success,
+		).toBe(false);
+		expect(
+			updateMarkerBodySchema.safeParse({ lng: 0, lat: 0 }).success,
+		).toBe(false);
+	});
+});
+
+describe("isHazardMarkerType", () => {
+	it("classifies hazard, aid and legacy types", () => {
+		expect(isHazardMarkerType("calle-inundada")).toBe(true);
+		expect(isHazardMarkerType("arbol-caido")).toBe(true);
+		expect(isHazardMarkerType("poste-caido")).toBe(true);
+		expect(isHazardMarkerType("punto-de-donaciones")).toBe(false);
+		expect(isHazardMarkerType("sin-clasificar")).toBe(false);
+	});
+});
+
 describe("markerResponseSchema", () => {
 	it("requires a type and allows a null description", () => {
 		const base = {
 			id: crypto.randomUUID(),
+			status: "active" as const,
 			lng: POSITION.lng,
 			lat: POSITION.lat,
 			createdAt: "2026-12-14T00:00:00.000Z",
@@ -133,12 +178,24 @@ describe("markerResponseSchema", () => {
 		expect(
 			markerResponseSchema.safeParse({ ...base, description: null }).success,
 		).toBe(false);
+		expect(
+			markerResponseSchema.safeParse({
+				id: base.id,
+				type: "calle-inundada",
+				description: null,
+				lng: base.lng,
+				lat: base.lat,
+				createdAt: base.createdAt,
+				updatedAt: base.updatedAt,
+			}).success,
+		).toBe(false);
 	});
 
 	it("defaults images to an empty array for legacy responses", () => {
 		const parsed = markerResponseSchema.parse({
 			id: crypto.randomUUID(),
 			type: "calle-inundada",
+			status: "active",
 			description: null,
 			lng: POSITION.lng,
 			lat: POSITION.lat,

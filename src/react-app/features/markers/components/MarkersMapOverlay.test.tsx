@@ -12,6 +12,7 @@ import {
 	listMarkers,
 	moveMarker,
 	requestPresignedUploads,
+	updateMarkerStatus,
 	uploadImageToR2,
 } from "@/lib/api";
 import { MarkersMapOverlay } from "./MarkersMapOverlay";
@@ -46,6 +47,7 @@ vi.mock("@/lib/api", () => ({
 	createMarker: vi.fn(),
 	deleteMarker: vi.fn(),
 	moveMarker: vi.fn(),
+	updateMarkerStatus: vi.fn(),
 	requestPresignedUploads: vi.fn(),
 	uploadImageToR2: vi.fn(),
 }));
@@ -179,6 +181,7 @@ beforeEach(() => {
 	vi.mocked(createMarker).mockImplementation(async (input) => ({
 		id: CREATED_MARKER_ID,
 		type: input.type,
+		status: "active",
 		description: input.description ?? null,
 		lng: input.lng,
 		lat: input.lat,
@@ -189,6 +192,7 @@ beforeEach(() => {
 	vi.mocked(moveMarker).mockImplementation(async (id, position) => ({
 		id,
 		type: "calle-inundada",
+		status: "active",
 		description: null,
 		lng: position.lng,
 		lat: position.lat,
@@ -197,6 +201,17 @@ beforeEach(() => {
 		images: [],
 	}));
 	vi.mocked(deleteMarker).mockResolvedValue(undefined);
+	vi.mocked(updateMarkerStatus).mockImplementation(async (id, status) => ({
+		id,
+		type: "calle-inundada",
+		status,
+		description: null,
+		lng: -57.7,
+		lat: -25.28,
+		createdAt: "2026-12-14T00:00:00.000Z",
+		updatedAt: "2026-12-14T00:00:00.000Z",
+		images: [],
+	}));
 
 	fakeMap = {
 		flyTo: vi.fn(),
@@ -439,6 +454,7 @@ describe("MarkersMapOverlay typed draft creation", () => {
 			.mockImplementation(async (input) => ({
 				id: CREATED_MARKER_ID,
 				type: input.type,
+				status: "active",
 				description: input.description ?? null,
 				lng: input.lng,
 				lat: input.lat,

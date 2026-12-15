@@ -21,7 +21,7 @@ export function createMarkersModule(options: MarkersModuleOptions) {
 	return {
 		list: service.list,
 		create: service.create,
-		move: service.move,
+		update: service.update,
 		remove: service.remove,
 		getImageContent: service.getImageContent,
 	};

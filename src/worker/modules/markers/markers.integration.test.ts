@@ -64,6 +64,7 @@ describe("markers API", () => {
 		const created = await response.json<MarkerResponse>();
 		expect(created).toMatchObject({
 			...IN_BOUNDS,
+			status: "active",
 			description: "Agua hasta la vereda",
 		});
 		expect(await list()).toEqual([created]);
@@ -117,6 +118,57 @@ describe("markers API", () => {
 			id: created.id,
 			...target,
 		});
+	});
+
+	it("resolves and reactivates a hazard marker through PATCH status", async () => {
+		const created = await (await post(IN_BOUNDS)).json<MarkerResponse>();
+
+		const resolved = await patch(created.id, { status: "resolved" });
+		expect(resolved.status).toBe(200);
+		expect(await resolved.json<MarkerResponse>()).toMatchObject({
+			id: created.id,
+			status: "resolved",
+		});
+		expect(await list()).toMatchObject([{ id: created.id, status: "resolved" }]);
+
+		const reactivated = await patch(created.id, { status: "active" });
+		expect(reactivated.status).toBe(200);
+		expect(await reactivated.json<MarkerResponse>()).toMatchObject({
+			id: created.id,
+			status: "active",
+		});
+	});
+
+	it("rejects status changes for non-hazard markers", async () => {
+		const donation = await (
+			await post({ ...IN_BOUNDS, type: "punto-de-donaciones" })
+		).json<MarkerResponse>();
+		const response = await patch(donation.id, { status: "resolved" });
+		expect(response.status).toBe(400);
+		expect(await response.json<ApiErrorResponse>()).toMatchObject({
+			error: "Invalid marker status",
+		});
+
+		const legacyId = crypto.randomUUID();
+		const now = new Date().toISOString();
+		await env.DB.prepare(
+			"INSERT INTO markers (id, type, lng, lat, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+		)
+			.bind(legacyId, "sin-clasificar", IN_BOUNDS.lng, IN_BOUNDS.lat, now, now)
+			.run();
+		expect((await patch(legacyId, { status: "resolved" })).status).toBe(400);
+	});
+
+	it("returns 404 when changing the status of an unknown marker", async () => {
+		const response = await patch(crypto.randomUUID(), { status: "resolved" });
+		expect(response.status).toBe(404);
+	});
+
+	it("rejects empty and half-position PATCH bodies", async () => {
+		const created = await (await post(IN_BOUNDS)).json<MarkerResponse>();
+		expect((await patch(created.id, {})).status).toBe(400);
+		expect((await patch(created.id, { lng: IN_BOUNDS.lng })).status).toBe(400);
+		expect((await patch(created.id, { lat: IN_BOUNDS.lat })).status).toBe(400);
 	});
 
 	it("returns 404 when moving an unknown marker", async () => {
