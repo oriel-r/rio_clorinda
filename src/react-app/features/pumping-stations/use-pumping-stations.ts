@@ -3,6 +3,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
+import { useIsRealtimeConnected } from "@/features/realtime/realtime.store";
 import {
 	listPumpingStationHistory,
 	listPumpingStations,
@@ -14,16 +15,20 @@ import type { PumpingStationStatus } from "../../../shared/pumping-stations";
 export const PUMPING_STATIONS_QUERY_KEY = ["pumping-stations"] as const;
 export const PUMPING_STATIONS_REFETCH_INTERVAL_MS = 60_000;
 export const PUMPING_STATIONS_REFETCH_INTERVAL_CONSTRAINED_MS = 5 * 60_000;
+export const PUMPING_STATIONS_SAFETY_REFETCH_INTERVAL_MS = 15 * 60_000;
 
 export function usePumpingStations() {
 	const { constrained } = useConstrainedConnection();
+	const realtimeConnected = useIsRealtimeConnected();
 	return useQuery({
 		queryKey: PUMPING_STATIONS_QUERY_KEY,
 		queryFn: ({ signal }) => listPumpingStations(signal),
 		select: (data) => data.pumpingStations,
-		refetchInterval: constrained
-			? PUMPING_STATIONS_REFETCH_INTERVAL_CONSTRAINED_MS
-			: PUMPING_STATIONS_REFETCH_INTERVAL_MS,
+		refetchInterval: realtimeConnected
+			? PUMPING_STATIONS_SAFETY_REFETCH_INTERVAL_MS
+			: constrained
+				? PUMPING_STATIONS_REFETCH_INTERVAL_CONSTRAINED_MS
+				: PUMPING_STATIONS_REFETCH_INTERVAL_MS,
 	});
 }
 

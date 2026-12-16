@@ -39,6 +39,10 @@ import {
 	type PresignedUploadResponseItem,
 	presignedUploadResponseSchema,
 } from "../../shared/media";
+import {
+	REALTIME_FORCE_NETWORK_HEADER,
+	REALTIME_FORCE_NETWORK_HEADER_VALUE,
+} from "../../shared/realtime";
 
 export class ApiClientError extends Error {
 	readonly status: number;
@@ -156,20 +160,44 @@ export function upsertSystemSetting(
 	);
 }
 
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
+export interface ApiReadOptions {
+	/** Skip Workbox NetworkFirst cache fallback for this authoritative refresh. */
+	bypassServiceWorkerCache?: boolean;
+}
+
+function buildReadInit(
+	signal?: AbortSignal,
+	options?: ApiReadOptions,
+): RequestInit {
+	const init: RequestInit = { signal };
+	if (options?.bypassServiceWorkerCache) {
+		init.headers = {
+			[REALTIME_FORCE_NETWORK_HEADER]: REALTIME_FORCE_NETWORK_HEADER_VALUE,
+		};
+	}
+	return init;
+}
+
 export function getHydrometrySnapshot(
 	signal?: AbortSignal,
+	options?: ApiReadOptions,
 ): Promise<HydrometrySnapshotResponse> {
 	return fetchJson(
 		"/api/hydrometry/snapshot",
 		hydrometrySnapshotResponseSchema,
-		{ signal },
+		buildReadInit(signal, options),
 	);
 }
 
-const JSON_HEADERS = { "Content-Type": "application/json" };
-
-export function listMarkers(signal?: AbortSignal): Promise<MarkerListResponse> {
-	return fetchJson("/api/markers", markerListResponseSchema, { signal });
+export function listMarkers(
+	signal?: AbortSignal,
+	options?: ApiReadOptions,
+): Promise<MarkerListResponse> {
+	return fetchJson("/api/markers", markerListResponseSchema, {
+		...buildReadInit(signal, options),
+	});
 }
 
 export function preflightMarker(
@@ -236,20 +264,24 @@ export function updateMarkerStatus(
 
 export function listPumpingStations(
 	signal?: AbortSignal,
+	options?: ApiReadOptions,
 ): Promise<PumpingStationListResponse> {
-	return fetchJson("/api/pumping-stations", pumpingStationListResponseSchema, {
-		signal,
-	});
+	return fetchJson(
+		"/api/pumping-stations",
+		pumpingStationListResponseSchema,
+		{ ...buildReadInit(signal, options) },
+	);
 }
 
 export function listPumpingStationHistory(
 	id: string,
 	signal?: AbortSignal,
+	options?: ApiReadOptions,
 ): Promise<PumpingStationHistoryResponse> {
 	return fetchJson(
 		`/api/pumping-stations/${encodeURIComponent(id)}/history`,
 		pumpingStationHistoryResponseSchema,
-		{ signal },
+		{ ...buildReadInit(signal, options) },
 	);
 }
 

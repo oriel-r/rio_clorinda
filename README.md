@@ -8,7 +8,7 @@ Aplicación web full-stack construida sobre **Cloudflare Workers**, **D1 (SQLite
 ## Stack tecnológico
 
 - **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, React Router, TanStack Query, Zustand, Base UI / shadcn
-- **Backend / Edge:** Cloudflare Workers, Hono, Zod (`@hono/zod-validator`)
+- **Backend / Edge:** Cloudflare Workers, Durable Objects (WebSockets con Hibernation API), Hono, Zod (`@hono/zod-validator`)
 - **Base de datos:** Cloudflare D1 + Drizzle ORM / Drizzle Kit
 - **Testing y calidad:** Vitest (`worker` con `@cloudflare/vitest-plugin`, `react-app` con `jsdom`, `shared` con `node`), ESLint, TypeScript `tsc -b`
 - **Gestor de paquetes:** `pnpm` (v12+)
@@ -199,10 +199,19 @@ La app es una Progressive Web App instalable desde el navegador (Android/Chrome,
 
 - En la **primera apertura** se muestra un banner que recomienda la instalación; también se puede instalar desde **Ajustes → Instalar app**.
 - En **Android/Chrome y desktop**, el botón dispara el diálogo nativo de instalación. En **iOS**, el banner y Ajustes indican los pasos manuales (*Compartir → Agregar a pantalla de inicio*); la app arranca en modo standalone, sin la chrome del navegador.
-- `vite-plugin-pwa` (Workbox, modo `generateSW`) precachea el app shell y cachea en runtime solo los `GET /api/hydrometry/snapshot` y `GET /api/markers` (NetworkFirst, con fallback offline). Las mutaciones nunca se cachean.
+- `vite-plugin-pwa` (Workbox, modo `generateSW`) precachea el app shell y cachea en runtime solo los `GET /api/hydrometry/snapshot`, `GET /api/markers` y `GET /api/pumping-stations` (NetworkFirst, con fallback offline). Las mutaciones nunca se cachean.
 - El **mapa no funciona offline**: las tiles PMTiles (R2) y los glyphs/sprites se siguen pidiendo a la red. Sin conexión se ven los últimos datos hidrométricos cacheados, pero el fondo del mapa queda vacío.
 - Cuando hay una versión nueva, la app muestra un aviso para recargar. Como el navegador solo busca novedades al abrir la app, el chequeo se fuerza periódicamente mientras está visible y al volver a primer plano (con un mínimo de 60 s entre chequeos), para que el aviso aparezca sin cerrar y reabrir. El service worker (`/sw.js`) se sirve sin caché HTTP para no quedar atrapado en versiones viejas (ver `public/_headers`).
 - Los iconos PNG se generan desde `public/favicon.svg` con `pnpm pwa:icons` (script `scripts/generate-pwa-icons.mjs`).
+
+## Actualizaciones en tiempo real
+
+La app usa un único Durable Object (`RealtimeHub`, binding `REALTIME`, objeto `"public"`) para avisar cambios de `markers`, `pumping-stations` y `hydrometry` por WebSocket (`/api/realtime/ws`). Los cambios se publican **después de confirmar la escritura en D1** (API, cola de moderación y cron), pero son *best-effort*: si el Durable Object no responde, las lecturas y escrituras REST/D1 siguen funcionando igual.
+
+- El servidor usa la **Hibernation API** (`ctx.acceptWebSocket` / `ctx.getWebSockets`, sin estado en memoria, timers propios ni almacenamiento) y solo envía avisos livianos `{ v: 1, type: "change", resource, at }`; nunca envía datos de negocio ni payloads pesados. El cliente no envía heartbeats y solo refresca las consultas activas de TanStack Query, con *debounce* de eventos y resincronización al reconectar.
+- El cliente no abre el WebSocket si está offline, la pestaña está oculta, `Save-Data` está activo o la conexión reporta `2g`/`slow-2g`; pausa la conexión al ocultar la pestaña o salir de la página y usa backoff exponencial con jitter y un cortador de circuito tras fallas rápidas. Si no hay tiempo real, se mantiene el polling REST de respaldo (y el caché NetworkFirst del service worker); si está conectado, el polling baja a un chequeo de seguridad de 15 minutos.
+- Los refrescos disparados por tiempo real envían el header `x-clorinda-realtime-sync: 1`, que una regla Workbox `NetworkOnly` anterior a `NetworkFirst` usa para esquivar el caché del service worker y traer datos autoritativos. Las lecturas normales, el modo offline y las actualizaciones de la PWA no cambian.
+- La migración del Durable Object (`v1`, clase SQLite `RealtimeHub`) viaja en `wrangler.jsonc` y `wrangler.prod.example.jsonc`; `wrangler deploy` la aplica al desplegar.
 
 ## Contribuir
 

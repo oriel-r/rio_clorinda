@@ -99,6 +99,9 @@ export const markersRouter = new Hono<AppEnv>()
 					.get("services")
 					.markers.create(c.req.valid("json"), c.get("actor").sessionHash);
 				await recordActorActivity(c, "marker_insert");
+				if (marker.moderationStatus !== "pending") {
+					c.get("services").realtime.publish("markers");
+				}
 				if (marker.moderationStatus === "pending") {
 					const queue = c.env.IMAGE_MODERATION_QUEUE;
 					if (!queue) {
@@ -223,6 +226,7 @@ export const markersRouter = new Hono<AppEnv>()
 				});
 			}
 			await recordActorActivity(c, "marker_modify");
+			c.get("services").realtime.publish("markers");
 			return c.json<MarkerResponse>(marker);
 		},
 	)
@@ -263,6 +267,7 @@ export const markersRouter = new Hono<AppEnv>()
 				});
 			}
 			await recordActorActivity(c, "marker_modify");
+			c.get("services").realtime.publish("markers");
 			return c.body(null, 204);
 		},
 	);
