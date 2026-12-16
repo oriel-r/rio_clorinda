@@ -38,7 +38,7 @@ import {
 } from "@/features/hydrometry/hydrometry.layers";
 import {
 	buildRiverLevelRows,
-	getUpstreamRow,
+	HERO_STATION_ID,
 } from "@/features/hydrometry/river-levels";
 import { useHydrometrySnapshot } from "@/features/hydrometry/use-hydrometry-snapshot";
 import { useMapStore, useMapLayerVisibilityStore } from "@/features/map";
@@ -272,23 +272,16 @@ export function HydrometryMapOverlay() {
 		[partitioned.inBounds],
 	);
 
-	const pilcomayoRow = useMemo(() => {
+	const puertoPilcomayoRow = useMemo(() => {
 		const sections = buildRiverLevelRows({
 			stations,
 			upstreamTrends: snapshot?.upstreamTrends ?? [],
 			visibleStationIds: null,
 		});
-		const pilcomayoSection = sections.find(
-			(section) => section.river === "pilcomayo",
-		);
-		if (!pilcomayoSection) {
-			return null;
-		}
 		return (
-			getUpstreamRow(pilcomayoSection) ??
-			pilcomayoSection.rows.find((row) => row.station.reading !== null) ??
-			pilcomayoSection.rows[0] ??
-			null
+			sections
+				.flatMap((section) => section.rows)
+				.find((row) => row.station.id === HERO_STATION_ID) ?? null
 		);
 	}, [snapshot?.upstreamTrends, stations]);
 
@@ -328,7 +321,7 @@ export function HydrometryMapOverlay() {
 
 			{hydrometryVisible && (
 				<PilcomayoLevelWidget
-					row={pilcomayoRow}
+					row={puertoPilcomayoRow}
 					isLoading={isLoading}
 					compact={isCompact}
 					onSelectStation={handleSelectStationFromLevels}
