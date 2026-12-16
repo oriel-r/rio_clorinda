@@ -3,6 +3,7 @@ import {
 	createMarkerBodySchema,
 	isHazardMarkerType,
 	MAX_MARKER_DESCRIPTION_LENGTH,
+	markerListResponseSchema,
 	markerResponseSchema,
 	updateMarkerBodySchema,
 } from "./markers";
@@ -203,5 +204,45 @@ describe("markerResponseSchema", () => {
 			updatedAt: "2026-12-14T00:00:00.000Z",
 		});
 		expect(parsed.images).toEqual([]);
+		expect(parsed.moderationStatus).toBe("approved");
+	});
+
+	it("accepts pending moderation and rejects unknown statuses", () => {
+		const base = {
+			id: crypto.randomUUID(),
+			type: "calle-inundada" as const,
+			status: "active" as const,
+			description: null,
+			lng: POSITION.lng,
+			lat: POSITION.lat,
+			createdAt: "2026-12-14T00:00:00.000Z",
+			updatedAt: "2026-12-14T00:00:00.000Z",
+		};
+		expect(
+			markerResponseSchema.safeParse({ ...base, moderationStatus: "pending" })
+				.success,
+		).toBe(true);
+		expect(
+			markerResponseSchema.safeParse({ ...base, moderationStatus: "blocked" })
+				.success,
+		).toBe(false);
+	});
+});
+
+describe("markerListResponseSchema", () => {
+	it("defaults the pending moderation count for legacy responses", () => {
+		expect(markerListResponseSchema.parse({ markers: [] })).toEqual({
+			markers: [],
+			pendingModerationCount: 0,
+		});
+	});
+
+	it("rejects negative pending counts", () => {
+		expect(
+			markerListResponseSchema.safeParse({
+				markers: [],
+				pendingModerationCount: -1,
+			}).success,
+		).toBe(false);
 	});
 });

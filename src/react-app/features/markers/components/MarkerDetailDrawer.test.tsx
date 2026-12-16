@@ -8,6 +8,7 @@ const marker: MarkerResponse = {
 	id: "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60",
 	type: "calle-inundada",
 	status: "active",
+	moderationStatus: "approved",
 	description: "Agua hasta la vereda, no pasan autos",
 	lng: -57.7,
 	lat: -25.28,

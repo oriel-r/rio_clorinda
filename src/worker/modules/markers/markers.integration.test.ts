@@ -7,6 +7,7 @@ import {
 	type MarkerListResponse,
 	type MarkerResponse,
 } from "../../../shared/markers";
+import { MARKER_MODERATION_MESSAGE_KIND } from "./markers.moderation";
 
 const BASE = "http://example.com/api/markers";
 const IN_BOUNDS = { lng: -57.7, lat: -25.28, type: "calle-inundada" } as const;
@@ -256,6 +257,7 @@ describe("markers API", () => {
 		expect(response.status).toBe(201);
 		const created = await response.json<MarkerResponse>();
 
+		expect(created.moderationStatus).toBe("approved");
 		expect(created.images).toHaveLength(1);
 		const image = created.images[0];
 		expect(image).toMatchObject({
@@ -270,6 +272,46 @@ describe("markers API", () => {
 		expect(await env.MEDIA.head(image.key)).not.toBeNull();
 		expect(await env.MEDIA.head(pendingKey)).toBeNull();
 		expect(await list()).toEqual([created]);
+	});
+
+	it("quarantines photo markers while image moderation is configured", async () => {
+		const target = env as unknown as Record<string, unknown>;
+		const originalQueue = target.IMAGE_MODERATION_QUEUE;
+		const sent: unknown[] = [];
+		target.GOOGLE_VISION_API_KEY = "test-vision-key";
+		target.IMAGE_MODERATION_QUEUE = {
+			send: async (message: unknown) => {
+				sent.push(message);
+			},
+		};
+		try {
+			const pendingKey = await putPendingObject({
+				contentType: "image/webp",
+				body: "fake-webp-bytes",
+			});
+
+			const response = await post({
+				...IN_BOUNDS,
+				images: [{ key: pendingKey, contentType: "image/webp" }],
+			});
+			expect(response.status).toBe(201);
+			const created = await response.json<MarkerResponse>();
+			expect(created.moderationStatus).toBe("pending");
+			expect(created.images).toEqual([]);
+			expect(sent).toEqual([
+				{ kind: MARKER_MODERATION_MESSAGE_KIND, markerId: created.id },
+			]);
+
+			const listResponse = await call(BASE).then(
+				async (result) => await result.json<MarkerListResponse>(),
+			);
+			expect(listResponse.markers).toEqual([]);
+			expect(listResponse.pendingModerationCount).toBe(1);
+			expect(await env.MEDIA.head(pendingKey)).not.toBeNull();
+		} finally {
+			delete target.GOOGLE_VISION_API_KEY;
+			target.IMAGE_MODERATION_QUEUE = originalQueue;
+		}
 	});
 
 	it("serves image content through the proxy route", async () => {
@@ -451,6 +493,45 @@ describe("marker ownership", () => {
 			).status,
 		).toBe(403);
 		expect((await patch(legacyId, { status: "resolved" })).status).toBe(200);
+	});
+});
+
+describe("image moderation queue handler", () => {
+	const queue = (
+		exports.default as unknown as {
+			queue: (batch: MessageBatch, env: Env) => Promise<void>;
+		}
+	).queue;
+
+	function buildBatch(body: unknown): MessageBatch {
+		return {
+			queue: "rio-clorinda-image-moderation",
+			messages: [
+				{
+					id: crypto.randomUUID(),
+					timestamp: new Date(),
+					body,
+					attempts: 1,
+					ack: () => undefined,
+					retry: () => undefined,
+				},
+			],
+			ackAll: () => undefined,
+			retryAll: () => undefined,
+		} as unknown as MessageBatch;
+	}
+
+	it("acknowledges messages for markers that no longer exist", async () => {
+		const batch = buildBatch({
+			kind: MARKER_MODERATION_MESSAGE_KIND,
+			markerId: crypto.randomUUID(),
+		});
+		await expect(queue(batch, env)).resolves.toBeUndefined();
+	});
+
+	it("ignores messages with an unexpected shape", async () => {
+		const batch = buildBatch({ kind: "unknown-kind" });
+		await expect(queue(batch, env)).resolves.toBeUndefined();
 	});
 });
 

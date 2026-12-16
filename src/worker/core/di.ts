@@ -63,6 +63,7 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 				db: getDb(),
 				storage: createR2MediaStorage(c.env.MEDIA),
 				publicMediaBaseUrl: c.env.MEDIA_PUBLIC_BASE_URL,
+				visionApiKey: c.env.GOOGLE_VISION_API_KEY,
 			});
 			return markersModule;
 		},

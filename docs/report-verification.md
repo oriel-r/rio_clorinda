@@ -65,7 +65,9 @@ return `429` with `Retry-After` and are **not** bypassed by captcha grace.
 - `POST /api/markers/preflight`: evaluates `marker_insert` **before** any
   photo upload or marker write, returning `allow`, `captcha`, or `limit`.
 - `POST /api/markers`: edge burst limits, `marker_insert` guard, stores the
-  creator's `created_by_session_hash`, and records one activity event.
+  creator's `created_by_session_hash`, and records one activity event. Reports
+  with photos are quarantined and hidden until image moderation approves them
+  (see [image moderation](./image-moderation.md)).
 - `PATCH /api/markers/:id`: moving (`lng`/`lat`) requires the same
   `sessionHash` that created the marker (`403 marker_not_owned`); legacy
   markers without an owner cannot be moved anonymously. Status changes stay
@@ -119,6 +121,9 @@ as storage is healthy again. Logs use categories `api,actor-risk`,
      authorized operators; if absent, that route fails closed with `503`.
    - `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` (optional) — media uploads;
      the workflow reuses `CLOUDFLARE_ACCOUNT_ID` as `R2_ACCOUNT_ID`.
+   - `GOOGLE_VISION_API_KEY` (optional) — enables SafeSearch quarantine for
+     photo reports. Without it, photos are published unmoderated. See
+     [image moderation](./image-moderation.md).
 3. Set required production variables:
    - `VITE_TURNSTILE_SITE_KEY` — public site key of the Turnstile widget for
      `clorindaenalerta.com`. The deploy workflow fails before building if this
@@ -130,7 +135,11 @@ as storage is healthy again. Logs use categories `api,actor-risk`,
 5. Confirm the R2 lifecycle rule for prefix `pending/` expires objects after
    1 day (Cloudflare Dashboard → R2 → bucket `clorinda-en-alerta-media` →
    Settings → Object lifecycle rules).
-6. After changing Worker bindings, run `pnpm cf-typegen`. After changing
+6. Create the image moderation queues `rio-clorinda-image-moderation` and its
+   dead-letter queue `rio-clorinda-image-moderation-dlq` (`wrangler queues
+   create`), and configure `GOOGLE_VISION_API_KEY` if photo moderation should
+   be enabled. See [image moderation](./image-moderation.md).
+7. After changing Worker bindings, run `pnpm cf-typegen`. After changing
    Drizzle schemas, run `pnpm db:generate`. Run `pnpm check` before deploying.
 
 ### Local development keys

@@ -42,6 +42,14 @@ export const markerStatusSchema = z.enum(MARKER_STATUSES);
 
 export type MarkerStatus = z.infer<typeof markerStatusSchema>;
 
+export const MARKER_MODERATION_STATUSES = ["pending", "approved"] as const;
+
+export const markerModerationStatusSchema = z.enum(MARKER_MODERATION_STATUSES);
+
+export type MarkerModerationStatus = z.infer<
+	typeof markerModerationStatusSchema
+>;
+
 export const HAZARD_MARKER_TYPES = [
 	"calle-inundada",
 	"arbol-caido",
@@ -115,6 +123,7 @@ export const markerResponseSchema = z.object({
 	id: z.uuid(),
 	type: markerTypeSchema,
 	status: markerStatusSchema,
+	moderationStatus: markerModerationStatusSchema.default("approved"),
 	description: z.string().nullable(),
 	lng: z.number(),
 	lat: z.number(),
@@ -127,6 +136,7 @@ export type MarkerResponse = z.infer<typeof markerResponseSchema>;
 
 export const markerListResponseSchema = z.object({
 	markers: z.array(markerResponseSchema),
+	pendingModerationCount: z.number().int().nonnegative().default(0),
 });
 
 export type MarkerListResponse = z.infer<typeof markerListResponseSchema>;
