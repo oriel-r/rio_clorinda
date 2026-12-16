@@ -2,6 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ApiErrorResponse } from "../../../shared/api";
 import type {
+	PumpingStationHistoryResponse,
 	PumpingStationListResponse,
 	PumpingStationResponse,
 } from "../../../shared/pumping-stations";
@@ -23,6 +24,7 @@ async function list() {
 
 describe("pumping stations API", () => {
 	afterEach(async () => {
+		await env.DB.prepare("DELETE FROM pumping_station_status_events").run();
 		await env.DB.prepare(
 			"UPDATE pumping_stations SET status = 'unknown', status_updated_at = NULL",
 		).run();
@@ -54,6 +56,23 @@ describe("pumping stations API", () => {
 
 		const persisted = (await list()).find((s) => s.id === "zanjon-centrico");
 		expect(persisted?.status).toBe("running");
+	});
+
+	it("records each change in the history, newest first", async () => {
+		await patch("zanjon-centrico", { status: "running" });
+		await patch("zanjon-centrico", { status: "stopped" });
+		const response = await exports.default.fetch(`${BASE}/zanjon-centrico/history`);
+		expect(response.status).toBe(200);
+		const { events } = await response.json<PumpingStationHistoryResponse>();
+		expect(events.map((event) => event.status)).toEqual(["stopped", "running"]);
+
+		const other = await exports.default.fetch(`${BASE}/espana-y-barrera/history`);
+		expect((await other.json<PumpingStationHistoryResponse>()).events).toEqual([]);
+	});
+
+	it("returns 404 history for unknown stations", async () => {
+		const response = await exports.default.fetch(`${BASE}/nope/history`);
+		expect(response.status).toBe(404);
 	});
 
 	it("rejects invalid statuses", async () => {

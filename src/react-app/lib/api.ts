@@ -20,9 +20,11 @@ import {
 	markerResponseSchema,
 } from "../../shared/markers";
 import {
+	type PumpingStationHistoryResponse,
 	type PumpingStationListResponse,
 	type PumpingStationResponse,
 	type PumpingStationStatus,
+	pumpingStationHistoryResponseSchema,
 	pumpingStationListResponseSchema,
 	pumpingStationResponseSchema,
 } from "../../shared/pumping-stations";
@@ -155,6 +157,17 @@ export function listPumpingStations(
 	return fetchJson("/api/pumping-stations", pumpingStationListResponseSchema, {
 		signal,
 	});
+}
+
+export function listPumpingStationHistory(
+	id: string,
+	signal?: AbortSignal,
+): Promise<PumpingStationHistoryResponse> {
+	return fetchJson(
+		`/api/pumping-stations/${encodeURIComponent(id)}/history`,
+		pumpingStationHistoryResponseSchema,
+		{ signal },
+	);
 }
 
 export function updatePumpingStationStatus(

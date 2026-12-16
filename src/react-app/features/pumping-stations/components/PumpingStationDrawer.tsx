@@ -1,3 +1,4 @@
+import { useState } from "react";
 import IconWaterPump from "~icons/material-symbols/water-pump-rounded";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,48 +17,94 @@ import { cn } from "@/lib/utils";
 import type {
 	PumpingStationResponse,
 	PumpingStationStatus,
+	PumpingStationStatusEventResponse,
 } from "../../../../shared/pumping-stations";
+
+export const HISTORY_PREVIEW_COUNT = 3;
+
+const SELECTABLE_STATUSES = PUMPING_STATION_STATUS_OPTIONS.filter(
+	(option) => option.id !== "unknown",
+);
 
 export interface PumpingStationDrawerProps {
 	station: PumpingStationResponse | null;
+	history: PumpingStationStatusEventResponse[];
+	isHistoryLoading?: boolean;
 	onClose: () => void;
-	onStatusChange: (id: string, status: PumpingStationStatus) => void;
-	isUpdatingStatus?: boolean;
-	statusError?: string | null;
+	onSaveStatus: (
+		id: string,
+		status: PumpingStationStatus,
+		onSaved: () => void,
+	) => void;
+	isSaving?: boolean;
+	saveError?: string | null;
 	compact?: boolean;
 }
 
-function formatUpdatedAt(iso: string | null): string {
+function formatDateTime(iso: string | null): string {
 	if (!iso) {
-		return "Sin actualizaciones todavía";
+		return "";
 	}
 	const date = new Date(iso);
 	if (Number.isNaN(date.getTime())) {
-		return "Sin actualizaciones todavía";
+		return "";
 	}
-	return `Actualizado el ${date.toLocaleString("es-AR", {
+	return date.toLocaleString("es-AR", {
 		day: "numeric",
 		month: "short",
 		hour: "2-digit",
 		minute: "2-digit",
-	})}`;
+	});
+}
+
+function StatusDot({ status }: { status: PumpingStationStatus }) {
+	return (
+		<span
+			className="size-2.5 shrink-0 rounded-full"
+			style={{ backgroundColor: PUMPING_STATION_STATUS_META[status].colorHex }}
+			aria-hidden="true"
+		/>
+	);
 }
 
 export function PumpingStationDrawer({
 	station,
+	history,
+	isHistoryLoading = false,
 	onClose,
-	onStatusChange,
-	isUpdatingStatus = false,
-	statusError = null,
+	onSaveStatus,
+	isSaving = false,
+	saveError = null,
 	compact = false,
 }: PumpingStationDrawerProps) {
+	const [editing, setEditing] = useState(false);
+	const [draftStatus, setDraftStatus] = useState<PumpingStationStatus | null>(
+		null,
+	);
+	const [showAll, setShowAll] = useState(false);
+	const [prevStationId, setPrevStationId] = useState(station?.id ?? null);
+	if (prevStationId !== (station?.id ?? null)) {
+		setPrevStationId(station?.id ?? null);
+		setEditing(false);
+		setDraftStatus(null);
+		setShowAll(false);
+	}
+
 	const meta = station ? PUMPING_STATION_STATUS_META[station.status] : null;
+	const hiddenCount = Math.max(0, history.length - HISTORY_PREVIEW_COUNT);
+	const visibleHistory = showAll ? history : history.slice(0, HISTORY_PREVIEW_COUNT);
+
+	const closeEditor = () => {
+		setEditing(false);
+		setDraftStatus(null);
+	};
 
 	return (
 		<Drawer
 			open={station !== null}
 			onOpenChange={(open) => {
 				if (!open) {
+					closeEditor();
 					onClose();
 				}
 			}}
@@ -73,7 +120,7 @@ export function PumpingStationDrawer({
 						<DrawerHeader className="sr-only">
 							<DrawerTitle>{station.name}</DrawerTitle>
 							<DrawerDescription>
-								Estado actual de la estación de bombeo.
+								Estado actual e historial de la estación de bombeo.
 							</DrawerDescription>
 						</DrawerHeader>
 						<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
@@ -84,7 +131,9 @@ export function PumpingStationDrawer({
 								<div className="min-w-0">
 									<h2 className="text-base font-semibold">{station.name}</h2>
 									<p className="text-xs text-muted-foreground">
-										{formatUpdatedAt(station.statusUpdatedAt)}
+										{station.statusUpdatedAt
+											? `Actualizado el ${formatDateTime(station.statusUpdatedAt)}`
+											: "Sin actualizaciones todavía"}
 									</p>
 								</div>
 							</div>
@@ -95,58 +144,142 @@ export function PumpingStationDrawer({
 									meta.badgeClass,
 								)}
 							>
-								<span
-									className="size-2.5 rounded-full"
-									style={{ backgroundColor: meta.colorHex }}
-									aria-hidden="true"
-								/>
+								<StatusDot status={station.status} />
 								{meta.label}
 							</span>
-						</div>
-						<div className="shrink-0 p-4 pt-3">
-							{statusError && (
-								<p role="alert" className="mb-3 text-sm text-destructive">
-									{statusError}
-								</p>
-							)}
-							<div className="flex flex-col gap-2">
-								<DirectionsButton
-									destination={{ lat: station.lat, lng: station.lng }}
-									destinationLabel={station.name}
-								/>
-								<div
-									role="group"
-									aria-label="Estado de la estación"
-									className="flex gap-1 rounded-xl border border-border bg-muted p-1"
+
+							<section className="mt-4" aria-labelledby="pumping-history-title">
+								<h3
+									id="pumping-history-title"
+									className="text-sm font-semibold"
 								>
-									{PUMPING_STATION_STATUS_OPTIONS.map((option) => {
-										const active = station.status === option.id;
-										return (
+									Historial
+								</h3>
+								{isHistoryLoading ? (
+									<p className="mt-2 text-sm text-muted-foreground">Cargando…</p>
+								) : history.length === 0 ? (
+									<p className="mt-2 text-sm text-muted-foreground">
+										Todavía no hay registros.
+									</p>
+								) : (
+									<>
+										<ul
+											data-testid="pumping-station-history"
+											className={cn(
+												"mt-2 divide-y divide-border rounded-xl border border-border",
+												showAll && "max-h-56 overflow-y-auto overscroll-contain",
+											)}
+										>
+											{visibleHistory.map((event) => (
+												<li
+													key={event.id}
+													className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+												>
+													<span className="inline-flex items-center gap-2">
+														<StatusDot status={event.status} />
+														{PUMPING_STATION_STATUS_META[event.status].label}
+													</span>
+													<time
+														dateTime={event.createdAt}
+														className="text-xs text-muted-foreground"
+													>
+														{formatDateTime(event.createdAt)}
+													</time>
+												</li>
+											))}
+										</ul>
+										{hiddenCount > 0 && (
 											<Button
-												key={option.id}
 												type="button"
 												variant="ghost"
-												aria-pressed={active}
-												disabled={isUpdatingStatus}
-												onClick={() => onStatusChange(station.id, option.id)}
-												className={cn(
-													"min-h-11 flex-1 touch-manipulation gap-1.5 rounded-lg px-1 text-sm",
-													active
-														? "bg-background text-foreground shadow-sm hover:bg-background"
-														: "text-muted-foreground hover:text-foreground",
-												)}
+												aria-expanded={showAll}
+												onClick={() => setShowAll((current) => !current)}
+												className="mt-1 min-h-11 w-full touch-manipulation text-sm text-primary"
 											>
-												<span
-													className="size-2.5 shrink-0 rounded-full"
-													style={{ backgroundColor: option.colorHex }}
-													aria-hidden="true"
-												/>
-												{option.label}
+												{showAll ? "Ver menos" : `Ver más (${hiddenCount})`}
 											</Button>
-										);
-									})}
+										)}
+									</>
+								)}
+							</section>
+						</div>
+						<div className="shrink-0 p-4 pt-3">
+							{saveError && (
+								<p role="alert" className="mb-3 text-sm text-destructive">
+									{saveError}
+								</p>
+							)}
+							{editing ? (
+								<div className="flex flex-col gap-2">
+									<p className="text-sm font-medium">¿Cuál es el estado actual?</p>
+									<div
+										role="group"
+										aria-label="Nuevo estado"
+										className="flex gap-1 rounded-xl border border-border bg-muted p-1"
+									>
+										{SELECTABLE_STATUSES.map((option) => {
+											const active = draftStatus === option.id;
+											return (
+												<Button
+													key={option.id}
+													type="button"
+													variant="ghost"
+													aria-pressed={active}
+													disabled={isSaving}
+													onClick={() => setDraftStatus(option.id)}
+													className={cn(
+														"min-h-11 flex-1 touch-manipulation gap-1.5 rounded-lg px-1 text-sm",
+														active
+															? "bg-background text-foreground shadow-sm hover:bg-background"
+															: "text-muted-foreground hover:text-foreground",
+													)}
+												>
+													<StatusDot status={option.id} />
+													{option.label}
+												</Button>
+											);
+										})}
+									</div>
+									<div className="flex gap-2">
+										<Button
+											type="button"
+											variant="outline"
+											disabled={isSaving}
+											onClick={closeEditor}
+											className="min-h-11 flex-1 touch-manipulation"
+										>
+											Cancelar
+										</Button>
+										<Button
+											type="button"
+											disabled={isSaving || draftStatus === null}
+											onClick={() => {
+												if (draftStatus) {
+													onSaveStatus(station.id, draftStatus, closeEditor);
+												}
+											}}
+											className="min-h-11 flex-1 touch-manipulation"
+										>
+											{isSaving ? "Guardando…" : "Guardar"}
+										</Button>
+									</div>
 								</div>
-							</div>
+							) : (
+								<div className="flex flex-col gap-2">
+									<DirectionsButton
+										destination={{ lat: station.lat, lng: station.lng }}
+										destinationLabel={station.name}
+									/>
+									<Button
+										type="button"
+										variant="outline"
+										onClick={() => setEditing(true)}
+										className="min-h-11 touch-manipulation"
+									>
+										Actualizar estado
+									</Button>
+								</div>
+							)}
 						</div>
 					</>
 				)}
