@@ -17,6 +17,7 @@ import { createDb } from "../../platform/cloudflare/db";
 import { createHydrometryModule } from "./hydrometry.module";
 import { createHydrometryRepository } from "./hydrometry.repository";
 import {
+	hydrometrySourceState,
 	hydrometryStations,
 	hydrometrySyncRuns,
 	hydrometryTrendPoints,
@@ -188,6 +189,15 @@ function buildDefaultMockConfig(baseDate: Date): Required<MockUpstreamConfig> {
 	};
 }
 
+function removeDmhIndexEntry(
+	config: Required<MockUpstreamConfig>,
+	code: string,
+): void {
+	config.dmhIndexEntries = config.dmhIndexEntries.filter(
+		(entry) => entry.code !== code,
+	);
+}
+
 function renderDmhIndexHtml(
 	entries: NonNullable<MockUpstreamConfig["dmhIndexEntries"]>,
 ): string {
@@ -339,6 +349,7 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		await db.delete(hydrometryTrendPoints);
 		await db.delete(hydrometryStations);
 		await db.delete(hydrometrySyncRuns);
+		await db.delete(hydrometrySourceState);
 	});
 
 	it("returns a valid cold-DB snapshot with pending stations and null sync timestamps", async () => {
@@ -418,6 +429,9 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		);
 		expect(dbTrendPoints.length).toBe(32);
 
+		await db
+			.update(hydrometrySourceState)
+			.set({ nextAttemptAt: new Date(Date.now() + 3_600_000).toISOString() });
 		const fetchSpy = vi.spyOn(globalThis, "fetch");
 		try {
 			const response = await SELF.fetch(
@@ -611,6 +625,7 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 	it("preserves cached readings and trend points as stale on partial failure, marks never-fetched failures as error, and keeps lastSuccessfulSyncAt unchanged on 0-success runs", async () => {
 		// Case 1: Never-fetched failure marks failed stations as "error" with reading: null
 		const initialPartialConfig = buildDefaultMockConfig(BASE_NOW);
+		removeDmhIndexEntry(initialPartialConfig, "2000086211");
 		initialPartialConfig.dmhStations["2000086211"] = "error";
 		let currentTime = new Date(BASE_NOW.getTime());
 
@@ -648,6 +663,7 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		// Case 3: Partial upstream outage on Asunción (affecting Remanso) and Misión La Paz preserves cached reading + trend points as "stale"
 		currentTime = new Date(BASE_NOW.getTime() + 2 * 3_600_000);
 		const partialOutageConfig = buildDefaultMockConfig(currentTime);
+		removeDmhIndexEntry(partialOutageConfig, "2000086218");
 		partialOutageConfig.dmhStations["2000086218"] = "error";
 		partialOutageConfig.inaSeries["32025"] = "error";
 
@@ -741,7 +757,7 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 
 		try {
 			const controller = createScheduledController({
-				cron: "0 * * * *",
+				cron: "* * * * *",
 				scheduledTime: now.getTime(),
 			});
 			const ctx = createExecutionContext();
@@ -774,6 +790,200 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		} finally {
 			snapshotFetchSpy.mockRestore();
 		}
+	});
+
+	it("schedules sources by individual cadence with leases, exponential backoff, and recovery", async () => {
+		let currentTime = new Date(BASE_NOW.getTime());
+		const config = buildDefaultMockConfig(BASE_NOW);
+		const fetchSpy = vi.fn(createMockFetch(config));
+		const hydrometry = createHydrometryModule({
+			db,
+			now: () => currentTime,
+			fetchFn: fetchSpy,
+		});
+
+		const first = await hydrometry.runScheduledSync();
+		expect(first?.status).toBe("ok");
+		expect(first?.sourceIds).toEqual([
+			"pna",
+			"ina-recent",
+			"ina-full",
+			"dmh-index",
+			"dmh-concepcion",
+		]);
+		expect(first?.succeededCount).toBe(STATION_CATALOG.length);
+
+		const callsAfterFirst = fetchSpy.mock.calls.length;
+		expect(await hydrometry.runScheduledSync()).toBeNull();
+		expect(fetchSpy.mock.calls.length).toBe(callsAfterFirst);
+
+		// At +1 minute only PNA is due
+		currentTime = new Date(BASE_NOW.getTime() + 60_000);
+		const pnaRun = await hydrometry.runScheduledSync();
+		expect(pnaRun?.sourceIds).toEqual(["pna"]);
+		expect(pnaRun?.totalStations).toBe(1);
+
+		// At +5 minutes PNA and INA recent are due; INA full stays parked until 6h
+		currentTime = new Date(BASE_NOW.getTime() + 5 * 60_000);
+		const recentRun = await hydrometry.runScheduledSync();
+		expect(recentRun?.sourceIds).toEqual(["pna", "ina-recent"]);
+		expect(recentRun?.totalStations).toBe(5);
+
+		// At +10 minutes DMH index joins in while INA full / Concepción remain parked
+		currentTime = new Date(BASE_NOW.getTime() + 10 * 60_000);
+		const dmhIndexRun = await hydrometry.runScheduledSync();
+		expect(dmhIndexRun?.sourceIds).toEqual([
+			"pna",
+			"ina-recent",
+			"dmh-index",
+		]);
+		expect(dmhIndexRun?.totalStations).toBe(9);
+
+		// Fail PNA at +11m and verify exponential backoff pushes its next attempt out
+		currentTime = new Date(BASE_NOW.getTime() + 11 * 60_000);
+		config.inaSeries["55"] = { status: 500 };
+		const pnaFailure1 = await hydrometry.runScheduledSync();
+		expect(pnaFailure1?.sourceIds).toEqual(["pna"]);
+		expect(pnaFailure1?.status).toBe("error");
+
+		let states = await db.select().from(hydrometrySourceState);
+		let pnaState = states.find((state) => state.sourceId === "pna");
+		expect(pnaState?.consecutiveFailures).toBe(1);
+		expect(pnaState?.nextAttemptAt).toBe(
+			new Date(currentTime.getTime() + 60_000).toISOString(),
+		);
+
+		currentTime = new Date(BASE_NOW.getTime() + 12 * 60_000);
+		await hydrometry.runScheduledSync();
+		states = await db.select().from(hydrometrySourceState);
+		pnaState = states.find((state) => state.sourceId === "pna");
+		expect(pnaState?.consecutiveFailures).toBe(2);
+		expect(pnaState?.nextAttemptAt).toBe(
+			new Date(currentTime.getTime() + 2 * 60_000).toISOString(),
+		);
+
+		// Backoff suppresses the next minute attempt
+		currentTime = new Date(BASE_NOW.getTime() + 13 * 60_000);
+		expect(await hydrometry.runScheduledSync()).toBeNull();
+
+		// Recovery resets failure count and resumes normal cadence
+		currentTime = new Date(BASE_NOW.getTime() + 14 * 60_000);
+		config.inaSeries["55"] = {
+			unit: "m",
+			observations: buildDefaultObservations(
+				currentTime,
+				2,
+				6.5,
+				0.01,
+				1,
+			),
+		};
+		const recovery = await hydrometry.runScheduledSync();
+		expect(recovery?.sourceIds).toContain("pna");
+		states = await db.select().from(hydrometrySourceState);
+		pnaState = states.find((state) => state.sourceId === "pna");
+		expect(pnaState?.consecutiveFailures).toBe(0);
+		expect(pnaState?.nextAttemptAt).toBe(
+			new Date(currentTime.getTime() + 60_000).toISOString(),
+		);
+	});
+
+	it("enforces atomic source leases across concurrent claims and releases", async () => {
+		const repository = createHydrometryRepository({ db });
+		const nowIso = BASE_NOW.toISOString();
+		const ownerA = "owner-a";
+		const ownerB = "owner-b";
+
+		const firstClaim = await repository.claimSourceLease({
+			sourceId: "pna",
+			owner: ownerA,
+			nowIso,
+			leaseExpiresAtIso: new Date(BASE_NOW.getTime() + 60_000).toISOString(),
+		});
+		expect(firstClaim?.leaseOwner).toBe(ownerA);
+		expect(firstClaim?.leaseExpiresAt).toBe(
+			new Date(BASE_NOW.getTime() + 60_000).toISOString(),
+		);
+
+		const concurrentClaim = await repository.claimSourceLease({
+			sourceId: "pna",
+			owner: ownerB,
+			nowIso,
+			leaseExpiresAtIso: new Date(BASE_NOW.getTime() + 60_000).toISOString(),
+		});
+		expect(concurrentClaim).toBeNull();
+
+		const expiredClaimTime = new Date(BASE_NOW.getTime() + 61_000);
+		const expiredClaim = await repository.claimSourceLease({
+			sourceId: "pna",
+			owner: ownerB,
+			nowIso: expiredClaimTime.toISOString(),
+			leaseExpiresAtIso: new Date(
+				expiredClaimTime.getTime() + 60_000,
+			).toISOString(),
+		});
+		expect(expiredClaim?.leaseOwner).toBe(ownerB);
+
+		// Stale owner release must not clear the new owner's lease
+		await repository.releaseSourceLease({
+			sourceId: "pna",
+			owner: ownerA,
+			nowIso: expiredClaimTime.toISOString(),
+			succeeded: true,
+			consecutiveFailures: 0,
+			nextAttemptAtIso: new Date(
+				expiredClaimTime.getTime() + 60_000,
+			).toISOString(),
+		});
+		let states = await repository.getAllSourceStates();
+		expect(states.find((state) => state.sourceId === "pna")?.leaseOwner).toBe(
+			ownerB,
+		);
+
+		await repository.releaseSourceLease({
+			sourceId: "pna",
+			owner: ownerB,
+			nowIso: expiredClaimTime.toISOString(),
+			succeeded: true,
+			consecutiveFailures: 0,
+			nextAttemptAtIso: new Date(
+				expiredClaimTime.getTime() + 60_000,
+			).toISOString(),
+		});
+		states = await repository.getAllSourceStates();
+		const released = states.find((state) => state.sourceId === "pna");
+		expect(released?.leaseOwner).toBeNull();
+		expect(released?.leaseExpiresAt).toBeNull();
+		expect(released?.lastSuccessAt).toBe(expiredClaimTime.toISOString());
+	});
+
+	it("refreshes due sources on demand only after a previous sync and serves cached data without blocking", async () => {
+		const coldFetch = vi.fn(createMockFetch(buildDefaultMockConfig(BASE_NOW)));
+		const coldModule = createHydrometryModule({
+			db,
+			now: () => BASE_NOW,
+			fetchFn: coldFetch,
+		});
+		expect(await coldModule.refreshDueSourcesIfStale()).toBeNull();
+		expect(coldFetch).not.toHaveBeenCalled();
+
+		let currentTime = new Date(BASE_NOW.getTime());
+		const config = buildDefaultMockConfig(BASE_NOW);
+		const fetchSpy = vi.fn(createMockFetch(config));
+		const hydrometry = createHydrometryModule({
+			db,
+			now: () => currentTime,
+			fetchFn: fetchSpy,
+		});
+		await hydrometry.runScheduledSync();
+		const callsAfterScheduled = fetchSpy.mock.calls.length;
+		expect(await hydrometry.refreshDueSourcesIfStale()).toBeNull();
+		expect(fetchSpy.mock.calls.length).toBe(callsAfterScheduled);
+
+		currentTime = new Date(BASE_NOW.getTime() + 60_000);
+		const onDemand = await hydrometry.refreshDueSourcesIfStale();
+		expect(onDemand?.sourceIds).toEqual(["pna"]);
+		expect(fetchSpy.mock.calls.length).toBeGreaterThan(callsAfterScheduled);
 	});
 
 	it("enforces R4 scope exclusion (ignores query filters, returns 404 on historical paths) and preserves Hono AppType RPC", async () => {
@@ -1146,7 +1356,7 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		).rejects.toThrow("Unknown stationId in persistSyncBatch: non-existent-station");
 	});
 
-	it("handles 7.5d / 8d single-observation upstream boundary via empty trendPoints sync path and prunes older D1 trend rows", async () => {
+	it("rejects stale 7.5d INA and 8d DMH observations while preserving cached upstream readings and trend rows as stale", async () => {
 		const initialConfig = buildDefaultMockConfig(BASE_NOW);
 		const hydrometry = createHydrometryModule({
 			db,
@@ -1154,6 +1364,13 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 			fetchFn: createMockFetch(initialConfig),
 		});
 		await hydrometry.syncLatestData("manual");
+		const day0TrendRows = await db
+			.select()
+			.from(hydrometryTrendPoints)
+			.orderBy(
+				asc(hydrometryTrendPoints.stationId),
+				asc(hydrometryTrendPoints.observedAt),
+			);
 
 		// Next sync +8 days later returns only 7.5d-old INA Misión La Paz and 8d-old DMH Concepción readings
 		const laterTime = new Date(BASE_NOW.getTime() + 8 * 86_400_000);
@@ -1179,11 +1396,18 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 			fetchFn: createMockFetch(boundaryConfig),
 		});
 		const syncResult = await boundaryModule.syncLatestData("cron");
-		expect(syncResult.status).toBe("ok");
+		expect(syncResult.status).toBe("partial");
+		expect(syncResult.succeededCount).toBe(8);
+		expect(syncResult.failedCount).toBe(2);
 
-		// Both upstream stations remain "ok" with their latest reading while D1 trend points are empty
-		const remainingTrendRows = await db.select().from(hydrometryTrendPoints);
-		expect(remainingTrendRows).toEqual([]);
+		const remainingTrendRows = await db
+			.select()
+			.from(hydrometryTrendPoints)
+			.orderBy(
+				asc(hydrometryTrendPoints.stationId),
+				asc(hydrometryTrendPoints.observedAt),
+			);
+		expect(remainingTrendRows).toEqual(day0TrendRows);
 
 		const snapshot = await boundaryModule.getSnapshot();
 		const mlpStation = snapshot.stations.find(
@@ -1192,17 +1416,19 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		const concepcionStation = snapshot.stations.find(
 			(s) => s.id === "dmh-concepcion",
 		);
-		expect(mlpStation?.syncStatus).toBe("ok");
-		expect(mlpStation?.reading?.levelMeters).toBe(5.8);
-		expect(concepcionStation?.syncStatus).toBe("ok");
-		expect(concepcionStation?.reading?.levelMeters).toBe(6.4);
+		expect(mlpStation?.syncStatus).toBe("stale");
+		expect(mlpStation?.reading?.levelMeters).toBe(5.45);
+		expect(mlpStation?.lastError).toContain("stale observation");
+		expect(concepcionStation?.syncStatus).toBe("stale");
+		expect(concepcionStation?.reading?.levelMeters).toBe(4.6);
+		expect(concepcionStation?.lastError).toContain("stale observation");
 
-		for (const trend of snapshot.upstreamTrends) {
-			expect(trend.points).toEqual([]);
-			expect(trend.latestLevelMeters).toBeNull();
-			expect(trend.deltaMeters).toBeNull();
-			expect(trend.trendDirection).toBeNull();
-		}
+		expect(
+			snapshot.upstreamTrends.find((t) => t.river === "pilcomayo")?.points,
+		).toHaveLength(24);
+		expect(
+			snapshot.upstreamTrends.find((t) => t.river === "paraguay")?.points,
+		).toHaveLength(8);
 	});
 
 	it("computes deltaMeters: 0 and trendDirection: steady in D1 buildUpstreamTrend when exactly 1 trend point exists in the 7-day window", async () => {

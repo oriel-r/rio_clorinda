@@ -44,6 +44,7 @@ export {
 	formatMeters,
 	formatObservationShort,
 	formatObservationTime,
+	formatRelativeTime,
 	formatRawReading,
 	formatSignedMeters,
 } from "@/features/hydrometry/hydrometry.format";

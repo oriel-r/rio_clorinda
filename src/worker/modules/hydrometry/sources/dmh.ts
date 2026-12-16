@@ -14,6 +14,7 @@ export const DMH_VERMAS_CONVENCIONAL_URL =
 	"https://www.meteorologia.gov.py/nivel-rio/vermas_convencional.php";
 
 const MAX_CONSECUTIVE_DAY_GAP_MS = 36 * 3_600_000;
+export const DMH_DEFAULT_TIMEOUT_MS = 25_000;
 
 export class DmhSourceError extends Error {
 	readonly code: string;
@@ -40,6 +41,40 @@ export interface DmhIndexSummaryEntry {
 	observedAt: string | null;
 	levelMeters: number | null;
 	dailyDeltaCm: number | null;
+}
+
+export function createDmhPayloadFromIndexEntry(
+	entry: DmhIndexSummaryEntry,
+): RawAgencyPayload {
+	if (entry.observedAt === null || entry.levelMeters === null) {
+		return {
+			sourceAgency: "dmh_py",
+			externalRef: entry.code,
+			stationName: entry.stationName || undefined,
+			latest: null,
+			dailyDeltaRaw: null,
+			series: [],
+		};
+	}
+
+	const latest: RawObservationSample = {
+		rawValue: entry.levelMeters,
+		rawUnit: "m",
+		observedAt: entry.observedAt,
+		timePrecision: "day",
+	};
+
+	return {
+		sourceAgency: "dmh_py",
+		externalRef: entry.code,
+		stationName: entry.stationName || undefined,
+		latest,
+		dailyDeltaRaw:
+			entry.dailyDeltaCm !== null
+				? { value: entry.dailyDeltaCm, unit: "cm" }
+				: null,
+		series: [latest],
+	};
 }
 
 const dmhPhpVarsSchema = z.object({
@@ -1567,7 +1602,7 @@ export async function fetchDmhIndexSummary(
 	try {
 		html = await fetchAndReadWithTimeout(
 			DMH_INDEX_CONVENCIONAL_URL,
-			options,
+			{ ...options, timeoutMs: options.timeoutMs ?? DMH_DEFAULT_TIMEOUT_MS },
 			{
 				headers: {
 					Accept: "text/html,application/xhtml+xml",
@@ -1616,7 +1651,7 @@ export async function fetchDmhStationSeries(
 	try {
 		html = await fetchAndReadWithTimeout(
 			url,
-			options,
+			{ ...options, timeoutMs: options.timeoutMs ?? DMH_DEFAULT_TIMEOUT_MS },
 			{
 				headers: {
 					Accept: "text/html,application/xhtml+xml",

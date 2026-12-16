@@ -1,4 +1,17 @@
-import { and, asc, desc, gt, inArray, lt, notInArray, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gt,
+	inArray,
+	isNull,
+	lt,
+	lte,
+	notInArray,
+	or,
+	sql,
+} from "drizzle-orm";
 import type {
 	HydrometryReading,
 	StationSyncStatus,
@@ -13,6 +26,8 @@ import {
 	hydrometryStations,
 	type HydrometrySyncRunStatus,
 	hydrometrySyncRuns,
+	type HydrometrySourceStateRow,
+	hydrometrySourceState,
 	type HydrometrySyncTrigger,
 	type HydrometryTrendPointRow,
 	hydrometryTrendPoints,
@@ -127,6 +142,104 @@ export function createHydrometryRepository(
 				.from(hydrometryTrendPoints)
 				.where(inArray(hydrometryTrendPoints.stationId, [...stationIds]))
 				.orderBy(asc(hydrometryTrendPoints.observedAt));
+		},
+
+		async getAllSourceStates(): Promise<HydrometrySourceStateRow[]> {
+			return db.select().from(hydrometrySourceState);
+		},
+
+		async claimSourceLease(input: {
+			sourceId: string;
+			owner: string;
+			nowIso: string;
+			leaseExpiresAtIso: string;
+		}): Promise<HydrometrySourceStateRow | null> {
+			await db
+				.insert(hydrometrySourceState)
+				.values({
+					sourceId: input.sourceId,
+					consecutiveFailures: 0,
+					updatedAt: input.nowIso,
+				})
+				.onConflictDoNothing();
+			const rows = await db
+				.update(hydrometrySourceState)
+				.set({
+					leaseOwner: input.owner,
+					leaseExpiresAt: input.leaseExpiresAtIso,
+					updatedAt: input.nowIso,
+				})
+				.where(
+					and(
+						eq(hydrometrySourceState.sourceId, input.sourceId),
+						or(
+							isNull(hydrometrySourceState.leaseExpiresAt),
+							lte(hydrometrySourceState.leaseExpiresAt, input.nowIso),
+						),
+						or(
+							isNull(hydrometrySourceState.nextAttemptAt),
+							lte(hydrometrySourceState.nextAttemptAt, input.nowIso),
+						),
+					),
+				)
+				.returning();
+			return rows[0] ?? null;
+		},
+
+		async releaseSourceLease(input: {
+			sourceId: string;
+			owner: string;
+			nowIso: string;
+			succeeded: boolean;
+			consecutiveFailures: number;
+			nextAttemptAtIso: string;
+		}): Promise<void> {
+			await db
+				.update(hydrometrySourceState)
+				.set({
+					leaseOwner: null,
+					leaseExpiresAt: null,
+					lastAttemptAt: input.nowIso,
+					...(input.succeeded ? { lastSuccessAt: input.nowIso } : {}),
+					consecutiveFailures: input.consecutiveFailures,
+					nextAttemptAt: input.nextAttemptAtIso,
+					updatedAt: input.nowIso,
+				})
+				.where(
+					and(
+						eq(hydrometrySourceState.sourceId, input.sourceId),
+						eq(hydrometrySourceState.leaseOwner, input.owner),
+					),
+				);
+		},
+
+		async recordSourceState(input: {
+			sourceId: string;
+			nowIso: string;
+			succeeded: boolean;
+			consecutiveFailures: number;
+			nextAttemptAtIso: string;
+		}): Promise<void> {
+			await db
+				.insert(hydrometrySourceState)
+				.values({
+					sourceId: input.sourceId,
+					lastAttemptAt: input.nowIso,
+					lastSuccessAt: input.succeeded ? input.nowIso : null,
+					consecutiveFailures: input.consecutiveFailures,
+					nextAttemptAt: input.nextAttemptAtIso,
+					updatedAt: input.nowIso,
+				})
+				.onConflictDoUpdate({
+					target: hydrometrySourceState.sourceId,
+					set: {
+						lastAttemptAt: input.nowIso,
+						...(input.succeeded ? { lastSuccessAt: input.nowIso } : {}),
+						consecutiveFailures: input.consecutiveFailures,
+						nextAttemptAt: input.nextAttemptAtIso,
+						updatedAt: input.nowIso,
+					},
+				});
 		},
 
 		async persistSyncBatch(input: PersistSyncBatchInput): Promise<void> {

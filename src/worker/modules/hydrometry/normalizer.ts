@@ -18,6 +18,7 @@ import {
 } from "../../../shared/hydrometry";
 import { createLogger } from "../../platform/cloudflare/logger";
 import {
+	createDmhPayloadFromIndexEntry,
 	fetchDmhIndexSummary,
 	fetchDmhStationSeries,
 	type DmhIndexSummaryEntry,
@@ -36,8 +37,27 @@ import type {
 
 export const FLOOD_RISE_ALERT_BUFFER_METERS = 0.5;
 export const FLOOD_RISE_MIN_DELTA_METERS = 0.75;
+const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
-const PNA_FALLBACK_STATION_ID = "ina-puerto-pilcomayo-pna";
+export const PNA_MAX_OBSERVATION_AGE_MS = 12 * MS_PER_HOUR;
+export const INA_MAX_OBSERVATION_AGE_MS = 18 * MS_PER_HOUR;
+export const DMH_MAX_OBSERVATION_AGE_MS = 36 * MS_PER_HOUR;
+const PNA_STATION_ID = "ina-puerto-pilcomayo-pna";
+const PNA_FALLBACK_SERIES_ID = "55";
+const PNA_FALLBACK_WINDOW_DAYS = 2;
+const DMH_CONCEPCION_STATION_ID = "dmh-concepcion";
+
+export interface HydrometryIngestionTargets {
+	pna?: boolean;
+	ina?: boolean;
+	inaWindowDays?: number;
+	dmhIndex?: boolean;
+	dmhConcepcion?: boolean;
+}
+
+export interface HydrometryIngestionOptions extends SourceClientOptions {
+	targets?: HydrometryIngestionTargets;
+}
 
 function normalizeZero(value: number): number {
 	return Object.is(value, -0) ? 0 : value;
@@ -375,14 +395,56 @@ function formatErrorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
+function isObservedAtStale(
+	observedAt: string,
+	nowDate: Date,
+	maxAgeMs: number,
+): boolean {
+	const observedAtMs = Date.parse(observedAt);
+	const nowMs = nowDate.getTime();
+	if (!Number.isFinite(observedAtMs)) {
+		return true;
+	}
+	if (!Number.isFinite(nowMs)) {
+		return false;
+	}
+	return nowMs - observedAtMs > maxAgeMs;
+}
+
+function isSampleStale(
+	sample: RawObservationSample,
+	nowDate: Date,
+	maxAgeMs: number,
+): boolean {
+	return isObservedAtStale(sample.observedAt, nowDate, maxAgeMs);
+}
+
+function isUsableDmhIndexEntry(
+	entry: DmhIndexSummaryEntry | undefined,
+	nowDate: Date,
+): entry is DmhIndexSummaryEntry {
+	return (
+		entry !== undefined &&
+		entry.observedAt !== null &&
+		entry.levelMeters !== null &&
+		!isObservedAtStale(entry.observedAt, nowDate, DMH_MAX_OBSERVATION_AGE_MS)
+	);
+}
+
 export async function ingestHydrometrySources(
-	options: SourceClientOptions = {},
+	options: HydrometryIngestionOptions = {},
 ): Promise<HydrometryIngestionBatch> {
 	const nowFn = options.now ?? (() => new Date());
 	const nowDate = nowFn();
 	const fetchedAt = nowDate.toISOString();
 	const logger =
 		options.logger ?? createLogger(["hydrometry", "ingestion"]);
+	const targets = options.targets ?? {};
+	const includePna = targets.pna ?? true;
+	const includeIna = targets.ina ?? true;
+	const includeDmhIndex = targets.dmhIndex ?? true;
+	const includeDmhConcepcion = targets.dmhConcepcion ?? true;
+	const inaWindowDays = targets.inaWindowDays;
 
 	const nonProxiedInaEntries = STATION_CATALOG.filter(
 		(entry) => !entry.isProxied && entry.agency === "ina_alerta5",
@@ -391,23 +453,70 @@ export async function ingestHydrometrySources(
 		(entry) => !entry.isProxied && entry.agency === "dmh_py",
 	);
 	const proxiedEntries = STATION_CATALOG.filter((entry) => entry.isProxied);
+	const pnaEntry = nonProxiedInaEntries.find(
+		(entry) => entry.id === PNA_STATION_ID,
+	);
+	const otherInaEntries = nonProxiedInaEntries.filter(
+		(entry) => entry.id !== PNA_STATION_ID,
+	);
+	const dmhConcepcionEntry = nonProxiedDmhEntries.find(
+		(entry) => entry.id === DMH_CONCEPCION_STATION_ID,
+	);
+	const dmhIndexEntries = nonProxiedDmhEntries.filter(
+		(entry) => entry.id !== DMH_CONCEPCION_STATION_ID,
+	);
 
-	const uniqueInaSeriesIds = Array.from(
-		new Set(nonProxiedInaEntries.map((entry) => entry.externalRef)),
-	);
-	const uniqueDmhCodes = Array.from(
-		new Set(nonProxiedDmhEntries.map((entry) => entry.externalRef)),
-	);
+	const includedInaEntries = includeIna ? otherInaEntries : [];
+	const includedDmhEntries = [
+		...(includeDmhIndex ? dmhIndexEntries : []),
+		...(includeDmhConcepcion && dmhConcepcionEntry
+			? [dmhConcepcionEntry]
+			: []),
+	];
+
+	const includedStationIds = new Set<string>();
+	if (includePna && pnaEntry) {
+		includedStationIds.add(pnaEntry.id);
+	}
+	for (const entry of includedInaEntries) {
+		includedStationIds.add(entry.id);
+	}
+	for (const entry of includedDmhEntries) {
+		includedStationIds.add(entry.id);
+	}
+	for (const entry of proxiedEntries) {
+		if (
+			entry.proxySourceStationId !== null &&
+			includedStationIds.has(entry.proxySourceStationId)
+		) {
+			includedStationIds.add(entry.id);
+		}
+	}
 
 	const inaPayloadBySeriesId = new Map<string, RawAgencyPayload>();
 	const inaErrorBySeriesId = new Map<string, string>();
 	const dmhPayloadByCode = new Map<string, RawAgencyPayload>();
 	const dmhErrorByCode = new Map<string, string>();
+	const dmhUsedFallbackByCode = new Set<string>();
+	const pnaState: {
+		payload: RawAgencyPayload | null;
+		error: string | null;
+	} = { payload: null, error: null };
+
+	const uniqueInaSeriesIds = Array.from(
+		new Set(includedInaEntries.map((entry) => entry.externalRef)),
+	);
 
 	const runInaPipeline = async (): Promise<void> => {
+		if (uniqueInaSeriesIds.length === 0) {
+			return;
+		}
 		const settled = await Promise.allSettled(
 			uniqueInaSeriesIds.map(async (seriesId) => {
-				const payload = await fetchInaSeries(seriesId, options);
+				const payload = await fetchInaSeries(seriesId, {
+					...options,
+					...(inaWindowDays !== undefined ? { windowDays: inaWindowDays } : {}),
+				});
 				return { seriesId, payload };
 			}),
 		);
@@ -423,24 +532,66 @@ export async function ingestHydrometrySources(
 		});
 	};
 
+	const runPnaPipeline = async (): Promise<void> => {
+		if (!includePna) {
+			return;
+		}
+		try {
+			pnaState.payload = await fetchPnaPortReading(PNA_PILCOMAYO_PORT_NAME, {
+				...options,
+				portId: PNA_PILCOMAYO_PORT_ID,
+			});
+		} catch (error) {
+			pnaState.error = formatErrorMessage(error);
+			logger.warn("PNA port fetch failed", { error: pnaState.error });
+		}
+	};
+
 	const runDmhPipeline = async (): Promise<void> => {
-		if (uniqueDmhCodes.length === 0) {
+		if (includedDmhEntries.length === 0) {
 			return;
 		}
 		let dmhIndexSummary: ReadonlyMap<string, DmhIndexSummaryEntry> | undefined;
-		try {
-			dmhIndexSummary = await fetchDmhIndexSummary(options);
-		} catch (error) {
-			logger.warn(
-				"DMH indexconvencional.php fetch failed; falling back to vermas series deltas",
-				{
-					error: formatErrorMessage(error),
-				},
-			);
+		const needsIndexSummary =
+			includeDmhIndex && dmhIndexEntries.length > 0;
+		if (needsIndexSummary) {
+			try {
+				dmhIndexSummary = await fetchDmhIndexSummary(options);
+			} catch (error) {
+				logger.warn(
+					"DMH indexconvencional.php fetch failed; falling back to vermas series deltas",
+					{
+						error: formatErrorMessage(error),
+					},
+				);
+			}
 		}
 
+		const indexPayloadByCode = new Map<string, RawAgencyPayload>();
+		const codesToFetchVermas = new Set<string>();
+
+		for (const entry of includedDmhEntries) {
+			const isUpstream = entry.id === DMH_CONCEPCION_STATION_ID;
+			const summaryEntry = dmhIndexSummary?.get(entry.externalRef);
+			if (
+				!isUpstream &&
+				isUsableDmhIndexEntry(summaryEntry, nowDate)
+			) {
+				indexPayloadByCode.set(
+					entry.externalRef,
+					createDmhPayloadFromIndexEntry(summaryEntry),
+				);
+				continue;
+			}
+			codesToFetchVermas.add(entry.externalRef);
+			if (!isUpstream) {
+				dmhUsedFallbackByCode.add(entry.externalRef);
+			}
+		}
+
+		const vermasCodes = Array.from(codesToFetchVermas);
 		const settled = await Promise.allSettled(
-			uniqueDmhCodes.map(async (code) => {
+			vermasCodes.map(async (code) => {
 				const payload = await fetchDmhStationSeries(code, {
 					...options,
 					indexSummary: dmhIndexSummary,
@@ -449,7 +600,7 @@ export async function ingestHydrometrySources(
 			}),
 		);
 		settled.forEach((outcome, idx) => {
-			const code = uniqueDmhCodes[idx];
+			const code = vermasCodes[idx];
 			if (outcome.status === "fulfilled") {
 				dmhPayloadByCode.set(code, outcome.value.payload);
 			} else {
@@ -458,153 +609,197 @@ export async function ingestHydrometrySources(
 				logger.warn("DMH station fetch failed", { code, error: message });
 			}
 		});
+
+		for (const [code, payload] of indexPayloadByCode) {
+			dmhPayloadByCode.set(code, payload);
+		}
 	};
 
-	await Promise.all([runInaPipeline(), runDmhPipeline()]);
+	await Promise.all([runInaPipeline(), runPnaPipeline(), runDmhPipeline()]);
 
 	const rawByStationId = new Map<string, RawAgencyPayload>();
 	const resultByStationId = new Map<string, StationIngestionResult>();
 
-	for (const entry of nonProxiedInaEntries) {
-		let raw = inaPayloadBySeriesId.get(entry.externalRef) ?? null;
-		let fetchError = inaErrorBySeriesId.get(entry.externalRef) ?? null;
+	const finalizeStationResult = (
+		entry: ReadonlyStationCatalogEntry,
+		raw: RawAgencyPayload | null,
+		fetchError: string | null,
+		usedFallback: boolean,
+		maxObservationAgeMs: number,
+		sourceLabel: string,
+		missingObservationsMessage: string,
+		normalizationErrorMessage: string,
+	): void => {
+		if (fetchError !== null) {
+			resultByStationId.set(entry.id, {
+				station: entry,
+				reading: null,
+				trendPoints: raw ? normalizeTrendPoints(raw.series, nowDate) : [],
+				syncStatus: "error",
+				error: fetchError,
+				usedFallback,
+			});
+			return;
+		}
+
+		if (!raw || raw.latest === null) {
+			resultByStationId.set(entry.id, {
+				station: entry,
+				reading: null,
+				trendPoints: raw ? normalizeTrendPoints(raw.series, nowDate) : [],
+				syncStatus: "error",
+				error: missingObservationsMessage,
+				usedFallback,
+			});
+			return;
+		}
+
+		if (isSampleStale(raw.latest, nowDate, maxObservationAgeMs)) {
+			const error = `${sourceLabel} returned stale observation ${raw.latest.observedAt}`;
+			logger.warn("Stale observation rejected", {
+				stationId: entry.id,
+				observedAt: raw.latest.observedAt,
+				maxObservationAgeMs,
+			});
+			resultByStationId.set(entry.id, {
+				station: entry,
+				reading: null,
+				trendPoints: [],
+				syncStatus: "error",
+				error,
+				usedFallback,
+			});
+			return;
+		}
+
+		try {
+			const reading = normalizeStationReading(entry, raw, fetchedAt);
+			const trendPoints = normalizeTrendPoints(raw.series, nowDate);
+			if (reading) {
+				rawByStationId.set(entry.id, raw);
+			}
+			resultByStationId.set(entry.id, {
+				station: entry,
+				reading,
+				trendPoints,
+				syncStatus: reading ? "ok" : "error",
+				error: reading ? null : normalizationErrorMessage,
+				usedFallback,
+			});
+		} catch (error) {
+			const message = formatErrorMessage(error);
+			logger.error(`${sourceLabel} normalization failed`, {
+				stationId: entry.id,
+				error: message,
+			});
+			resultByStationId.set(entry.id, {
+				station: entry,
+				reading: null,
+				trendPoints: [],
+				syncStatus: "error",
+				error: message,
+				usedFallback,
+			});
+		}
+	};
+
+	if (includePna && pnaEntry) {
+		let raw: RawAgencyPayload | null = null;
+		let fetchError: string | null = null;
 		let usedFallback = false;
 
-		if (
-			entry.id === PNA_FALLBACK_STATION_ID &&
-			(raw === null || raw.latest === null)
-		) {
+		if (pnaState.payload !== null) {
+			if (pnaState.payload.latest === null) {
+				fetchError = `PNA ${PNA_PILCOMAYO_PORT_NAME} (${PNA_PILCOMAYO_PORT_ID}) reported unavailable reading`;
+			} else if (
+				isSampleStale(
+					pnaState.payload.latest,
+					nowDate,
+					PNA_MAX_OBSERVATION_AGE_MS,
+				)
+			) {
+				fetchError = `PNA ${PNA_PILCOMAYO_PORT_NAME} (${PNA_PILCOMAYO_PORT_ID}) returned stale observation ${pnaState.payload.latest.observedAt}`;
+			} else {
+				raw = pnaState.payload;
+			}
+		} else {
+			fetchError =
+				pnaState.error ?? `PNA ${PNA_PILCOMAYO_PORT_NAME} fetch failed`;
+		}
+
+		if (raw === null) {
 			usedFallback = true;
 			const primaryFailureReason =
-				fetchError ?? `INA series ${entry.externalRef} returned no observations`;
+				fetchError ?? `PNA ${PNA_PILCOMAYO_PORT_NAME} returned no observations`;
 			try {
-				const pnaPayload = await fetchPnaPortReading(PNA_PILCOMAYO_PORT_NAME, {
-					...options,
-					portId: PNA_PILCOMAYO_PORT_ID,
-				});
-				if (pnaPayload.latest !== null) {
-					raw = pnaPayload;
-					fetchError = null;
+				const fallbackPayload = await fetchInaSeries(
+					PNA_FALLBACK_SERIES_ID,
+					{
+						...options,
+						windowDays: PNA_FALLBACK_WINDOW_DAYS,
+					},
+				);
+				if (fallbackPayload.latest === null) {
+					fetchError = `${primaryFailureReason}; INA fallback series ${PNA_FALLBACK_SERIES_ID} returned no observations`;
+				} else if (
+					isSampleStale(
+						fallbackPayload.latest,
+						nowDate,
+						INA_MAX_OBSERVATION_AGE_MS,
+					)
+				) {
+					fetchError = `${primaryFailureReason}; INA fallback series ${PNA_FALLBACK_SERIES_ID} returned stale observation ${fallbackPayload.latest.observedAt}`;
 				} else {
-					raw = pnaPayload;
-					fetchError = `${primaryFailureReason}; PNA fallback ${PNA_PILCOMAYO_PORT_NAME} (${PNA_PILCOMAYO_PORT_ID}) reported unavailable reading`;
+					raw = fallbackPayload;
+					fetchError = null;
 				}
 			} catch (fallbackError) {
-				fetchError = `${primaryFailureReason}; PNA fallback failed: ${formatErrorMessage(fallbackError)}`;
+				fetchError = `${primaryFailureReason}; INA fallback failed: ${formatErrorMessage(fallbackError)}`;
 			}
 		}
 
-		if (fetchError !== null) {
-			resultByStationId.set(entry.id, {
-				station: entry,
-				reading: null,
-				trendPoints: raw ? normalizeTrendPoints(raw.series, nowDate) : [],
-				syncStatus: "error",
-				error: fetchError,
-				usedFallback,
-			});
-			continue;
-		}
-
-		if (!raw || raw.latest === null) {
-			resultByStationId.set(entry.id, {
-				station: entry,
-				reading: null,
-				trendPoints: raw ? normalizeTrendPoints(raw.series, nowDate) : [],
-				syncStatus: "error",
-				error: `No valid observations returned for INA series ${entry.externalRef}`,
-				usedFallback,
-			});
-			continue;
-		}
-
-		try {
-			const reading = normalizeStationReading(entry, raw, fetchedAt);
-			const trendPoints = normalizeTrendPoints(raw.series, nowDate);
-			rawByStationId.set(entry.id, raw);
-			resultByStationId.set(entry.id, {
-				station: entry,
-				reading,
-				trendPoints,
-				syncStatus: reading ? "ok" : "error",
-				error: reading ? null : "Failed to normalize INA reading",
-				usedFallback,
-			});
-		} catch (error) {
-			const message = formatErrorMessage(error);
-			logger.error("INA normalization failed", {
-				stationId: entry.id,
-				error: message,
-			});
-			resultByStationId.set(entry.id, {
-				station: entry,
-				reading: null,
-				trendPoints: [],
-				syncStatus: "error",
-				error: message,
-				usedFallback,
-			});
-		}
+		finalizeStationResult(
+			pnaEntry,
+			raw,
+			fetchError,
+			usedFallback,
+			INA_MAX_OBSERVATION_AGE_MS,
+			"INA",
+			`No valid observations returned for PNA station ${PNA_STATION_ID}`,
+			"Failed to normalize INA reading",
+		);
 	}
 
-	for (const entry of nonProxiedDmhEntries) {
-		const raw = dmhPayloadByCode.get(entry.externalRef) ?? null;
-		const fetchError = dmhErrorByCode.get(entry.externalRef) ?? null;
+	for (const entry of includedInaEntries) {
+		finalizeStationResult(
+			entry,
+			inaPayloadBySeriesId.get(entry.externalRef) ?? null,
+			inaErrorBySeriesId.get(entry.externalRef) ?? null,
+			false,
+			INA_MAX_OBSERVATION_AGE_MS,
+			"INA",
+			`No valid observations returned for INA series ${entry.externalRef}`,
+			"Failed to normalize INA reading",
+		);
+	}
 
-		if (fetchError !== null) {
-			resultByStationId.set(entry.id, {
-				station: entry,
-				reading: null,
-				trendPoints: [],
-				syncStatus: "error",
-				error: fetchError,
-				usedFallback: false,
-			});
-			continue;
-		}
-
-		if (!raw || raw.latest === null) {
-			resultByStationId.set(entry.id, {
-				station: entry,
-				reading: null,
-				trendPoints: raw ? normalizeTrendPoints(raw.series, nowDate) : [],
-				syncStatus: "error",
-				error: `No valid observations returned for DMH station ${entry.externalRef}`,
-				usedFallback: false,
-			});
-			continue;
-		}
-
-		try {
-			const reading = normalizeStationReading(entry, raw, fetchedAt);
-			const trendPoints = normalizeTrendPoints(raw.series, nowDate);
-			rawByStationId.set(entry.id, raw);
-			resultByStationId.set(entry.id, {
-				station: entry,
-				reading,
-				trendPoints,
-				syncStatus: reading ? "ok" : "error",
-				error: reading ? null : "Failed to normalize DMH reading",
-				usedFallback: false,
-			});
-		} catch (error) {
-			const message = formatErrorMessage(error);
-			logger.error("DMH normalization failed", {
-				stationId: entry.id,
-				error: message,
-			});
-			resultByStationId.set(entry.id, {
-				station: entry,
-				reading: null,
-				trendPoints: [],
-				syncStatus: "error",
-				error: message,
-				usedFallback: false,
-			});
-		}
+	for (const entry of includedDmhEntries) {
+		finalizeStationResult(
+			entry,
+			dmhPayloadByCode.get(entry.externalRef) ?? null,
+			dmhErrorByCode.get(entry.externalRef) ?? null,
+			dmhUsedFallbackByCode.has(entry.externalRef),
+			DMH_MAX_OBSERVATION_AGE_MS,
+			"DMH",
+			`No valid observations returned for DMH station ${entry.externalRef}`,
+			"Failed to normalize DMH reading",
+		);
 	}
 
 	for (const entry of proxiedEntries) {
+		if (!includedStationIds.has(entry.id)) {
+			continue;
+		}
 		const sourceId = entry.proxySourceStationId;
 		const sourceResult = sourceId ? resultByStationId.get(sourceId) : undefined;
 		const sourceRaw = sourceId ? rawByStationId.get(sourceId) : undefined;
@@ -651,22 +846,22 @@ export async function ingestHydrometrySources(
 		}
 	}
 
-	const stationResults: StationIngestionResult[] = STATION_CATALOG.map(
-		(entry) => {
-			const existing = resultByStationId.get(entry.id);
-			if (existing) {
-				return existing;
-			}
-			return {
-				station: entry,
-				reading: null,
-				trendPoints: [],
-				syncStatus: "error",
-				error: `No ingestion handler configured for agency ${entry.agency}`,
-				usedFallback: false,
-			};
-		},
-	);
+	const stationResults: StationIngestionResult[] = STATION_CATALOG.filter(
+		(entry) => includedStationIds.has(entry.id),
+	).map((entry) => {
+		const existing = resultByStationId.get(entry.id);
+		if (existing) {
+			return existing;
+		}
+		return {
+			station: entry,
+			reading: null,
+			trendPoints: [],
+			syncStatus: "error",
+			error: `No ingestion handler configured for agency ${entry.agency}`,
+			usedFallback: false,
+		};
+	});
 
 	const upstreamTrends: HydrometryUpstreamTrend[] = [];
 	for (const river of RIVER_IDS) {

@@ -100,9 +100,22 @@ export default defineConfig({
 					},
 					{
 						urlPattern: ({ sameOrigin, url }) =>
+							sameOrigin && url.pathname === "/api/hydrometry/snapshot",
+						handler: "NetworkFirst",
+						options: {
+							cacheName: "rio-clorinda-hydrometry-snapshot",
+							networkTimeoutSeconds: 2,
+							expiration: {
+								maxEntries: 2,
+								maxAgeSeconds: 10 * 60,
+							},
+							cacheableResponse: { statuses: [200] },
+						},
+					},
+					{
+						urlPattern: ({ sameOrigin, url }) =>
 							sameOrigin &&
-							(url.pathname === "/api/hydrometry/snapshot" ||
-								url.pathname === "/api/markers" ||
+							(url.pathname === "/api/markers" ||
 								url.pathname === "/api/pumping-stations"),
 						handler: "NetworkFirst",
 						options: {

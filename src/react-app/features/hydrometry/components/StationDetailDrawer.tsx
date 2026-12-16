@@ -19,6 +19,7 @@ import {
 	formatMetersValue,
 	formatObservationTime,
 	formatRawReading,
+	formatRelativeTime,
 	formatSignedMeters,
 } from "@/features/hydrometry/hydrometry.format";
 import {
@@ -129,6 +130,9 @@ export function StationDetailDrawer({
 								value: (
 									<time dateTime={reading.fetchedAt}>
 										{formatInstant(reading.fetchedAt)}
+										<span className="block text-xs font-normal text-muted-foreground">
+											{formatRelativeTime(reading.fetchedAt)}
+										</span>
 									</time>
 								),
 							},
@@ -336,6 +340,9 @@ export function StationDetailDrawer({
 															reading.observedAt,
 															reading.timePrecision,
 														)}
+														<span className="block text-xs font-normal text-muted-foreground">
+															{formatRelativeTime(reading.observedAt)}
+														</span>
 													</time>
 												</dd>
 											</div>
@@ -347,6 +354,9 @@ export function StationDetailDrawer({
 													<dd className="font-medium text-foreground">
 														<time dateTime={reading.fetchedAt}>
 															{formatInstant(reading.fetchedAt)}
+															<span className="block text-xs font-normal text-muted-foreground">
+																{formatRelativeTime(reading.fetchedAt)}
+															</span>
 														</time>
 													</dd>
 												</div>

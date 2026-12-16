@@ -28,6 +28,8 @@ export function createHydrometryModule(options: HydrometryModuleOptions) {
 	return {
 		service,
 		syncLatestData: service.syncLatestData,
+		runScheduledSync: service.runScheduledSync,
+		refreshDueSourcesIfStale: service.refreshDueSourcesIfStale,
 		getSnapshot: service.getSnapshot,
 	};
 }

@@ -79,8 +79,15 @@ const worker = {
 				});
 			});
 		const syncPromise = hydrometry
-			.syncLatestData("cron")
+			.runScheduledSync()
 			.then((result) => {
+				if (result === null) {
+					cronLogger.info("Scheduled hydrometry sync skipped; no sources due", {
+						cron: controller.cron,
+						scheduledTime: new Date(controller.scheduledTime).toISOString(),
+					});
+					return;
+				}
 				realtime.publish("hydrometry");
 				cronLogger.info("Scheduled hydrometry sync completed", {
 					cron: controller.cron,
@@ -88,6 +95,7 @@ const worker = {
 					status: result.status,
 					succeededCount: result.succeededCount,
 					failedCount: result.failedCount,
+					sourceIds: result.sourceIds,
 				});
 			})
 			.catch((error) => {
