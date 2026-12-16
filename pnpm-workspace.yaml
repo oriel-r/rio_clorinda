@@ -3,3 +3,8 @@ allowBuilds:
   workerd: true
 minimumReleaseAgeExclude:
   - hono@5.0.2
+overrides:
+  # workbox-build 7.4.1 depende de glob ^11, afectado por GHSA-3g3m-2fjr-6pw4
+  # y GHSA-c6wh-w8c3-cv3g. Forzamos la línea 14 parcheada hasta que
+  # workbox-build amplíe su rango.
+  glob@^11.0.1: ^14.0.6
