@@ -3,8 +3,14 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const CLORINDA_EXTRACT_BBOX = "-57.885,-25.425,-57.500,-25.135";
-export const DEFAULT_MAX_ZOOM = 15;
+// z14 keeps the regional archive around a third of the z15 size; the map
+// overzooms those vector tiles up to CLORINDA_MAX_ZOOM = 16 instead.
+export const DEFAULT_MAX_ZOOM = 14;
 export const DEFAULT_OUTPUT_PATH = "clorinda.pmtiles";
+
+export function defaultOutputPathForDate(now: Date = new Date()): string {
+	return `clorinda-${formatUtcDateStamp(now)}.pmtiles`;
+}
 
 export interface ExtractCliOptions {
 	date: string;
@@ -60,7 +66,7 @@ export function parseExtractArgs(
 ): ExtractCliOptions {
 	const options: ExtractCliOptions = {
 		date: formatUtcDateStamp(now),
-		out: DEFAULT_OUTPUT_PATH,
+		out: defaultOutputPathForDate(now),
 		maxZoom: DEFAULT_MAX_ZOOM,
 		dryRun: false,
 	};

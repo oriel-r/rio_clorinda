@@ -8,6 +8,11 @@ import {
 	pumpingStationIdParamSchema,
 	updatePumpingStationBodySchema,
 } from "../../../shared/pumping-stations";
+import {
+	cfRateLimit,
+	enforceActorGuard,
+	recordActorActivity,
+} from "../../core/middlewares/report-guard";
 import { validate } from "../../core/middlewares/validate";
 import type { AppEnv } from "../../core/types/env";
 
@@ -35,8 +40,11 @@ export const pumpingStationsRouter = new Hono<AppEnv>()
 	)
 	.patch(
 		"/pumping-stations/:id",
+		cfRateLimit("actor"),
+		cfRateLimit("ip"),
 		validate("param", pumpingStationIdParamSchema),
 		validate("json", updatePumpingStationBodySchema),
+		enforceActorGuard("station_status"),
 		async (c) => {
 			const { id } = c.req.valid("param");
 			const { status } = c.req.valid("json");
@@ -51,6 +59,7 @@ export const pumpingStationsRouter = new Hono<AppEnv>()
 					),
 				});
 			}
+			await recordActorActivity(c, "station_status");
 			return c.json<PumpingStationResponse>(station);
 		},
 	);

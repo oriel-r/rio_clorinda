@@ -1,15 +1,63 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 import {
 	MAP_LAYER_VISIBILITY_STORAGE_KEY,
 	useMapLayerVisibilityStore,
 } from "@/features/map/layer-visibility.store";
 import { MapLayersPanel } from "./MapLayersPanel";
 
+const offlineMocks = vi.hoisted(() => ({
+	download: vi.fn(),
+	getStats: vi.fn(),
+	clear: vi.fn(),
+}));
+
+vi.mock("@/features/map/pmtiles-protocol", () => ({
+	downloadClorindaTilesOffline: offlineMocks.download,
+}));
+
+vi.mock("@/features/map/pmtiles-tile-cache", () => ({
+	getPmtilesCacheStats: offlineMocks.getStats,
+	clearPmtilesCache: offlineMocks.clear,
+}));
+
+vi.mock("@/features/map/map.config", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("@/features/map/map.config")>();
+	return {
+		...actual,
+		DEFAULT_MAP_CONFIG: {
+			...actual.DEFAULT_MAP_CONFIG,
+			pmtilesUrl: "https://tiles.example.com/clorinda-20261213.pmtiles",
+		},
+	};
+});
+
 beforeEach(() => {
 	window.localStorage.clear();
 	useMapLayerVisibilityStore.getState().resetLayerVisibility();
+	offlineMocks.download.mockReset();
+	offlineMocks.getStats.mockReset();
+	offlineMocks.clear.mockReset();
+	offlineMocks.download.mockResolvedValue({
+		total: 418,
+		downloaded: 418,
+		failed: 0,
+	});
+	offlineMocks.getStats.mockResolvedValue({
+		cacheName: "rio-clorinda-pmtiles-test",
+		entries: 0,
+		bytes: 0,
+	});
+	offlineMocks.clear.mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -235,5 +283,27 @@ describe("MapLayersPanel", () => {
 		expect(
 			screen.getByRole("tab", { name: "Indicadores" }),
 		).toBeInTheDocument();
+	});
+
+	it("downloads the offline map from the panel and confirms when done", async () => {
+		const user = userEvent.setup();
+		render(<MapLayersPanel />);
+
+		await user.click(screen.getByRole("button", { name: "Capas" }));
+
+		expect(screen.getByText("Mapa sin conexión")).toBeInTheDocument();
+		await user.click(
+			screen.getByRole("button", { name: /Descargar mapa/ }),
+		);
+
+		expect(
+			await screen.findByText(
+				"Mapa guardado: ya podés usarlo sin conexión.",
+			),
+		).toBeInTheDocument();
+		expect(offlineMocks.download).toHaveBeenCalledWith(
+			"https://tiles.example.com/clorinda-20261213.pmtiles",
+			expect.objectContaining({ signal: expect.any(AbortSignal) }),
+		);
 	});
 });

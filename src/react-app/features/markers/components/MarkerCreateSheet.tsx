@@ -5,6 +5,7 @@ import IconMyLocation from "~icons/material-symbols/my-location-rounded";
 import IconPhotoCamera from "~icons/material-symbols/photo-camera-rounded";
 import IconPhotoLibrary from "~icons/material-symbols/photo-library";
 import { Button } from "@/components/ui/button";
+import { TurnstileWidget } from "@/features/markers/components/TurnstileWidget";
 import { cn } from "@/lib/utils";
 import {
 	ImageProcessingError,
@@ -30,13 +31,21 @@ export interface MarkerCreateSheetProps {
 	locationError: string | null;
 	isSaving: boolean;
 	saveError: string | null;
+	needsHumanVerification?: boolean;
+	isVerifyingHuman?: boolean;
+	humanVerificationError?: string | null;
+	turnstileAttempt?: number;
 	compact: boolean;
 	onSelectType: (type: CreatableMarkerType) => void;
 	onBackToTypePicker: () => void;
 	onLocateAgain: () => void;
 	onCancel: () => void;
 	onSave: (description: string, photos: File[]) => void;
+	onHumanToken?: (token: string) => void;
+	onHumanVerificationFailure?: () => void;
 }
+
+const TURNSTILE_SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "").trim();
 
 type PhotoStatus = "processing" | "ready" | "error";
 
@@ -85,12 +94,18 @@ export function MarkerCreateSheet({
 	locationError,
 	isSaving,
 	saveError,
+	needsHumanVerification = false,
+	isVerifyingHuman = false,
+	humanVerificationError = null,
+	turnstileAttempt = 0,
 	compact,
 	onSelectType,
 	onBackToTypePicker,
 	onLocateAgain,
 	onCancel,
 	onSave,
+	onHumanToken,
+	onHumanVerificationFailure,
 }: MarkerCreateSheetProps) {
 	const [description, setDescription] = useState("");
 	const [photos, setPhotos] = useState<PhotoDraft[]>([]);
@@ -350,12 +365,13 @@ export function MarkerCreateSheet({
 							id={descriptionId}
 							value={description}
 							onChange={(event) => setDescription(event.target.value)}
+							disabled={needsHumanVerification || isSaving}
 							placeholder={draftMeta.descriptionPlaceholder}
 							rows={2}
 							maxLength={MAX_MARKER_DESCRIPTION_LENGTH}
 							aria-describedby={counterId}
 							autoComplete="off"
-							className="mt-1.5 w-full resize-none rounded-xl border border-input bg-background px-3 py-2.5 text-base text-foreground placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+							className="mt-1.5 w-full resize-none rounded-xl border border-input bg-background px-3 py-2.5 text-base text-foreground placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
 						/>
 					</div>
 
@@ -377,6 +393,7 @@ export function MarkerCreateSheet({
 							type="file"
 							accept="image/*"
 							capture="environment"
+							disabled={needsHumanVerification || isSaving}
 							className="sr-only"
 							tabIndex={-1}
 							aria-hidden="true"
@@ -391,6 +408,7 @@ export function MarkerCreateSheet({
 							type="file"
 							accept="image/*"
 							multiple
+							disabled={needsHumanVerification || isSaving}
 							className="sr-only"
 							tabIndex={-1}
 							aria-hidden="true"
@@ -407,7 +425,9 @@ export function MarkerCreateSheet({
 								variant="outline"
 								onClick={() => cameraInputRef.current?.click()}
 								disabled={
-									isSaving || photos.length >= MAX_MARKER_IMAGES
+									needsHumanVerification ||
+									isSaving ||
+									photos.length >= MAX_MARKER_IMAGES
 								}
 								className="min-h-11 flex-1 touch-manipulation text-base"
 							>
@@ -419,7 +439,9 @@ export function MarkerCreateSheet({
 								variant="outline"
 								onClick={() => galleryInputRef.current?.click()}
 								disabled={
-									isSaving || photos.length >= MAX_MARKER_IMAGES
+									needsHumanVerification ||
+									isSaving ||
+									photos.length >= MAX_MARKER_IMAGES
 								}
 								className="min-h-11 flex-1 touch-manipulation text-base"
 							>
@@ -444,7 +466,7 @@ export function MarkerCreateSheet({
 												size="icon"
 												aria-label="Quitar foto"
 												onClick={() => handleRemovePhoto(photo.id)}
-												disabled={isSaving}
+												disabled={needsHumanVerification || isSaving}
 												className="absolute top-1 right-1 size-11 touch-manipulation rounded-full bg-background/90"
 											>
 												<IconClose className="size-4" aria-hidden="true" />
@@ -477,6 +499,32 @@ export function MarkerCreateSheet({
 						)}
 					</div>
 
+					{needsHumanVerification && (
+						<div className="mt-4">
+							<p className="text-sm text-muted-foreground">
+								Verificá que sos una persona para continuar.
+							</p>
+							<div className="mt-2">
+								<TurnstileWidget
+									siteKey={TURNSTILE_SITE_KEY}
+									attemptKey={turnstileAttempt}
+									onToken={(token) => onHumanToken?.(token)}
+									onFailure={() => onHumanVerificationFailure?.()}
+								/>
+							</div>
+							{isVerifyingHuman && (
+								<p role="status" className="mt-1 text-xs text-muted-foreground">
+									Verificando…
+								</p>
+							)}
+							{humanVerificationError && (
+								<p role="alert" className="mt-1 text-sm text-destructive">
+									{humanVerificationError}
+								</p>
+							)}
+						</div>
+					)}
+
 					{saveError && (
 						<p role="alert" className="mt-3 text-sm text-destructive">
 							{saveError}
@@ -496,11 +544,23 @@ export function MarkerCreateSheet({
 						<Button
 							type="button"
 							onClick={() => onSave(description, readyPhotos)}
-							disabled={!hasPosition || isSaving || hasPhotoIssues}
+							disabled={
+								!hasPosition ||
+								isSaving ||
+								hasPhotoIssues ||
+								needsHumanVerification ||
+								isVerifyingHuman
+							}
 							className="min-h-12 flex-[2] touch-manipulation text-base"
 						>
 							<IconCheck className="size-5" aria-hidden="true" />
-							{isSaving ? "Guardando…" : "Guardar punto"}
+							{isVerifyingHuman
+								? "Verificando…"
+								: isSaving
+									? "Guardando…"
+									: needsHumanVerification
+										? "Verificá para continuar"
+										: "Guardar punto"}
 						</Button>
 					</div>
 				</div>

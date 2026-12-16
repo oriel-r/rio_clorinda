@@ -69,6 +69,7 @@ const mockState = vi.hoisted(() => {
 			() => Array<{ layer: { id: string }; properties: Record<string, unknown> }>
 		>(() => []),
 		getCanvas: vi.fn(() => ({ style: { cursor: "" } })),
+		project: vi.fn(() => ({ x: 0, y: 0 })),
 		getZoom: vi.fn(() => 13.5),
 		getBearing: vi.fn(() => 0),
 		zoomIn: vi.fn(),
@@ -334,9 +335,20 @@ describe("MapView & App", () => {
 		expect(warnSpy).toHaveBeenCalledTimes(1);
 	});
 
-	it("updates canvas cursor on mousemove over interactive layers and surfaces map error events", () => {
+	it("updates canvas cursor on mousemove over interactive layers and surfaces map error events", async () => {
 		const canvas = { style: { cursor: "" } };
 		mockState.mapInstance.getCanvas.mockReturnValue(canvas);
+		const originalMatchMedia = window.matchMedia;
+		window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+			matches: query === "(pointer: fine)" ? true : false,
+			media: query,
+			onchange: null,
+			addListener: vi.fn(),
+			removeListener: vi.fn(),
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
+			dispatchEvent: vi.fn(() => false),
+		}));
 
 		renderMapPage();
 
@@ -376,7 +388,9 @@ describe("MapView & App", () => {
 				lngLat: { lng: CLORINDA_CENTER[0], lat: CLORINDA_CENTER[1] },
 			});
 		});
-		expect(canvas.style.cursor).toBe("pointer");
+		await vi.waitFor(() => {
+			expect(canvas.style.cursor).toBe("pointer");
+		});
 
 		mockState.mapInstance.queryRenderedFeatures.mockReturnValueOnce([]);
 		act(() => {
@@ -385,7 +399,10 @@ describe("MapView & App", () => {
 				lngLat: { lng: CLORINDA_CENTER[0], lat: CLORINDA_CENTER[1] },
 			});
 		});
-		expect(canvas.style.cursor).toBe("");
+		await vi.waitFor(() => {
+			expect(canvas.style.cursor).toBe("");
+		});
+		window.matchMedia = originalMatchMedia;
 
 		act(() => {
 			mockState.mapInstance.emit("error", {

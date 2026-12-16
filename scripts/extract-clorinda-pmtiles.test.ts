@@ -15,10 +15,11 @@ describe("extract-clorinda-pmtiles", () => {
 		const options = parseExtractArgs([], now);
 		expect(options).toEqual({
 			date: "20261213",
-			out: "clorinda.pmtiles",
+			out: "clorinda-20261213.pmtiles",
 			maxZoom: DEFAULT_MAX_ZOOM,
 			dryRun: false,
 		});
+		expect(DEFAULT_MAX_ZOOM).toBe(14);
 	});
 
 	it("parses explicit flags and builds the pmtiles extract command", () => {

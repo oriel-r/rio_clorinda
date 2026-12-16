@@ -19,6 +19,7 @@ export const markers = sqliteTable(
 		lat: real("lat").notNull(),
 		createdAt: text("created_at").notNull(),
 		updatedAt: text("updated_at").notNull(),
+		createdBySessionHash: text("created_by_session_hash"),
 		deletedAt: text("deleted_at"),
 	},
 	(table) => [index("markers_deleted_at_idx").on(table.deletedAt)],

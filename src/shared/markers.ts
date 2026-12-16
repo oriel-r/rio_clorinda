@@ -130,3 +130,41 @@ export const markerListResponseSchema = z.object({
 });
 
 export type MarkerListResponse = z.infer<typeof markerListResponseSchema>;
+
+export const reportPreflightRequestSchema = markerPositionSchema.extend({
+	type: creatableMarkerTypeSchema,
+	hasPhotos: z.boolean(),
+});
+
+export type ReportPreflightRequest = z.infer<
+	typeof reportPreflightRequestSchema
+>;
+
+export const reportPreflightResponseSchema = z.discriminatedUnion("action", [
+	z.object({ action: z.literal("allow") }),
+	z.object({ action: z.literal("captcha") }),
+	z.object({
+		action: z.literal("limit"),
+		retryAfterSeconds: z.number().int().positive(),
+	}),
+]);
+
+export type ReportPreflightResponse = z.infer<
+	typeof reportPreflightResponseSchema
+>;
+
+export const humanVerificationRequestSchema = z.object({
+	turnstileToken: z.string().min(1).max(2048),
+});
+
+export type HumanVerificationRequest = z.infer<
+	typeof humanVerificationRequestSchema
+>;
+
+export const humanVerificationResponseSchema = z.object({
+	verifiedUntil: z.iso.datetime(),
+});
+
+export type HumanVerificationResponse = z.infer<
+	typeof humanVerificationResponseSchema
+>;

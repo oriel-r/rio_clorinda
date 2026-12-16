@@ -1,7 +1,15 @@
+import IconDelete from "~icons/material-symbols/delete-rounded";
+import IconDownload from "~icons/material-symbols/download-for-offline-rounded";
 import IconLayers from "~icons/material-symbols/layers-rounded";
 import IconMonitoring from "~icons/material-symbols/monitoring-rounded";
 import IconWaterPump from "~icons/material-symbols/water-pump-rounded";
-import type { ComponentType, SVGProps } from "react";
+import {
+	type ComponentType,
+	type SVGProps,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import {
 	Popover,
@@ -17,6 +25,13 @@ import {
 	TabsTrigger,
 } from "@/components/ui/tabs";
 import { useMapLayerVisibilityStore } from "@/features/map/layer-visibility.store";
+import { DEFAULT_MAP_CONFIG } from "@/features/map/map.config";
+import { downloadClorindaTilesOffline } from "@/features/map/pmtiles-protocol";
+import {
+	clearPmtilesCache,
+	getPmtilesCacheStats,
+	type PmtilesCacheStats,
+} from "@/features/map/pmtiles-tile-cache";
 import { MARKER_TYPE_META } from "@/features/markers/marker-types";
 import {
 	MARKER_TYPES,
@@ -77,6 +92,212 @@ function LayerRow({
 
 function hiddenLayersLabel(count: number) {
 	return `${count} oculta${count === 1 ? "" : "s"}`;
+}
+
+type OfflineDownloadState =
+	| { kind: "idle" }
+	| { kind: "downloading"; processed: number; total: number; failed: number }
+	| { kind: "done"; downloaded: number; failed: number }
+	| { kind: "cancelled" }
+	| { kind: "error"; message: string };
+
+function formatCacheSize(bytes: number | null): string | null {
+	if (bytes === null) {
+		return null;
+	}
+	if (bytes < 1024 * 1024) {
+		return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+	}
+	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function OfflineMapSection({ pmtilesUrl }: { pmtilesUrl: string | null }) {
+	const [stats, setStats] = useState<PmtilesCacheStats | null>(null);
+	const [download, setDownload] = useState<OfflineDownloadState>({
+		kind: "idle",
+	});
+	const abortRef = useRef<AbortController | null>(null);
+
+	const refreshStats = async () => {
+		if (!pmtilesUrl) {
+			return;
+		}
+		setStats(await getPmtilesCacheStats(pmtilesUrl));
+	};
+
+	useEffect(() => {
+		if (!pmtilesUrl) {
+			return;
+		}
+		let cancelled = false;
+		void getPmtilesCacheStats(pmtilesUrl).then((result) => {
+			if (!cancelled) {
+				setStats(result);
+			}
+		});
+		return () => {
+			cancelled = true;
+			abortRef.current?.abort();
+			abortRef.current = null;
+		};
+	}, [pmtilesUrl]);
+
+	const handleDownload = async () => {
+		if (!pmtilesUrl || download.kind === "downloading") {
+			return;
+		}
+		const controller = new AbortController();
+		abortRef.current = controller;
+		setDownload({ kind: "downloading", processed: 0, total: 0, failed: 0 });
+		try {
+			const result = await downloadClorindaTilesOffline(pmtilesUrl, {
+				signal: controller.signal,
+				onProgress: (progress) =>
+					setDownload({
+						kind: "downloading",
+						processed: progress.processed,
+						total: progress.total,
+						failed: progress.failed,
+					}),
+			});
+			setDownload({
+				kind: "done",
+				downloaded: result.downloaded,
+				failed: result.failed,
+			});
+			await refreshStats();
+		} catch (error) {
+			if (
+				controller.signal.aborted ||
+				(error instanceof Error && error.name === "AbortError")
+			) {
+				setDownload({ kind: "cancelled" });
+			} else {
+				setDownload({
+					kind: "error",
+					message:
+						"No se pudo descargar el mapa. Probá de nuevo con buena señal o Wi-Fi.",
+				});
+			}
+		} finally {
+			if (abortRef.current === controller) {
+				abortRef.current = null;
+			}
+		}
+	};
+
+	const handleClear = async () => {
+		if (!pmtilesUrl) {
+			return;
+		}
+		await clearPmtilesCache(pmtilesUrl);
+		setStats(await getPmtilesCacheStats(pmtilesUrl));
+		setDownload({ kind: "idle" });
+	};
+
+	const isDownloading = download.kind === "downloading";
+	const savedLabel =
+		stats && stats.entries > 0
+			? `Guardado en este dispositivo: ${stats.entries} tiles${
+					formatCacheSize(stats.bytes)
+						? ` · ${formatCacheSize(stats.bytes)}`
+						: ""
+				}`
+			: null;
+	const progressPercent =
+		download.kind === "downloading" && download.total > 0
+			? Math.round((download.processed / download.total) * 100)
+			: 0;
+
+	return (
+		<div className="mt-2 shrink-0 border-t border-border px-2 pt-3 pb-1">
+			<p className="text-sm font-semibold text-foreground">
+				Mapa sin conexión
+			</p>
+			<p className="mt-1 text-xs text-muted-foreground">
+				Descargá el mapa de Clorinda (~6 MB) para usarlo sin señal. Lo
+				que ya navegaste queda guardado automáticamente.
+			</p>
+			{savedLabel && (
+				<p className="mt-1.5 text-xs text-muted-foreground">{savedLabel}</p>
+			)}
+			{isDownloading && (
+				<div className="mt-2">
+					<div
+						role="progressbar"
+						aria-label="Descargando mapa sin conexión"
+						aria-valuemin={0}
+						aria-valuemax={download.total}
+						aria-valuenow={download.processed}
+						className="h-2 overflow-hidden rounded-full bg-muted"
+					>
+						<div
+							className="h-full bg-primary transition-[width]"
+							style={{ width: `${progressPercent}%` }}
+						/>
+					</div>
+					<p className="mt-1 text-xs text-muted-foreground">
+						{download.processed}/{download.total} tiles…
+					</p>
+				</div>
+			)}
+			{download.kind === "done" && (
+				<p role="status" className="mt-1.5 text-xs text-foreground">
+					{download.failed > 0
+						? `Mapa guardado con ${download.failed} tiles fallidos; podés reintentar.`
+						: "Mapa guardado: ya podés usarlo sin conexión."}
+				</p>
+			)}
+			{download.kind === "cancelled" && (
+				<p role="status" className="mt-1.5 text-xs text-muted-foreground">
+					Descarga cancelada.
+				</p>
+			)}
+			{download.kind === "error" && (
+				<p role="alert" className="mt-1.5 text-xs text-destructive">
+					{download.message}
+				</p>
+			)}
+			<div className="mt-2 flex gap-2">
+				{isDownloading ? (
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={() => abortRef.current?.abort()}
+						className="min-h-11 flex-1 rounded-xl text-sm"
+					>
+						Cancelar descarga
+					</Button>
+				) : (
+					<Button
+						type="button"
+						size="sm"
+						disabled={!pmtilesUrl}
+						onClick={handleDownload}
+						className="min-h-11 flex-1 gap-1.5 rounded-xl text-sm"
+					>
+						<IconDownload className="size-4" aria-hidden="true" />
+						Descargar mapa
+					</Button>
+				)}
+				{stats !== null && stats.entries > 0 && !isDownloading && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						disabled={!pmtilesUrl}
+						onClick={handleClear}
+						aria-label="Borrar copia sin conexión"
+						className="min-h-11 gap-1.5 rounded-xl text-sm text-destructive hover:text-destructive"
+					>
+						<IconDelete className="size-4" aria-hidden="true" />
+						Borrar
+					</Button>
+				)}
+			</div>
+		</div>
+	);
 }
 
 function LayersIcon() {
@@ -158,7 +379,7 @@ export function MapLayersPanel() {
 				}
 			/>
 			<PopoverContent side="bottom" align="end" sideOffset={8}>
-				<div className="flex max-h-[min(26rem,70dvh)] flex-col p-2">
+				<div className="flex max-h-[min(34rem,82dvh)] flex-col p-2">
 					<PopoverTitle className="px-2 pt-1 pb-2 text-sm font-semibold text-foreground">
 						Capas del mapa
 					</PopoverTitle>
@@ -234,6 +455,7 @@ export function MapLayersPanel() {
 							))}
 						</TabsContent>
 					</Tabs>
+					<OfflineMapSection pmtilesUrl={DEFAULT_MAP_CONFIG.pmtilesUrl} />
 					{hasHiddenLayers && (
 						<Button
 							type="button"

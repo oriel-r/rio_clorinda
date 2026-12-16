@@ -5,6 +5,7 @@ import {
 	buildBasemapStyle,
 	findFirstLabelLayerId,
 	resolveBasemapFlavor,
+	toLightweightBasemapLayers,
 } from "@/features/map/basemap-style";
 import {
 	DEFAULT_GLYPHS_URL,
@@ -43,5 +44,38 @@ describe("basemap-style", () => {
 		});
 		expect(style.layers.length).toBeGreaterThan(10);
 		expect(findFirstLabelLayerId(style.layers)).toBeTruthy();
+	});
+
+	it("defers fine detail layers and drops house-number labels", () => {
+		const style = buildBasemapStyle({
+			pmtilesUrl: "https://tiles.example.com/clorinda.pmtiles",
+			flavor: "light",
+			glyphsUrl: DEFAULT_GLYPHS_URL,
+			spriteBaseUrl: DEFAULT_SPRITE_BASE_URL,
+		});
+		const byId = new Map(style.layers.map((layer) => [layer.id, layer]));
+
+		expect(byId.has("address_label")).toBe(false);
+		expect(byId.get("buildings")?.minzoom).toBe(15);
+		expect(byId.get("pois")?.minzoom).toBe(15);
+		expect(byId.get("roads_labels_minor")?.minzoom).toBe(15);
+		// Overview layers stay available from the first paint.
+		expect(byId.get("roads_major")).toBeTruthy();
+		expect(byId.get("roads_major")?.minzoom).toBeUndefined();
+		expect(byId.get("water")).toBeTruthy();
+		expect(byId.get("places_locality")).toBeTruthy();
+	});
+
+	it("never lowers a layer minzoom below the upstream one", () => {
+		const layers = toLightweightBasemapLayers([
+			{
+				id: "buildings",
+				type: "fill",
+				source: "protomaps",
+				minzoom: 16,
+				paint: {},
+			} as never,
+		]);
+		expect(layers[0]?.minzoom).toBe(16);
 	});
 });

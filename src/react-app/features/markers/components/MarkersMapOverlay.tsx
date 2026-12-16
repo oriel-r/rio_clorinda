@@ -1,5 +1,5 @@
 import { Marker } from "maplibre-gl";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import IconAddLocation from "~icons/material-symbols/add-location-rounded";
 import { Button } from "@/components/ui/button";
 import { useMapLayerVisibilityStore, useMapStore } from "@/features/map";
@@ -19,8 +19,10 @@ import {
 } from "@/features/markers/marker-icon-images";
 import { getMarkerTypeMeta } from "@/features/markers/marker-types";
 import {
+	CaptchaRequiredError,
 	useCreateMarker,
 	useDeleteMarker,
+	useHumanVerification,
 	useMarkers,
 	useMoveMarker,
 	useUpdateMarkerStatus,
@@ -45,6 +47,16 @@ const EPOCH_ISO = "1970-01-01T00:00:00.000Z";
 export function MarkersMapOverlay() {
 	const { data: markers } = useMarkers();
 	const createMutation = useCreateMarker();
+	const humanVerificationMutation = useHumanVerification();
+	const [needsHumanVerification, setNeedsHumanVerification] = useState(false);
+	const [humanVerificationError, setHumanVerificationError] = useState<
+		string | null
+	>(null);
+	const [turnstileAttempt, setTurnstileAttempt] = useState(0);
+	const pendingSaveRef = useRef<{
+		description: string;
+		photos: File[];
+	} | null>(null);
 	const moveMutation = useMoveMarker();
 	const deleteMutation = useDeleteMarker();
 	const statusMutation = useUpdateMarkerStatus();
@@ -240,12 +252,17 @@ export function MarkersMapOverlay() {
 	]);
 
 	const handleSave = useCallback(
-		(descriptionText: string, photos: File[]) => {
+		(
+			descriptionText: string,
+			photos: File[],
+			options: { humanVerified?: boolean } = {},
+		) => {
 			if (!draft?.type || !draft.position) {
 				return;
 			}
 			const position = draft.position;
 			const description = descriptionText.trim();
+			pendingSaveRef.current = { description: descriptionText, photos };
 			createMutation.mutate(
 				{
 					lng: position.lng,
@@ -253,9 +270,14 @@ export function MarkersMapOverlay() {
 					type: draft.type,
 					description: description ? description : undefined,
 					photos,
+					humanVerified: options.humanVerified,
 				},
 				{
 					onSuccess: (created) => {
+						pendingSaveRef.current = null;
+						setNeedsHumanVerification(false);
+						setHumanVerificationError(null);
+						setTurnstileAttempt(0);
 						clearDraft();
 						setMarkerTypeVisible(created.type, true);
 						setSelectedFeature({
@@ -265,6 +287,12 @@ export function MarkersMapOverlay() {
 							properties: { markerId: created.id },
 							featureId: created.id,
 						});
+					},
+					onError: (error) => {
+						if (error instanceof CaptchaRequiredError) {
+							setNeedsHumanVerification(true);
+							setHumanVerificationError(null);
+						}
 					},
 				},
 			);
@@ -277,6 +305,41 @@ export function MarkersMapOverlay() {
 			setSelectedFeature,
 		],
 	);
+
+	const handleHumanToken = useCallback(
+		(token: string) => {
+			const pending = pendingSaveRef.current;
+			humanVerificationMutation.mutate(token, {
+				onSuccess: () => {
+					setNeedsHumanVerification(false);
+					setHumanVerificationError(null);
+					setTurnstileAttempt(0);
+					if (pending) {
+						handleSave(pending.description, pending.photos, {
+							humanVerified: true,
+						});
+					}
+				},
+				onError: (error) => {
+					setHumanVerificationError(
+						error instanceof Error
+							? error.message
+							: "No pudimos verificar que sos una persona. Probá de nuevo.",
+					);
+					setTurnstileAttempt((attempt) => attempt + 1);
+				},
+			});
+		},
+		[handleSave, humanVerificationMutation],
+	);
+
+	const handleCancelPlacing = useCallback(() => {
+		pendingSaveRef.current = null;
+		setNeedsHumanVerification(false);
+		setHumanVerificationError(null);
+		setTurnstileAttempt(0);
+		clearDraft();
+	}, [clearDraft]);
 
 	const selectedMarker: MarkerResponse | null = useMemo(() => {
 		if (selectedFeature?.layerId !== MARKERS_LAYER_ID) {
@@ -379,14 +442,23 @@ export function MarkersMapOverlay() {
 				locationError={locationError}
 				isSaving={createMutation.isPending}
 				saveError={
-					createMutation.isError ? createMutation.error.message : null
+					createMutation.isError &&
+					!(createMutation.error instanceof CaptchaRequiredError)
+						? createMutation.error.message
+						: null
 				}
+				needsHumanVerification={needsHumanVerification}
+				isVerifyingHuman={humanVerificationMutation.isPending}
+				humanVerificationError={humanVerificationError}
+				turnstileAttempt={turnstileAttempt}
 				compact={isCompact}
 				onSelectType={selectDraftType}
 				onBackToTypePicker={backToTypePicker}
 				onLocateAgain={requestLocation}
-				onCancel={clearDraft}
-				onSave={handleSave}
+				onCancel={handleCancelPlacing}
+				onSave={(description, photos) => handleSave(description, photos)}
+				onHumanToken={handleHumanToken}
+				onHumanVerificationFailure={() => setHumanVerificationError(null)}
 			/>
 			<MarkerDetailDrawer
 				marker={selectedMarker}

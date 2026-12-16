@@ -7,9 +7,23 @@ export const validationIssueSchema = z.object({
 
 export type ValidationIssue = z.infer<typeof validationIssueSchema>;
 
+export const apiErrorCodeSchema = z.enum([
+	"captcha_required",
+	"captcha_failed",
+	"captcha_unavailable",
+	"rate_limited",
+	"limit_reached",
+	"marker_not_owned",
+	"operator_auth_required",
+]);
+
+export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
+
 export const apiErrorResponseSchema = z.object({
 	error: z.string(),
 	path: z.string().optional(),
+	code: apiErrorCodeSchema.optional(),
+	retryAfterSeconds: z.number().int().positive().optional(),
 	issues: z.array(validationIssueSchema).optional(),
 });
 

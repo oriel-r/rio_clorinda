@@ -8,17 +8,22 @@ import {
 	listPumpingStations,
 	updatePumpingStationStatus,
 } from "@/lib/api";
+import { useConstrainedConnection } from "@/lib/use-constrained-connection";
 import type { PumpingStationStatus } from "../../../shared/pumping-stations";
 
 export const PUMPING_STATIONS_QUERY_KEY = ["pumping-stations"] as const;
 export const PUMPING_STATIONS_REFETCH_INTERVAL_MS = 60_000;
+export const PUMPING_STATIONS_REFETCH_INTERVAL_CONSTRAINED_MS = 5 * 60_000;
 
 export function usePumpingStations() {
+	const { constrained } = useConstrainedConnection();
 	return useQuery({
 		queryKey: PUMPING_STATIONS_QUERY_KEY,
 		queryFn: ({ signal }) => listPumpingStations(signal),
 		select: (data) => data.pumpingStations,
-		refetchInterval: PUMPING_STATIONS_REFETCH_INTERVAL_MS,
+		refetchInterval: constrained
+			? PUMPING_STATIONS_REFETCH_INTERVAL_CONSTRAINED_MS
+			: PUMPING_STATIONS_REFETCH_INTERVAL_MS,
 	});
 }
 

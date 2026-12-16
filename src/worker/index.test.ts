@@ -9,6 +9,8 @@ interface SystemSettingPayload {
 	updatedAt: string;
 }
 
+const AUTH_HEADERS = { Authorization: "Bearer test-operator-token" };
+
 describe("Worker API", () => {
 	afterEach(async () => {
 		await env.DB.prepare("DELETE FROM system_settings").run();
@@ -99,7 +101,7 @@ describe("Worker API", () => {
 			"http://example.com/api/settings/system.greeting",
 			{
 				method: "PUT",
-				headers: { "Content-Type": "application/json" },
+				headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
 				body: JSON.stringify({ value: "Hola Clorinda" }),
 			},
 		);
@@ -123,7 +125,7 @@ describe("Worker API", () => {
 			"http://example.com/api/settings/system.greeting",
 			{
 				method: "PUT",
-				headers: { "Content-Type": "application/json" },
+				headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
 				body: JSON.stringify({ value: "" }),
 			},
 		);
@@ -154,7 +156,7 @@ describe("Worker API", () => {
 				"http://example.com/api/settings/system.greeting",
 				{
 					method: "PUT",
-					headers: { "Content-Type": "application/json" },
+					headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
 					body: JSON.stringify(payload),
 				},
 			);
@@ -173,7 +175,7 @@ describe("Worker API", () => {
 			"http://example.com/api/settings/bad%20key!",
 			{
 				method: "PUT",
-				headers: { "Content-Type": "application/json" },
+				headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
 				body: JSON.stringify({ value: "ok" }),
 			},
 		);
@@ -191,7 +193,7 @@ describe("Worker API", () => {
 			"http://example.com/api/settings/system.greeting",
 			{
 				method: "PUT",
-				headers: { "Content-Type": "application/json" },
+				headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
 				body: "{invalid",
 			},
 		);
@@ -203,5 +205,44 @@ describe("Worker API", () => {
 			error: expect.any(String),
 		});
 		expect(body.error.length).toBeGreaterThan(0);
+	});
+
+	it("requires a valid operator bearer token for PUT /api/settings/:key", async () => {
+		const invalidAuthHeaders: Array<Record<string, string>> = [
+			{ "Content-Type": "application/json" },
+			{
+				"Content-Type": "application/json",
+				Authorization: "Bearer wrong-token",
+			},
+		];
+		for (const headers of invalidAuthHeaders) {
+			const response = await exports.default.fetch(
+				"http://example.com/api/settings/system.greeting",
+				{
+					method: "PUT",
+					headers,
+					body: JSON.stringify({ value: "ok" }),
+				},
+			);
+			expect(response.status).toBe(401);
+			expect((await response.json<ApiErrorResponse>()).code).toBe(
+				"operator_auth_required",
+			);
+		}
+	});
+
+	it("fails closed with 503 when OPERATOR_TOKEN is not configured", async () => {
+		const response = await app.fetch(
+			new Request("http://example.com/api/settings/system.greeting", {
+				method: "PUT",
+				headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
+				body: JSON.stringify({ value: "ok" }),
+			}),
+			{ ...env, OPERATOR_TOKEN: undefined },
+		);
+		expect(response.status).toBe(503);
+		expect((await response.json<ApiErrorResponse>()).code).toBe(
+			"operator_auth_required",
+		);
 	});
 });

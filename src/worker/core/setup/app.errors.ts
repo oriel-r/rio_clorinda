@@ -46,7 +46,8 @@ export function registerErrorHandlers(app: Hono<AppEnv>): void {
 
 		if (isHttp) {
 			if (err.res) {
-				return err.getResponse();
+				const errorResponse = err.getResponse();
+				return c.newResponse(errorResponse.body, errorResponse);
 			}
 			return c.json<ApiErrorResponse>(
 				{ error: err.message || "Bad Request" },

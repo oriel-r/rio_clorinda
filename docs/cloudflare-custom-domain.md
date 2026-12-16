@@ -18,7 +18,7 @@ GitHub. La parte de código ya está aplicada en el repo:
 |---|---|---|
 | `clorindaenalerta.com` | Worker `rio-clorinda` (app + API) | Público |
 | `www.clorindaenalerta.com` | Redirect 301 al apex | — |
-| `tiles.clorindaenalerta.com` | Bucket R2 del `clorinda.pmtiles` | Público (solo lectura) |
+| `tiles.clorindaenalerta.com` | Bucket R2 del `clorinda-YYYYMMDD.pmtiles` | Público (solo lectura) |
 | `media.clorindaenalerta.com` | Bucket `clorinda-en-alerta-media` | Público por URL (CDN) |
 
 ## 0. Requisitos
@@ -66,21 +66,32 @@ GitHub. La parte de código ya está aplicada en el repo:
 2. Verificá que el objeto exista y responda desde el dominio nuevo:
 
    ```bash
-   curl -I https://tiles.clorindaenalerta.com/clorinda.pmtiles
-   curl -I -H "Range: bytes=0-1023" https://tiles.clorindaenalerta.com/clorinda.pmtiles
+   curl -I https://tiles.clorindaenalerta.com/clorinda-YYYYMMDD.pmtiles
+   curl -I -H "Range: bytes=0-1023" https://tiles.clorindaenalerta.com/clorinda-YYYYMMDD.pmtiles
    ```
 
 3. Cuando el mapa ya cargue desde el dominio nuevo, apagá el acceso
    `r2.dev` del bucket (Settings → *Public access* → `r2.dev` → Disable).
-4. La próxima vez que regeneres el archivo, subilo ya con caché del
-   navegador (el mismo nombre se reutiliza, por eso 1 h y no un año):
+4. Regenerá y subí siempre con nombre versionado por fecha y caché
+   inmutable de 1 año. Como el nombre nunca se reutiliza, el navegador y
+   la CDN pueden cachear los Range del PMTiles por un año; una versión
+   nueva del mapa es un archivo nuevo + actualizar
+   `VITE_MAP_PMTILES_URL` + deploy:
 
    ```bash
-   pnpm exec wrangler r2 object put <BUCKET_PMTILES>/clorinda.pmtiles \
-     --file clorinda.pmtiles \
+   pnpm map:extract -- --date=YYYYMMDD   # genera clorinda-YYYYMMDD.pmtiles (z14)
+   pnpm exec wrangler r2 object put <BUCKET_PMTILES>/clorinda-YYYYMMDD.pmtiles \
+     --file clorinda-YYYYMMDD.pmtiles \
      --content-type application/octet-stream \
-     --cache-control "public, max-age=3600" --remote
+     --cache-control "public, max-age=31536000, immutable" --remote
+   node scripts/mirror-map-assets.mjs <BUCKET_PMTILES>   # glyphs/sprites propios, mismo TTL
+   # VITE_MAP_GLYPHS_URL=https://tiles.clorindaenalerta.com/fonts/{fontstack}/{range}.pbf
+   # VITE_MAP_SPRITE_BASE_URL=https://tiles.clorindaenalerta.com/sprites/v4
    ```
+
+   Verificá que la segunda visita a un Range no vuelva a origen:
+   `cf-cache-status` no debería decir `DYNAMIC` en tiles/glyphs
+   cacheados, y la respuesta debe traer el `Cache-Control` immutable.
 
 ## 4. CDN de fotos (`media.`)
 
@@ -126,11 +137,15 @@ orden, arriba de cualquier otra):
 
 2. **Mapa** — *If* `Hostname` *equals* `tiles.clorindaenalerta.com`:
    - Cache eligibility: **Eligible for cache**
-   - Edge TTL: **Override**, 1 día
-   - Browser TTL: **Override**, 1 hora
+   - Edge TTL: **Respect origin** (el objeto ya trae immutable de 1 año)
+   - Browser TTL: **Respect origin**
 
-   El PMTiles se regenera sobre el mismo nombre, por eso TTLs cortos: la
-   CDN absorbe casi todo el tráfico pesado sin servir un mapa viejo.
+   El PMTiles y los glyphs/sprites se publican con nombre versionado e
+   immutable, así que el TTL largo es seguro: la versión nueva llega por
+   URL nueva (variable de entorno + deploy), no por expiración. Si la
+   respuesta 206 (Range) muestra `cf-cache-status: DYNAMIC` en visitas
+   repetidas, la regla no está aplicando a requests parciales: revisá el
+   orden de reglas y que no haya otra regla de caché antes.
 
 Verificá con `curl -I https://media.clorindaenalerta.com/markers/...`
 buscando `cf-cache-status: HIT` en la segunda visita.
@@ -150,7 +165,9 @@ En el repo: **Settings → Environments → production → Variables**:
 | Variable | Valor |
 |---|---|
 | `PRODUCTION_URL` | `https://clorindaenalerta.com` |
-| `VITE_MAP_PMTILES_URL` | `https://tiles.clorindaenalerta.com/clorinda.pmtiles` |
+| `VITE_MAP_PMTILES_URL` | `https://tiles.clorindaenalerta.com/clorinda-YYYYMMDD.pmtiles` (inmutable por versión) |
+| `VITE_MAP_GLYPHS_URL` | `https://tiles.clorindaenalerta.com/fonts/{fontstack}/{range}.pbf` |
+| `VITE_MAP_SPRITE_BASE_URL` | `https://tiles.clorindaenalerta.com/sprites/v4` |
 | `MEDIA_PUBLIC_BASE_URL` | `https://media.clorindaenalerta.com` |
 
 Los *secrets* no cambian. `VITE_MAP_PMTILES_URL` se incrusta en el bundle
@@ -170,7 +187,7 @@ Run workflow*).
 curl -I https://clorindaenalerta.com
 curl https://clorindaenalerta.com/api/health
 curl -I https://www.clorindaenalerta.com        # debe dar 301 al apex
-curl -I https://tiles.clorindaenalerta.com/clorinda.pmtiles
+curl -I https://tiles.clorindaenalerta.com/clorinda-YYYYMMDD.pmtiles
 ```
 
 Y en el navegador (navegador incógnito):

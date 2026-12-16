@@ -9,8 +9,23 @@ import type {
 
 const BASE = "http://example.com/api/pumping-stations";
 
+let cookie = "";
+
+async function call(url: string, init: RequestInit = {}): Promise<Response> {
+	const headers = new Headers(init.headers);
+	if (cookie) {
+		headers.set("cookie", cookie);
+	}
+	const response = await exports.default.fetch(url, { ...init, headers });
+	const setCookie = response.headers.get("set-cookie");
+	if (setCookie) {
+		cookie = setCookie.split(";")[0] ?? cookie;
+	}
+	return response;
+}
+
 function patch(id: string, body: unknown) {
-	return exports.default.fetch(`${BASE}/${id}`, {
+	return call(`${BASE}/${id}`, {
 		method: "PATCH",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(body),
@@ -18,12 +33,15 @@ function patch(id: string, body: unknown) {
 }
 
 async function list() {
-	const response = await exports.default.fetch(BASE);
+	const response = await call(BASE);
 	return (await response.json<PumpingStationListResponse>()).pumpingStations;
 }
 
 describe("pumping stations API", () => {
 	afterEach(async () => {
+		cookie = "";
+		await env.DB.prepare("DELETE FROM actor_activity").run();
+		await env.DB.prepare("DELETE FROM actor_sessions").run();
 		await env.DB.prepare("DELETE FROM pumping_station_status_events").run();
 		await env.DB.prepare(
 			"UPDATE pumping_stations SET status = 'unknown', status_updated_at = NULL",
@@ -61,17 +79,17 @@ describe("pumping stations API", () => {
 	it("records each change in the history, newest first", async () => {
 		await patch("zanjon-centrico", { status: "running" });
 		await patch("zanjon-centrico", { status: "stopped" });
-		const response = await exports.default.fetch(`${BASE}/zanjon-centrico/history`);
+		const response = await call(`${BASE}/zanjon-centrico/history`);
 		expect(response.status).toBe(200);
 		const { events } = await response.json<PumpingStationHistoryResponse>();
 		expect(events.map((event) => event.status)).toEqual(["stopped", "running"]);
 
-		const other = await exports.default.fetch(`${BASE}/espana-y-barrera/history`);
+		const other = await call(`${BASE}/espana-y-barrera/history`);
 		expect((await other.json<PumpingStationHistoryResponse>()).events).toEqual([]);
 	});
 
 	it("returns 404 history for unknown stations", async () => {
-		const response = await exports.default.fetch(`${BASE}/nope/history`);
+		const response = await call(`${BASE}/nope/history`);
 		expect(response.status).toBe(404);
 	});
 
@@ -84,5 +102,24 @@ describe("pumping stations API", () => {
 		const response = await patch("nope", { status: "stopped" });
 		expect(response.status).toBe(404);
 		expect((await response.json<ApiErrorResponse>()).error).toBe("Not Found");
+	});
+
+	it("requires human verification after repeated status changes", async () => {
+		expect((await patch("zanjon-centrico", { status: "running" })).status).toBe(200);
+		const session = await env.DB.prepare(
+			"SELECT session_hash FROM actor_sessions LIMIT 1",
+		).first<{ session_hash: string }>();
+		expect(session?.session_hash).toBeTruthy();
+		const now = Date.now();
+		await env.DB.batch(
+			Array.from({ length: 9 }, () =>
+				env.DB.prepare(
+					"INSERT INTO actor_activity (session_hash, ip_hash, kind, amount, created_at) VALUES (?, NULL, 'station_status', 1, ?)",
+				).bind(session?.session_hash, now - 1000),
+			),
+		);
+		const blocked = await patch("zanjon-centrico", { status: "stopped" });
+		expect(blocked.status).toBe(403);
+		expect((await blocked.json<ApiErrorResponse>()).code).toBe("captcha_required");
 	});
 });

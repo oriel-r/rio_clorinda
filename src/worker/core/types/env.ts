@@ -1,3 +1,4 @@
+import type { ActorModule } from "../actor";
 import type { HydrometryModule } from "../../modules/hydrometry/hydrometry.module";
 import type { MarkersModule } from "../../modules/markers/markers.module";
 import type { MediaModule } from "../../modules/media/media.module";
@@ -12,9 +13,23 @@ export interface MediaBindings {
 	MEDIA_PUBLIC_BASE_URL?: string;
 }
 
-export type WorkerBindings = Env & MediaBindings;
+export interface ActorBindings {
+	SESSION_SECRET?: string;
+	TURNSTILE_SECRET_KEY?: string;
+	OPERATOR_TOKEN?: string;
+}
+
+export type WorkerBindings = Env & MediaBindings & ActorBindings;
+
+/** Anonymous returning-visitor identity derived from the signed cookie. Hashes only; never raw IP. */
+export interface ActorContext {
+	sessionHash: string;
+	issuedAtMs: number;
+	ipHash: string | null;
+}
 
 export interface AppServices {
+	readonly actor: ActorModule;
 	readonly system: SystemModule;
 	readonly hydrometry: HydrometryModule;
 	readonly markers: MarkersModule;
@@ -26,6 +41,7 @@ export type AppEnv = {
 	Bindings: WorkerBindings;
 	Variables: {
 		requestId: string;
+		actor: ActorContext;
 		services: AppServices;
 	};
 };

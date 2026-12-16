@@ -1,8 +1,29 @@
-import { HydrometryMapOverlay } from "@/features/hydrometry";
-import { MapView } from "@/features/map";
-import { MarkersMapOverlay } from "@/features/markers";
-import { PumpingStationsMapOverlay } from "@/features/pumping-stations";
-import { PWAInstallBanner, PWAUpdatePrompt } from "@/features/pwa";
+import { Suspense, lazy } from "react";
+import { PWAInstallBanner } from "@/features/pwa/components/PWAInstallBanner";
+import { PWAUpdatePrompt } from "@/features/pwa/components/PWAUpdatePrompt";
+
+const MapExperience = lazy(
+	() => import("@/features/map/components/MapExperience"),
+);
+
+function MapLoadingFallback() {
+	return (
+		<div
+			role="status"
+			aria-label="Cargando mapa y niveles del río"
+			aria-busy="true"
+			className="absolute inset-0 bg-muted/40"
+		>
+			<span className="sr-only">Cargando mapa y niveles del río…</span>
+			<div className="absolute top-3 left-3 w-64 max-w-[70vw] animate-pulse rounded-2xl border border-border bg-background/70 p-4">
+				<div className="h-4 w-2/3 rounded bg-muted" />
+				<div className="mt-3 h-3 w-full rounded bg-muted" />
+				<div className="mt-2 h-3 w-5/6 rounded bg-muted" />
+				<div className="mt-2 h-3 w-4/6 rounded bg-muted" />
+			</div>
+		</div>
+	);
+}
 
 export function App() {
 	return (
@@ -10,10 +31,9 @@ export function App() {
 			<h1 className="sr-only">
 				Monitoreo hidrométrico de Clorinda y ríos Pilcomayo y Paraguay
 			</h1>
-			<MapView />
-			<HydrometryMapOverlay />
-			<PumpingStationsMapOverlay />
-			<MarkersMapOverlay />
+			<Suspense fallback={<MapLoadingFallback />}>
+				<MapExperience />
+			</Suspense>
 			<PWAInstallBanner />
 			<PWAUpdatePrompt />
 		</main>

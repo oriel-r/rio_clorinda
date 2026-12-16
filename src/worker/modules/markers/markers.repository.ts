@@ -90,6 +90,7 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 			input: CreateMarkerBody,
 			markerId: string,
 			images: PreparedMarkerImage[] = [],
+			ownerSessionHash: string | null = null,
 		): Promise<{ marker: Marker; images: MarkerImage[] }> {
 			const timestamp = now().toISOString();
 			const marker: Marker = {
@@ -101,6 +102,7 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 				lat: input.lat,
 				createdAt: timestamp,
 				updatedAt: timestamp,
+				createdBySessionHash: ownerSessionHash,
 				deletedAt: null,
 			};
 			const imageRows: MarkerImage[] = images.map((image) => ({

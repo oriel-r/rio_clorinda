@@ -11,8 +11,23 @@ import {
 const BASE = "http://example.com/api/markers";
 const IN_BOUNDS = { lng: -57.7, lat: -25.28, type: "calle-inundada" } as const;
 
+let cookie = "";
+
+async function call(url: string, init: RequestInit = {}): Promise<Response> {
+	const headers = new Headers(init.headers);
+	if (cookie) {
+		headers.set("cookie", cookie);
+	}
+	const response = await exports.default.fetch(url, { ...init, headers });
+	const setCookie = response.headers.get("set-cookie");
+	if (setCookie) {
+		cookie = setCookie.split(";")[0] ?? cookie;
+	}
+	return response;
+}
+
 function post(body: unknown) {
-	return exports.default.fetch(BASE, {
+	return call(BASE, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(body),
@@ -20,7 +35,7 @@ function post(body: unknown) {
 }
 
 function patch(id: string, body: unknown) {
-	return exports.default.fetch(`${BASE}/${id}`, {
+	return call(`${BASE}/${id}`, {
 		method: "PATCH",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(body),
@@ -28,7 +43,7 @@ function patch(id: string, body: unknown) {
 }
 
 async function list(): Promise<MarkerResponse[]> {
-	const response = await exports.default.fetch(BASE);
+	const response = await call(BASE);
 	return (await response.json<MarkerListResponse>()).markers;
 }
 
@@ -47,6 +62,9 @@ async function putPendingObject(input: {
 
 describe("markers API", () => {
 	afterEach(async () => {
+		cookie = "";
+		await env.DB.prepare("DELETE FROM actor_activity").run();
+		await env.DB.prepare("DELETE FROM actor_sessions").run();
 		await env.DB.prepare("DELETE FROM marker_images").run();
 		await env.DB.prepare("DELETE FROM markers").run();
 	});
@@ -182,7 +200,7 @@ describe("markers API", () => {
 
 	it("soft deletes a marker and hides it afterwards", async () => {
 		const created = await (await post(IN_BOUNDS)).json<MarkerResponse>();
-		const response = await exports.default.fetch(`${BASE}/${created.id}`, {
+		const response = await call(`${BASE}/${created.id}`, {
 			method: "DELETE",
 		});
 		expect(response.status).toBe(204);
@@ -195,7 +213,7 @@ describe("markers API", () => {
 			.first<{ deleted_at: string | null }>();
 		expect(row?.deleted_at).toEqual(expect.any(String));
 
-		const again = await exports.default.fetch(`${BASE}/${created.id}`, {
+		const again = await call(`${BASE}/${created.id}`, {
 			method: "DELETE",
 		});
 		expect(again.status).toBe(404);
@@ -267,7 +285,7 @@ describe("markers API", () => {
 		).json<MarkerResponse>();
 		const image = created.images[0];
 
-		const response = await exports.default.fetch(
+		const response = await call(
 			`${BASE}/${created.id}/images/${image.id}`,
 		);
 		expect(response.status).toBe(200);
@@ -290,13 +308,13 @@ describe("markers API", () => {
 		).json<MarkerResponse>();
 		const image = created.images[0];
 
-		const removed = await exports.default.fetch(`${BASE}/${created.id}`, {
+		const removed = await call(`${BASE}/${created.id}`, {
 			method: "DELETE",
 		});
 		expect(removed.status).toBe(204);
 		expect(await list()).toEqual([]);
 
-		const imageResponse = await exports.default.fetch(
+		const imageResponse = await call(
 			`${BASE}/${created.id}/images/${image.id}`,
 		);
 		expect(imageResponse.status).toBe(404);
@@ -361,9 +379,84 @@ describe("markers API", () => {
 	});
 });
 
+describe("marker ownership", () => {
+	it("only lets the creator move or delete a marker, while status stays open", async () => {
+		const created = await (await post(IN_BOUNDS)).json<MarkerResponse>();
+		const ownerCookie = cookie;
+		expect(ownerCookie).toContain("clorinda_visitor=");
+
+		cookie = "";
+		await call(BASE);
+		expect(cookie).not.toBe(ownerCookie);
+
+		const movedByOther = await patch(created.id, {
+			lng: -57.6,
+			lat: -25.3,
+		});
+		expect(movedByOther.status).toBe(403);
+		expect((await movedByOther.json<ApiErrorResponse>()).code).toBe(
+			"marker_not_owned",
+		);
+
+		const deletedByOther = await call(`${BASE}/${created.id}`, {
+			method: "DELETE",
+		});
+		expect(deletedByOther.status).toBe(403);
+		expect((await deletedByOther.json<ApiErrorResponse>()).code).toBe(
+			"marker_not_owned",
+		);
+
+		const statusByOther = await patch(created.id, { status: "resolved" });
+		expect(statusByOther.status).toBe(200);
+		expect((await statusByOther.json<MarkerResponse>()).status).toBe("resolved");
+
+		cookie = ownerCookie;
+		const movedByOwner = await patch(created.id, {
+			lng: -57.6,
+			lat: -25.3,
+		});
+		expect(movedByOwner.status).toBe(200);
+
+		const deletedByOwner = await call(`${BASE}/${created.id}`, {
+			method: "DELETE",
+		});
+		expect(deletedByOwner.status).toBe(204);
+		expect(await list()).toEqual([]);
+	});
+
+	it("does not let anonymous visitors move or delete legacy markers without an owner", async () => {
+		const legacyId = crypto.randomUUID();
+		const now = new Date().toISOString();
+		await env.DB.prepare(
+			"INSERT INTO markers (id, type, lng, lat, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+		)
+			.bind(
+				legacyId,
+				IN_BOUNDS.type,
+				IN_BOUNDS.lng,
+				IN_BOUNDS.lat,
+				now,
+				now,
+			)
+			.run();
+
+		expect((await patch(legacyId, { lng: -57.6, lat: -25.3 })).status).toBe(
+			403,
+		);
+		expect(
+			(
+				await call(`${BASE}/${legacyId}`, {
+					method: "DELETE",
+				})
+			).status,
+		).toBe(403);
+		expect((await patch(legacyId, { status: "resolved" })).status).toBe(200);
+	});
+});
+
 describe("media presign API", () => {
 	it("returns 503 when R2 presigning is not configured in the test env", async () => {
-		const response = await exports.default.fetch(
+		const response = await call(
 			"http://example.com/api/media/presign",
 			{
 				method: "POST",
@@ -380,7 +473,7 @@ describe("media presign API", () => {
 	});
 
 	it("rejects invalid presign requests", async () => {
-		const response = await exports.default.fetch(
+		const response = await call(
 			"http://example.com/api/media/presign",
 			{
 				method: "POST",

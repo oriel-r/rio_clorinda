@@ -26,11 +26,18 @@ Aplicación web full-stack construida sobre **Cloudflare Workers**, **D1 (SQLite
    pnpm install
    ```
 
-2. (Opcional) Si necesitás variables/secretos locales para el Worker, copiá el archivo de ejemplo:
+2. (Opcional) Si necesitás variables/secretos locales para el Worker, copiá los archivos de ejemplo:
 
    ```bash
    cp .dev.vars.example .dev.vars
+   cp .env.example .env.local
    ```
+
+   Para desarrollo local funcionan las claves de prueba de Cloudflare Turnstile
+   (`VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA` y
+   `TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA`), con
+   `SESSION_SECRET` de al menos 32 caracteres. Ver
+   [`docs/report-verification.md`](docs/report-verification.md).
 
 3. Aplicá las migraciones de Drizzle en la base D1 local:
 
@@ -101,26 +108,33 @@ El workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) verif
      - `CLOUDFLARE_API_TOKEN` — Account API Token con permisos mínimos sobre Workers Scripts y D1
      - `CLOUDFLARE_ACCOUNT_ID` — ID de tu cuenta de Cloudflare
      - `CLOUDFLARE_D1_DATABASE_ID` — UUID de tu base D1 en Cloudflare
-   - **Secrets opcionales (fotos de marcadores en R2):** si están definidos en el Environment `production`, el workflow los sube al Worker como secrets después del deploy (`wrangler secret put`), así que no hace falta cargarlos a mano en Cloudflare en cada despliegue. Si no están definidos, el paso se saltea y el presignado de imágenes responde `503`:
-     - `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` — Credenciales S3 del API token acotado al bucket `clorinda-en-alerta-media`. El workflow reutiliza el secret `CLOUDFLARE_ACCOUNT_ID` ya obligatorio y lo sube además como `R2_ACCOUNT_ID`, que es el nombre que el Worker lee en runtime para firmar las URLs de R2; no hace falta duplicarlo en GitHub.
+     - `SESSION_SECRET` — secreto de al menos 32 caracteres para firmar la cookie anónima y hashear IPs (`openssl rand -base64 32`)
+     - `TURNSTILE_SECRET_KEY` — secret key del widget Turnstile (el workflow falla antes del deploy si falta)
+   - **Secrets opcionales:**
+     - `OPERATOR_TOKEN` — bearer token para `PUT /api/settings/:key`; si falta, esa ruta responde `503`
+     - `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` — credenciales S3 del API token acotado al bucket `clorinda-en-alerta-media`. El workflow reutiliza el secret `CLOUDFLARE_ACCOUNT_ID` ya obligatorio y lo sube además como `R2_ACCOUNT_ID`, que es el nombre que el Worker lee en runtime para firmar las URLs de R2; no hace falta duplicarlo en GitHub. Si faltan, el presignado de imágenes responde `503` y el deploy continúa.
+   - El workflow valida `SESSION_SECRET`, `TURNSTILE_SECRET_KEY` y `VITE_TURNSTILE_SITE_KEY` antes de construir, y sube los secretos de runtime con `wrangler secret bulk`. No hay namespaces KV que configurar: los contadores anti-abuso viven en D1 y los rate limiters en `wrangler.jsonc`.
 
      > [!IMPORTANT]
      > Los secretos de runtime viven en **Cloudflare** (son los que lee el Worker). GitHub es solo la fuente que usa el workflow para cargarlos en cada deploy. Alternativamente, podés cargarlos una única vez en Cloudflare (`wrangler secret put <NOMBRE> --config ./wrangler.prod.jsonc` o Dashboard → tu Worker → Settings → Variables and Secrets) y persisten entre deploys sin tocar GitHub. Nunca van en `wrangler.jsonc` ni en el repo; en local van en `.dev.vars` (gitignored).
-   - **Variables opcionales del environment:**
-     - `PRODUCTION_URL` — URL pública del entorno (habilita el smoke test post-deploy contra `/api/health` y enlaza la URL en el deployment de GitHub). Producción: `https://clorindaenalerta.com`
-     - `CLOUDFLARE_WORKER_NAME` — Nombre personalizado del Worker
-     - `CLOUDFLARE_D1_DATABASE_NAME` — Nombre personalizado de la base D1
-     - `VITE_MAP_PMTILES_URL` — URL pública del archivo `clorinda.pmtiles` en R2 (inyectada durante `pnpm build`). Producción: `https://tiles.clorindaenalerta.com/clorinda.pmtiles`
-      - `MEDIA_PUBLIC_BASE_URL` — Base pública del CDN de fotos de marcadores (custom domain del bucket de media); el generador de `wrangler.prod.jsonc` la inyecta como `vars` del Worker. Producción: `https://media.clorindaenalerta.com`
+   - **Variables del environment:**
+     - `VITE_TURNSTILE_SITE_KEY` — **obligatoria**: site key público del widget Turnstile para `clorindaenalerta.com` (el build falla si está vacía)
+     - `VITE_MAP_PMTILES_URL` — URL pública del archivo versionado `clorinda-YYYYMMDD.pmtiles` en R2 (inyectada durante `pnpm build`). Producción: `https://tiles.clorindaenalerta.com/clorinda-YYYYMMDD.pmtiles`
+     - `MEDIA_PUBLIC_BASE_URL` — Base pública del CDN de fotos de marcadores (custom domain del bucket de media); el generador de `wrangler.prod.jsonc` la inyecta como `vars` del Worker. Producción: `https://media.clorindaenalerta.com`
+     - `PRODUCTION_URL` — (Opcional) URL pública del entorno (habilita el smoke test post-deploy contra `/api/health` y enlaza la URL en el deployment de GitHub). Producción: `https://clorindaenalerta.com`
+     - `CLOUDFLARE_WORKER_NAME` — (Opcional) Nombre personalizado del Worker
+     - `CLOUDFLARE_D1_DATABASE_NAME` — (Opcional) Nombre personalizado de la base D1
      - `VITE_MAP_GLYPHS_URL` — (Opcional) URL base de fuentes `.pbf` para el mapa
      - `VITE_MAP_SPRITE_BASE_URL` — (Opcional) URL base de sprites para el mapa
     - **Custom domains y caché (una sola vez, en el Dashboard de Cloudflare):** seguí la guía paso a paso de [`docs/cloudflare-custom-domain.md`](docs/cloudflare-custom-domain.md) (apex + `www`, custom domains de R2 para `tiles.` y `media.`, Cache Rules y CORS).
 
+La protección anti-abuso anónima (cookie firmada, cuotas atómicas en D1, topes duros, propiedad de marcadores, Turnstile y `OPERATOR_TOKEN`) está documentada en [`docs/report-verification.md`](docs/report-verification.md).
+
 ## Configuración del mapa (Protomaps PMTiles en Cloudflare R2)
 
-La aplicación utiliza **MapLibre GL JS** + **Protomaps** (licencias BSD-3-Clause y datos OpenStreetMap bajo ODbL) leyendo un archivo `clorinda.pmtiles` recortado sobre Clorinda y su zona aledaña directamente desde un bucket público de Cloudflare R2.
+La aplicación utiliza **MapLibre GL JS** + **Protomaps** (licencias BSD-3-Clause y datos OpenStreetMap bajo ODbL) leyendo un archivo `clorinda-YYYYMMDD.pmtiles` recortado sobre Clorinda y su zona aledaña directamente desde un bucket público de Cloudflare R2.
 
-1. Instalá [`go-pmtiles`](https://github.com/protomaps/go-pmtiles/releases) y generá el recorte regional (cambiá `YYYYMMDD` por un build diario válido de Protomaps):
+1. Instalá [`go-pmtiles`](https://github.com/protomaps/go-pmtiles/releases) y generá el recorte regional (cambiá `YYYYMMDD` por un build diario válido de Protomaps). El archivo sale versionado (`clorinda-YYYYMMDD.pmtiles`, tope z14) para publicarlo inmutable:
 
    ```bash
    pnpm map:extract -- --date=YYYYMMDD
@@ -133,10 +147,14 @@ La aplicación utiliza **MapLibre GL JS** + **Protomaps** (licencias BSD-3-Claus
    pnpm exec wrangler r2 bucket cors set <TU_BUCKET_R2> --file scripts/r2-cors.json
    ```
 
-4. Subí el archivo generado a R2:
+4. Subí el archivo versionado a R2 con caché inmutable (el nombre con fecha nunca se sobrescribe: una versión nueva es otro archivo), espejá glyphs/sprites en el mismo bucket, y apuntá las variables a esas URLs antes de deployar:
 
    ```bash
-   pnpm exec wrangler r2 object put <TU_BUCKET_R2>/clorinda.pmtiles --file clorinda.pmtiles --content-type application/octet-stream --cache-control "public, max-age=3600" --remote
+   pnpm exec wrangler r2 object put <TU_BUCKET_R2>/clorinda-YYYYMMDD.pmtiles --file clorinda-YYYYMMDD.pmtiles --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable" --remote
+   node scripts/mirror-map-assets.mjs <TU_BUCKET_R2>   # imprime los comandos de subida
+   # VITE_MAP_PMTILES_URL=https://tiles.…/clorinda-YYYYMMDD.pmtiles
+   # VITE_MAP_GLYPHS_URL=https://tiles.…/fonts/{fontstack}/{range}.pbf
+   # VITE_MAP_SPRITE_BASE_URL=https://tiles.…/sprites/v4
    ```
 
 5. Configurá la URL pública en `.env.local` para desarrollo local (usando `.env.example` como base) y en la variable `VITE_MAP_PMTILES_URL` del environment `production` en GitHub:
