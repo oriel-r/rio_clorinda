@@ -16,6 +16,7 @@ import {
 	formatMeters,
 	formatObservationShort,
 	formatObservationTime,
+	formatRelativeTime,
 	formatSignedMeters,
 } from "@/features/hydrometry/hydrometry.format";
 import type { HudExclusionRect } from "@/features/hydrometry/hydrometry.geometry";
@@ -529,6 +530,7 @@ export function RiverLevelsList({
 	isLoading,
 	isError,
 	errorMessage,
+	lastSuccessfulSyncAt,
 	onSelectStation,
 	visibleStationIds,
 	activeRiver: controlledRiver,
@@ -653,6 +655,14 @@ export function RiverLevelsList({
 				</p>
 			) : (
 				<div className="space-y-2">
+					{lastSuccessfulSyncAt && (
+						<p
+							data-testid="levels-last-sync"
+							className="px-1 text-xs text-muted-foreground"
+						>
+							Actualizado {formatRelativeTime(lastSuccessfulSyncAt)}
+						</p>
+					)}
 					<div
 						role="tablist"
 						aria-label="Ríos"
@@ -800,6 +810,7 @@ export function RiverLevelsPanel({
 	isLoading,
 	isError,
 	errorMessage,
+	lastSuccessfulSyncAt,
 	onSelectStation,
 	onBoundsChange,
 	onExpandedChange,
@@ -928,7 +939,7 @@ export function RiverLevelsPanel({
 						isLoading={isLoading}
 						isError={isError}
 						errorMessage={errorMessage}
-						lastSuccessfulSyncAt={null}
+						lastSuccessfulSyncAt={lastSuccessfulSyncAt}
 						onSelectStation={onSelectStation}
 						compact={compact}
 						visibleStationIds={visibleStationIds}

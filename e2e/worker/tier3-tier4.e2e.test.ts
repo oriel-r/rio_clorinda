@@ -334,6 +334,40 @@ describe("Worker Hydrometry E2E — Tier 4 (Realistic Flood & Outage Scenarios)"
 					]),
 				},
 			},
+			dmhIndexConvencional: {
+				status: 200,
+				body: buildDmhIndexConvencionalHtml([
+					{
+						localidad: "Asunción",
+						fecha: "13-12-2026",
+						nivelText: "5.10 m",
+						variacionText: "+32 cm",
+						code: "2000086218",
+					},
+					{
+						localidad: "Itá Enramada",
+						fecha: "13-12-2026",
+						nivelText: "6.96 m",
+						variacionText: "+53 cm",
+						code: "2000086219",
+					},
+					{
+						localidad: "Villeta",
+						fecha: "13-12-2026",
+						nivelText: "7.65 m",
+						variacionText: "+45 cm",
+						code: "2000086211",
+					},
+					{
+						localidad: "Concepción",
+						fecha: "13-12-2026",
+						nivelText: "7.54 m",
+						variacionText: "+22 cm",
+						code: "2000086134",
+					},
+				]),
+				contentType: "text/html; charset=utf-8",
+			},
 			dmhVermas: {
 				"2000086218": {
 					status: 200,
@@ -400,6 +434,40 @@ describe("Worker Hydrometry E2E — Tier 4 (Realistic Flood & Outage Scenarios)"
 
 	it("T4-03: Paraguay DMH agency outage (AbortError) while Argentina INA telemetry remains live", async () => {
 		fetchHarness.updateConfig({
+			dmhIndexConvencional: {
+				status: 200,
+				body: buildDmhIndexConvencionalHtml([
+					{
+						localidad: "Asunción",
+						fecha: "13-12-2026",
+						nivelText: "4.30 m",
+						variacionText: "+20 cm",
+						code: "2000086218",
+					},
+					{
+						localidad: "Itá Enramada",
+						fecha: "13-12-2026",
+						nivelText: "6.96 m",
+						variacionText: "+53 cm",
+						code: "2000086219",
+					},
+					{
+						localidad: "Villeta",
+						fecha: "13-12-2026",
+						nivelText: "6.74 m",
+						variacionText: "+16 cm",
+						code: "2000086211",
+					},
+					{
+						localidad: "Concepción",
+						fecha: "13-12-2026",
+						nivelText: "5.90 m",
+						variacionText: "+40 cm",
+						code: "2000086134",
+					},
+				]),
+				contentType: "text/html; charset=utf-8",
+			},
 			dmhVermas: {
 				"2000086218": {
 					status: 200,
@@ -557,6 +625,40 @@ describe("Worker Hydrometry E2E — Tier 4 (Realistic Flood & Outage Scenarios)"
 					),
 				},
 			},
+			dmhIndexConvencional: {
+				status: 200,
+				body: buildDmhIndexConvencionalHtml([
+					{
+						localidad: "Asunción",
+						fecha: "13-12-2026",
+						nivelText: "0.62 m",
+						variacionText: "-8 cm",
+						code: "2000086218",
+					},
+					{
+						localidad: "Itá Enramada",
+						fecha: "13-12-2026",
+						nivelText: "6.96 m",
+						variacionText: "+53 cm",
+						code: "2000086219",
+					},
+					{
+						localidad: "Villeta",
+						fecha: "13-12-2026",
+						nivelText: "1.05 m",
+						variacionText: "-5 cm",
+						code: "2000086211",
+					},
+					{
+						localidad: "Concepción",
+						fecha: "13-12-2026",
+						nivelText: "1.45 m",
+						variacionText: "-65 cm",
+						code: "2000086134",
+					},
+				]),
+				contentType: "text/html; charset=utf-8",
+			},
 			dmhVermas: {
 				"2000086218": {
 					status: 200,
@@ -640,9 +742,48 @@ describe("Worker Hydrometry E2E — Tier 4 (Realistic Flood & Outage Scenarios)"
 			expect(trend.points).toEqual(prevTrend.points);
 		}
 
-		// Tick 3: INA recovers, DMH still down
+		// Tick 3: INA recovers (publishing fresh 15-12 observations), DMH still down
 		vi.setSystemTime(new Date("2026-12-15T19:05:00.000Z"));
 		fetchHarness.updateConfig({
+			inaSeries: {
+				6950: {
+					status: 200,
+					body: buildInaSeriesPayload(6950, [
+						{ id: 1, timestart: "2026-12-15T19:00:00.000Z", valor: 7.19 },
+					]),
+				},
+				55: {
+					status: 200,
+					body: buildInaSeriesPayload(55, [
+						{ id: 2, timestart: "2026-12-15T19:00:00.000Z", valor: 6.86 },
+					]),
+				},
+				6951: {
+					status: 200,
+					body: buildInaSeriesPayload(6951, [
+						{ id: 3, timestart: "2026-12-15T19:00:00.000Z", valor: 7.22 },
+					]),
+				},
+				33396: {
+					status: 200,
+					body: buildInaSeriesPayload(33396, [
+						{ id: 4, timestart: "2026-12-15T19:00:00.000Z", valor: 1.23 },
+					]),
+				},
+				32025: {
+					status: 200,
+					body: buildInaSeriesPayload(
+						32025,
+						buildIna4hObservations(
+							32025,
+							3.0,
+							3.4,
+							"2026-12-08T19:00:00.000Z",
+							43,
+						),
+					),
+				},
+			},
 			dmhVermas: {
 				"2000086218": { status: 503, body: "DMH down" },
 				"2000086219": { status: 503, body: "DMH down" },
@@ -675,10 +816,35 @@ describe("Worker Hydrometry E2E — Tier 4 (Realistic Flood & Outage Scenarios)"
 		expect(tick3Paraguay.points.length).toBeGreaterThan(0);
 		expect(tick3Paraguay.points).toEqual(tick1Paraguay.points);
 
-		// Tick 4: full recovery +3 days later (rolling 7-day prune)
+		// Tick 4: full recovery +3 days later (rolling 7-day prune); both agencies
+		// publish fresh observations dated 16-12 within freshness thresholds.
 		vi.setSystemTime(new Date("2026-12-16T19:05:00.000Z"));
 		fetchHarness.updateConfig({
 			inaSeries: {
+				6950: {
+					status: 200,
+					body: buildInaSeriesPayload(6950, [
+						{ id: 1, timestart: "2026-12-16T19:00:00.000Z", valor: 7.19 },
+					]),
+				},
+				55: {
+					status: 200,
+					body: buildInaSeriesPayload(55, [
+						{ id: 2, timestart: "2026-12-16T19:00:00.000Z", valor: 6.86 },
+					]),
+				},
+				6951: {
+					status: 200,
+					body: buildInaSeriesPayload(6951, [
+						{ id: 3, timestart: "2026-12-16T19:00:00.000Z", valor: 7.22 },
+					]),
+				},
+				33396: {
+					status: 200,
+					body: buildInaSeriesPayload(33396, [
+						{ id: 4, timestart: "2026-12-16T19:00:00.000Z", valor: 1.23 },
+					]),
+				},
 				32025: {
 					status: 200,
 					body: buildInaSeriesPayload(
@@ -691,6 +857,58 @@ describe("Worker Hydrometry E2E — Tier 4 (Realistic Flood & Outage Scenarios)"
 							43,
 						),
 					),
+				},
+			},
+			dmhIndexConvencional: {
+				status: 200,
+				body: buildDmhIndexConvencionalHtml([
+					{
+						localidad: "Asunción",
+						fecha: "16-12-2026",
+						nivelText: "6.63 m",
+						variacionText: "+25 cm",
+						code: "2000086218",
+					},
+					{
+						localidad: "Itá Enramada",
+						fecha: "16-12-2026",
+						nivelText: "6.96 m",
+						variacionText: "+53 cm",
+						code: "2000086219",
+					},
+					{
+						localidad: "Villeta",
+						fecha: "16-12-2026",
+						nivelText: "6.74 m",
+						variacionText: "+16 cm",
+						code: "2000086211",
+					},
+					{
+						localidad: "Concepción",
+						fecha: "16-12-2026",
+						nivelText: "7.54 m",
+						variacionText: "+6 cm",
+						code: "2000086134",
+					},
+				]),
+				contentType: "text/html; charset=utf-8",
+			},
+			dmhVermas: {
+				"2000086134": {
+					status: 200,
+					body: buildDmhVermasHtml("2000086134", {
+						categories: [
+							"10-12-2026",
+							"11-12-2026",
+							"12-12-2026",
+							"13-12-2026",
+							"14-12-2026",
+							"15-12-2026",
+							"16-12-2026",
+						],
+						data: [7.02, 7.16, 7.3, 7.42, 7.44, 7.48, 7.54],
+					}),
+					contentType: "text/html; charset=utf-8",
 				},
 			},
 		});

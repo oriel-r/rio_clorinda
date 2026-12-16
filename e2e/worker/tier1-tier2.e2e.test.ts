@@ -502,7 +502,7 @@ describe("Worker Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 
 	describe("FA5: Periodic Cron Job (scheduled) & Idempotent Refresh", () => {
 		it("T1-FA5-01: executes Worker scheduled() handler cleanly via ctx.waitUntil", async () => {
-			await runWorkerCron("0 * * * *");
+			await runWorkerCron("* * * * *");
 			const { snapshot } = await fetchAndValidateSnapshot();
 			expect(snapshot.lastSuccessfulSyncAt).not.toBeNull();
 		});
@@ -815,6 +815,40 @@ describe("Worker Hydrometry E2E — Tier 2 (Boundary & Corner Cases)", () => {
 						body: "<html><body>502 Bad Gateway</body></html>",
 						contentType: "text/html",
 					},
+				},
+				dmhIndexConvencional: {
+					status: 200,
+					body: buildDmhIndexConvencionalHtml([
+						{
+							localidad: "Asunción",
+							fecha: "13-12-2026",
+							nivelText: "6.63 m",
+							variacionText: "+25 cm",
+							code: "2000086218",
+						},
+						{
+							localidad: "Itá Enramada",
+							fecha: "13-12-2026",
+							nivelText: "6.96 m",
+							variacionText: "+53 cm",
+							code: "2000086219",
+						},
+						{
+							localidad: "Villeta",
+							fecha: "13-12-2026",
+							nivelText: "MANTENIMIENTO",
+							variacionText: "S/D cm",
+							code: "2000086211",
+						},
+						{
+							localidad: "Concepción",
+							fecha: "13-12-2026",
+							nivelText: "7.54 m",
+							variacionText: "+12 cm",
+							code: "2000086134",
+						},
+					]),
+					contentType: "text/html; charset=utf-8",
 				},
 			});
 
@@ -1267,8 +1301,19 @@ describe("Worker Hydrometry E2E — Tier 2 (Boundary & Corner Cases)", () => {
 			});
 			await runWorkerCron();
 
-			vi.setSystemTime(new Date("2026-12-13T20:05:00.000Z"));
-			fetchHarness.updateConfig({});
+			// Concepción runs on a 2h cadence, so recovery is only due at 21:05;
+			// INA 55 also publishes fresh at 19:00 so the PNA fallback stays within 18h.
+			vi.setSystemTime(new Date("2026-12-13T21:05:00.000Z"));
+			fetchHarness.updateConfig({
+				inaSeries: {
+					55: {
+						status: 200,
+						body: buildInaSeriesPayload(55, [
+							{ id: 1, timestart: "2026-12-13T19:00:00.000Z", valor: 6.86 },
+						]),
+					},
+				},
+			});
 			await runWorkerCron();
 
 			const { snapshot } = await fetchAndValidateSnapshot();

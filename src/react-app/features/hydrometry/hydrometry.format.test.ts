@@ -6,6 +6,7 @@ import {
 	formatObservationShort,
 	formatObservationTime,
 	formatRawReading,
+	formatRelativeTime,
 	formatSignedMeters,
 } from "@/features/hydrometry/hydrometry.format";
 
@@ -55,6 +56,27 @@ describe("hydrometry.format", () => {
 		expect(
 			formatObservationTime("2026-12-13T18:00:00.000Z", "instant"),
 		).not.toContain("(precisión diaria)");
+	});
+
+	it("formats relative observation and sync ages", () => {
+		const now = Date.parse("2026-12-13T19:00:00.000Z");
+		expect(formatRelativeTime("2026-12-13T18:59:40.000Z", now)).toBe(
+			"hace instantes",
+		);
+		expect(formatRelativeTime("2026-12-13T18:35:00.000Z", now)).toBe(
+			"hace 25 min",
+		);
+		expect(formatRelativeTime("2026-12-13T15:00:00.000Z", now)).toBe(
+			"hace 4 h",
+		);
+		expect(formatRelativeTime("2026-12-11T19:00:00.000Z", now)).toBe(
+			"hace 2 d",
+		);
+		expect(formatRelativeTime("2026-12-13T19:05:00.000Z", now)).toBe(
+			"en 5 min",
+		);
+		expect(formatRelativeTime(null, now)).toBe("S/D");
+		expect(formatRelativeTime("invalid-ts", now)).toBe("invalid-ts");
 	});
 
 	it("formats short observation dates for level cards", () => {

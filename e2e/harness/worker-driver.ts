@@ -248,7 +248,7 @@ export async function applyTestMigrations(): Promise<void> {
 	}
 }
 
-export async function runWorkerCron(cron = "0 * * * *"): Promise<void> {
+export async function runWorkerCron(cron = "* * * * *"): Promise<void> {
 	const workerEntry = workerDefault as unknown as ScheduledWorkerEntrypoint;
 	expect(
 		typeof workerEntry.scheduled,
