@@ -3,6 +3,7 @@ import {
 	formatMeters,
 	formatObservationShort,
 } from "@/features/hydrometry/hydrometry.format";
+import { RIVER_LABELS } from "@/features/hydrometry/hydrometry.labels";
 import type { RiverLevelRow } from "@/features/hydrometry/river-levels";
 import { cn } from "@/lib/utils";
 
@@ -34,7 +35,8 @@ export function PilcomayoLevelWidget({
 				row.observationTimePrecision ?? "instant",
 			)
 		: "Sin medición";
-	const label = row?.displayName ?? "Río Pilcomayo";
+	const label = row?.displayName ?? "Puerto Pilcomayo";
+	const riverLabel = row ? RIVER_LABELS[row.river] : "Río Paraguay";
 
 	return (
 		<div
@@ -51,8 +53,8 @@ export function PilcomayoLevelWidget({
 				disabled={!row}
 				aria-label={
 					row
-						? `Río Pilcomayo, ${label}, nivel ${levelText}, ${observedText}`
-						: "Río Pilcomayo, sin datos"
+						? `${riverLabel}, ${label}, nivel ${levelText}, ${observedText}`
+						: "Nivel del río, sin datos"
 				}
 				onClick={() => {
 					if (row) {
@@ -68,7 +70,7 @@ export function PilcomayoLevelWidget({
 			>
 				<span className="min-w-0 flex-1">
 					<span className="block text-[11px] font-medium leading-tight text-muted-foreground">
-						Río Pilcomayo
+						{riverLabel}
 					</span>
 					<span className="mt-0.5 block truncate text-xs leading-tight font-semibold text-foreground">
 						{isLoading && !row ? "Cargando…" : label}

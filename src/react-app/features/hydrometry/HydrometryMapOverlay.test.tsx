@@ -868,7 +868,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 		).not.toBeInTheDocument();
 	});
 
-	it("shows a persistent Pilcomayo widget and hides hero on Pilcomayo tab", async () => {
+	it("shows a persistent Puerto Pilcomayo widget and hides hero on Pilcomayo tab", async () => {
 		const user = userEvent.setup();
 		renderWithMapConfig(null);
 
@@ -876,10 +876,9 @@ describe("HydrometryMapOverlay & App integration", () => {
 			name: "Niveles del río",
 		});
 		const widget = await screen.findByTestId("pilcomayo-level-widget");
-		expect(widget).toHaveTextContent("Río Pilcomayo");
-		expect(widget).toHaveTextContent("Misión La Paz");
-		expect(widget).toHaveTextContent("5.15 m");
-		expect(widget).toHaveTextContent("13 dic · 09:00");
+		expect(widget).toHaveTextContent("Río Paraguay");
+		expect(widget).toHaveTextContent("Puerto Pilcomayo · PNA");
+		expect(widget).toHaveTextContent("3.40 m");
 
 		expect(
 			within(aside).getByTestId("hero-level-card-ina-puerto-pilcomayo-pna"),
@@ -895,7 +894,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 		).not.toBeInTheDocument();
 		expect(screen.getByTestId("pilcomayo-level-widget")).toBeInTheDocument();
 		expect(screen.getByTestId("pilcomayo-level-widget")).toHaveTextContent(
-			"5.15 m",
+			"3.40 m",
 		);
 	});
 
