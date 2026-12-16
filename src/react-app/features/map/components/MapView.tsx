@@ -4,6 +4,7 @@ import {
 	type MapLibreMap,
 	type MapMouseEvent,
 } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import IconMap from "~icons/material-symbols/map-outline-rounded";
 import {
@@ -36,6 +37,7 @@ import {
 } from "@/features/map/map.projection";
 import { useMapStore } from "@/features/map/map.store";
 import { ensurePmtilesProtocol } from "@/features/map/pmtiles-protocol";
+import { getCurrentConnectionInfo } from "@/lib/use-constrained-connection";
 import { useThemeStore } from "@/stores/theme.store";
 
 function readContainerSize(container: HTMLElement | null): ViewportSize {
@@ -202,6 +204,65 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 		setViewportState(readMapViewportState(mapRef.current, containerRef.current));
 	}, [setViewportState]);
 
+	const viewportTrailingRef = useRef<ReturnType<typeof setTimeout> | null>(
+		null,
+	);
+	const viewportLastSyncRef = useRef(0);
+	const mouseMoveTrailingRef = useRef<ReturnType<typeof setTimeout> | null>(
+		null,
+	);
+	const mouseMoveLastRunRef = useRef(0);
+	const pendingMouseMoveRef = useRef<{
+		point: { x: number; y: number };
+		lngLat: [number, number];
+	} | null>(null);
+
+	// Pan/zoom fire move events per animation frame; throttling store
+	// updates to one per frame (leading + trailing) keeps overlays from
+	// re-rendering at 60fps on low-end phones. moveend flushes the final
+	// state synchronously.
+	const scheduleViewportSync = useCallback(() => {
+		const now = performance.now();
+		const elapsed = now - viewportLastSyncRef.current;
+		if (elapsed >= 16) {
+			viewportLastSyncRef.current = now;
+			syncViewport();
+			return;
+		}
+		if (viewportTrailingRef.current !== null) {
+			return;
+		}
+		viewportTrailingRef.current = setTimeout(() => {
+			viewportTrailingRef.current = null;
+			viewportLastSyncRef.current = performance.now();
+			syncViewport();
+		}, 16 - elapsed);
+	}, [syncViewport]);
+
+	const flushViewportSync = useCallback(() => {
+		if (viewportTrailingRef.current !== null) {
+			clearTimeout(viewportTrailingRef.current);
+			viewportTrailingRef.current = null;
+		}
+		viewportLastSyncRef.current = performance.now();
+		syncViewport();
+	}, [syncViewport]);
+
+	useEffect(
+		() => () => {
+			if (viewportTrailingRef.current !== null) {
+				clearTimeout(viewportTrailingRef.current);
+			}
+			if (mouseMoveTrailingRef.current !== null) {
+				clearTimeout(mouseMoveTrailingRef.current);
+			}
+			viewportTrailingRef.current = null;
+			mouseMoveTrailingRef.current = null;
+			pendingMouseMoveRef.current = null;
+		},
+		[],
+	);
+
 	useEffect(() => {
 		const container = containerRef.current;
 		syncViewport();
@@ -244,7 +305,7 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 			return;
 		}
 
-		ensurePmtilesProtocol();
+		ensurePmtilesProtocol(pmtilesUrl);
 
 		const initialFlavor =
 			appliedFlavorRef.current ??
@@ -273,6 +334,9 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 			pitchWithRotate: false,
 			dragRotate: true,
 			touchZoomRotate: true,
+			...(getCurrentConnectionInfo().constrained
+				? { pixelRatio: 1, fadeDuration: 0, maxTileCacheSize: 128 }
+				: {}),
 		});
 
 		map.addControl(
@@ -324,7 +388,12 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 			});
 		};
 
-		const handleMouseMove = (event: MapMouseEvent) => {
+		const runMouseMove = () => {
+			const pending = pendingMouseMoveRef.current;
+			pendingMouseMoveRef.current = null;
+			if (!pending) {
+				return;
+			}
 			const canvas = map.getCanvas();
 			if (!canvas) {
 				return;
@@ -339,10 +408,44 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 				canvas.style.cursor = "";
 				return;
 			}
-			const features = map.queryRenderedFeatures(event.point, {
-				layers: Array.from(interactiveMap.keys()),
-			});
+			const features = map.queryRenderedFeatures(
+				map.project(pending.lngLat),
+				{
+					layers: Array.from(interactiveMap.keys()),
+				},
+			);
 			canvas.style.cursor = features.length > 0 ? "pointer" : "";
+		};
+
+		const handleMouseMove = (event: MapMouseEvent) => {
+			// The hover cursor is meaningless on touch devices, where pan
+			// gestures fire mousemove too; skip the hit-test entirely there.
+			if (
+				typeof window !== "undefined" &&
+				typeof window.matchMedia === "function" &&
+				!window.matchMedia("(pointer: fine)").matches
+			) {
+				return;
+			}
+			pendingMouseMoveRef.current = {
+				point: { x: event.point.x, y: event.point.y },
+				lngLat: [event.lngLat.lng, event.lngLat.lat],
+			};
+			const now = performance.now();
+			const elapsed = now - mouseMoveLastRunRef.current;
+			if (elapsed >= 16) {
+				mouseMoveLastRunRef.current = now;
+				runMouseMove();
+				return;
+			}
+			if (mouseMoveTrailingRef.current !== null) {
+				return;
+			}
+			mouseMoveTrailingRef.current = setTimeout(() => {
+				mouseMoveTrailingRef.current = null;
+				mouseMoveLastRunRef.current = performance.now();
+				runMouseMove();
+			}, 16 - elapsed);
 		};
 
 		const handleError = (event: { error?: unknown }) => {
@@ -354,10 +457,11 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 		};
 
 		map.on("style.load", handleStyleLoad);
-		map.on("move", syncViewport);
-		map.on("zoom", syncViewport);
-		map.on("rotate", syncViewport);
-		map.on("resize", syncViewport);
+		map.on("move", scheduleViewportSync);
+		map.on("zoom", scheduleViewportSync);
+		map.on("rotate", scheduleViewportSync);
+		map.on("resize", scheduleViewportSync);
+		map.on("moveend", flushViewportSync);
 		map.on("click", handleClick);
 		map.on("mousemove", handleMouseMove);
 		map.on("error", handleError);
@@ -368,10 +472,11 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 
 		return () => {
 			map.off("style.load", handleStyleLoad);
-			map.off("move", syncViewport);
-			map.off("zoom", syncViewport);
-			map.off("rotate", syncViewport);
-			map.off("resize", syncViewport);
+			map.off("move", scheduleViewportSync);
+			map.off("zoom", scheduleViewportSync);
+			map.off("rotate", scheduleViewportSync);
+			map.off("resize", scheduleViewportSync);
+			map.off("moveend", flushViewportSync);
 			map.off("click", handleClick);
 			map.off("mousemove", handleMouseMove);
 			map.off("error", handleError);
@@ -386,7 +491,9 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 	}, [
 		config.glyphsUrl,
 		config.spriteBaseUrl,
+		flushViewportSync,
 		pmtilesUrl,
+		scheduleViewportSync,
 		setError,
 		setReady,
 		setSelectedFeature,

@@ -110,7 +110,7 @@ El workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) verif
      - `PRODUCTION_URL` — URL pública del entorno (habilita el smoke test post-deploy contra `/api/health` y enlaza la URL en el deployment de GitHub). Producción: `https://clorindaenalerta.com`
      - `CLOUDFLARE_WORKER_NAME` — Nombre personalizado del Worker
      - `CLOUDFLARE_D1_DATABASE_NAME` — Nombre personalizado de la base D1
-     - `VITE_MAP_PMTILES_URL` — URL pública del archivo `clorinda.pmtiles` en R2 (inyectada durante `pnpm build`). Producción: `https://tiles.clorindaenalerta.com/clorinda.pmtiles`
+     - `VITE_MAP_PMTILES_URL` — URL pública del archivo versionado `clorinda-YYYYMMDD.pmtiles` en R2 (inyectada durante `pnpm build`). Producción: `https://tiles.clorindaenalerta.com/clorinda-YYYYMMDD.pmtiles`
       - `MEDIA_PUBLIC_BASE_URL` — Base pública del CDN de fotos de marcadores (custom domain del bucket de media); el generador de `wrangler.prod.jsonc` la inyecta como `vars` del Worker. Producción: `https://media.clorindaenalerta.com`
      - `VITE_MAP_GLYPHS_URL` — (Opcional) URL base de fuentes `.pbf` para el mapa
      - `VITE_MAP_SPRITE_BASE_URL` — (Opcional) URL base de sprites para el mapa
@@ -118,9 +118,9 @@ El workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) verif
 
 ## Configuración del mapa (Protomaps PMTiles en Cloudflare R2)
 
-La aplicación utiliza **MapLibre GL JS** + **Protomaps** (licencias BSD-3-Clause y datos OpenStreetMap bajo ODbL) leyendo un archivo `clorinda.pmtiles` recortado sobre Clorinda y su zona aledaña directamente desde un bucket público de Cloudflare R2.
+La aplicación utiliza **MapLibre GL JS** + **Protomaps** (licencias BSD-3-Clause y datos OpenStreetMap bajo ODbL) leyendo un archivo `clorinda-YYYYMMDD.pmtiles` recortado sobre Clorinda y su zona aledaña directamente desde un bucket público de Cloudflare R2.
 
-1. Instalá [`go-pmtiles`](https://github.com/protomaps/go-pmtiles/releases) y generá el recorte regional (cambiá `YYYYMMDD` por un build diario válido de Protomaps):
+1. Instalá [`go-pmtiles`](https://github.com/protomaps/go-pmtiles/releases) y generá el recorte regional (cambiá `YYYYMMDD` por un build diario válido de Protomaps). El archivo sale versionado (`clorinda-YYYYMMDD.pmtiles`, tope z14) para publicarlo inmutable:
 
    ```bash
    pnpm map:extract -- --date=YYYYMMDD
@@ -133,10 +133,14 @@ La aplicación utiliza **MapLibre GL JS** + **Protomaps** (licencias BSD-3-Claus
    pnpm exec wrangler r2 bucket cors set <TU_BUCKET_R2> --file scripts/r2-cors.json
    ```
 
-4. Subí el archivo generado a R2:
+4. Subí el archivo versionado a R2 con caché inmutable (el nombre con fecha nunca se sobrescribe: una versión nueva es otro archivo), espejá glyphs/sprites en el mismo bucket, y apuntá las variables a esas URLs antes de deployar:
 
    ```bash
-   pnpm exec wrangler r2 object put <TU_BUCKET_R2>/clorinda.pmtiles --file clorinda.pmtiles --content-type application/octet-stream --cache-control "public, max-age=3600" --remote
+   pnpm exec wrangler r2 object put <TU_BUCKET_R2>/clorinda-YYYYMMDD.pmtiles --file clorinda-YYYYMMDD.pmtiles --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable" --remote
+   node scripts/mirror-map-assets.mjs <TU_BUCKET_R2>   # imprime los comandos de subida
+   # VITE_MAP_PMTILES_URL=https://tiles.…/clorinda-YYYYMMDD.pmtiles
+   # VITE_MAP_GLYPHS_URL=https://tiles.…/fonts/{fontstack}/{range}.pbf
+   # VITE_MAP_SPRITE_BASE_URL=https://tiles.…/sprites/v4
    ```
 
 5. Configurá la URL pública en `.env.local` para desarrollo local (usando `.env.example` como base) y en la variable `VITE_MAP_PMTILES_URL` del environment `production` en GitHub:

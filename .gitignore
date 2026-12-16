@@ -31,3 +31,6 @@ coverage
 
 # Generated map archives
 *.pmtiles
+
+# Local mirror of basemap glyphs/sprites before uploading them to R2
+map-assets/

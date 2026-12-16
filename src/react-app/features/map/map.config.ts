@@ -1,7 +1,12 @@
 export const CLORINDA_CENTER: readonly [number, number] = [-57.7185, -25.2848];
 export const CLORINDA_DEFAULT_ZOOM = 13.5;
 export const CLORINDA_MIN_ZOOM = 11.5;
-export const CLORINDA_MAX_ZOOM = 18;
+// The regional PMTiles archive is extracted at most up to this zoom
+// (scripts/extract-clorinda-pmtiles.ts); the map overzooms those vector
+// tiles two levels beyond it, which keeps street geometry readable while
+// dropping roughly two thirds of the archive bytes held by the z15 tiles.
+export const CLORINDA_PMTILES_MAX_ZOOM = 14;
+export const CLORINDA_MAX_ZOOM = 16;
 
 // Focused border region: Clorinda, Puerto Pilcomayo, Nanawa, José Falcón, and Puente Remanso (excludes Villa Hayes).
 export const CLORINDA_MAX_BOUNDS: readonly [

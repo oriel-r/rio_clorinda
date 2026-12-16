@@ -102,6 +102,25 @@ describe("startPWAUpdateChecker", () => {
 		expect(registration.update).toHaveBeenCalledOnce();
 	});
 
+	it("does not check while Data Saver is enabled", () => {
+		Object.defineProperty(window.navigator, "connection", {
+			configurable: true,
+			get: () => ({ saveData: true }),
+		});
+		const registration = createRegistration();
+		stop = startPWAUpdateChecker(registration);
+
+		window.dispatchEvent(new Event("focus"));
+		expect(registration.update).not.toHaveBeenCalled();
+
+		Object.defineProperty(window.navigator, "connection", {
+			configurable: true,
+			get: () => undefined,
+		});
+		window.dispatchEvent(new Event("focus"));
+		expect(registration.update).toHaveBeenCalledOnce();
+	});
+
 	it("ignores update failures", async () => {
 		const registration = createRegistration();
 		registration.update.mockRejectedValueOnce(new Error("offline"));

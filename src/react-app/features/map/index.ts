@@ -64,6 +64,7 @@ export {
 	CLORINDA_DEFAULT_ZOOM,
 	CLORINDA_MAX_BOUNDS,
 	CLORINDA_MAX_ZOOM,
+	CLORINDA_PMTILES_MAX_ZOOM,
 	CLORINDA_MIN_ZOOM,
 	CLORINDA_PMTILES_EXTRACT_BBOX,
 	DEFAULT_GLYPHS_URL,
@@ -95,7 +96,21 @@ export {
 	useMapStore,
 } from "@/features/map/map.store";
 export {
+	downloadClorindaTilesOffline,
 	ensurePmtilesProtocol,
 	resetPmtilesProtocolForTests,
 	toPmtilesSourceUrl,
 } from "@/features/map/pmtiles-protocol";
+export {
+	clearPmtilesCache,
+	createCachedPmtilesSource,
+	downloadPmtilesForOffline,
+	getPmtilesCacheName,
+	getPmtilesCacheStats,
+	listPmtilesTileCoords,
+	pruneStalePmtilesCaches,
+	type PmtilesCacheStats,
+	type PmtilesOfflineProgress,
+	type PmtilesOfflineResult,
+	type PmtilesTileCoord,
+} from "@/features/map/pmtiles-tile-cache";

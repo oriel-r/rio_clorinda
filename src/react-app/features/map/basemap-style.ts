@@ -29,6 +29,45 @@ export function resolveBasemapFlavor(theme: ThemeMode): BasemapFlavor {
 	return resolveDarkMode(theme) ? "dark" : "light";
 }
 
+const DROPPED_BASEMAP_LAYER_IDS = new Set(["address_label"]);
+
+const BASEMAP_LAYER_MIN_ZOOM_OVERRIDES: Readonly<Record<string, number>> = {
+	buildings: 15,
+	pois: 15,
+	places_subplace: 12,
+	landuse_hospital: 13,
+	landuse_school: 13,
+	landuse_zoo: 13,
+	landuse_beach: 13,
+	landuse_pier: 14,
+	roads_pier: 14,
+};
+
+// The full Protomaps style ships 71 layers; at the default zoom most of
+// them only cost tile-parsing CPU and extra glyph files (house numbers,
+// POI names). This keeps every overview layer (water, roads, localities)
+// untouched and defers fine detail until the user actually zooms in.
+export function toLightweightBasemapLayers(
+	layers: readonly MapLayerSpecification[],
+): MapLayerSpecification[] {
+	const lightweight: MapLayerSpecification[] = [];
+	for (const layer of layers) {
+		if (DROPPED_BASEMAP_LAYER_IDS.has(layer.id)) {
+			continue;
+		}
+		const override = BASEMAP_LAYER_MIN_ZOOM_OVERRIDES[layer.id];
+		if (override === undefined) {
+			lightweight.push(layer);
+			continue;
+		}
+		lightweight.push({
+			...layer,
+			minzoom: Math.max(layer.minzoom ?? 0, override),
+		} as MapLayerSpecification);
+	}
+	return lightweight;
+}
+
 export function buildBasemapStyle(
 	options: BuildBasemapStyleOptions,
 ): MapStyleSpecification {
@@ -47,9 +86,11 @@ export function buildBasemapStyle(
 				attribution: BASEMAP_ATTRIBUTION,
 			},
 		},
-		layers: basemapsLayers(BASEMAP_SOURCE_ID, namedFlavor(options.flavor), {
-			lang: options.lang ?? "es",
-		}),
+		layers: toLightweightBasemapLayers(
+			basemapsLayers(BASEMAP_SOURCE_ID, namedFlavor(options.flavor), {
+				lang: options.lang ?? "es",
+			}),
+		),
 	};
 }
 

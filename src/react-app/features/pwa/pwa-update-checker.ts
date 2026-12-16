@@ -1,4 +1,16 @@
-export const PWA_UPDATE_CHECK_INTERVAL_MS = 60_000;
+export const PWA_UPDATE_CHECK_INTERVAL_MS = 30 * 60_000;
+
+function isDataSaverEnabled(): boolean {
+	if (typeof navigator === "undefined") {
+		return false;
+	}
+	const connection = (
+		navigator as Navigator & {
+			connection?: { saveData?: boolean };
+		}
+	).connection;
+	return connection?.saveData === true;
+}
 
 export interface PWAUpdateCheckerRegistration {
 	update: () => Promise<unknown>;
@@ -12,7 +24,11 @@ export function startPWAUpdateChecker(
 	let lastCheckAt = Number.NEGATIVE_INFINITY;
 
 	const checkForUpdate = () => {
-		if (document.visibilityState !== "visible" || !navigator.onLine) {
+		if (
+			document.visibilityState !== "visible" ||
+			!navigator.onLine ||
+			isDataSaverEnabled()
+		) {
 			return;
 		}
 		const now = Date.now();

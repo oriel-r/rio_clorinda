@@ -242,10 +242,14 @@ export async function mountHydrometryApp(options?: {
 		</QueryClientProvider>,
 	);
 
-	await act(async () => {
-		await Promise.resolve();
-		await Promise.resolve();
-	});
+	// The map now loads as a lazy chunk, so mounting takes more than a
+	// couple of microtasks: wait until MapView creates its map instance.
+	await vi.waitFor(
+		() => {
+			expect(activeMapInstances.length).toBeGreaterThan(0);
+		},
+		{ timeout: 4_000, interval: 10 },
+	);
 
 	const getLatestMap = (): MockMapLibreInstance => {
 		const latest = activeMapInstances[activeMapInstances.length - 1];
