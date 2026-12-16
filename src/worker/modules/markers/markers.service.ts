@@ -41,6 +41,13 @@ export class InvalidMarkerStatusError extends Error {
 	}
 }
 
+export class MarkerNotOwnedError extends Error {
+	constructor(message = "Only the marker creator can perform this action") {
+		super(message);
+		this.name = "MarkerNotOwnedError";
+	}
+}
+
 export interface MarkersServiceOptions {
 	storage: MediaStorage;
 	publicMediaBaseUrl?: string;
@@ -218,7 +225,10 @@ export function createMarkersService(
 				),
 			);
 		},
-		async create(input: CreateMarkerBody): Promise<MarkerResponse> {
+		async create(
+			input: CreateMarkerBody,
+			ownerSessionHash: string,
+		): Promise<MarkerResponse> {
 			if ((await repository.countActive()) >= MAX_ACTIVE_MARKERS) {
 				throw new MarkerLimitReachedError();
 			}
@@ -235,6 +245,7 @@ export function createMarkersService(
 					sizeBytes: image.sizeBytes,
 					sortOrder: image.sortOrder,
 				})),
+				ownerSessionHash,
 			);
 			await deletePendingImages(prepared);
 			return toResponse(marker, images, publicMediaBaseUrl);
@@ -242,17 +253,23 @@ export function createMarkersService(
 		async update(
 			id: string,
 			patch: UpdateMarkerBody,
+			actorSessionHash: string,
 		): Promise<MarkerResponse | null> {
-			if (patch.status !== undefined) {
-				const existing = await repository.findActiveById(id);
-				if (!existing) {
-					return null;
-				}
-				if (!isHazardMarkerType(existing.type)) {
-					throw new InvalidMarkerStatusError(
-						"Only hazard markers can change status",
-					);
-				}
+			const existing = await repository.findActiveById(id);
+			if (!existing) {
+				return null;
+			}
+			const movesMarker = patch.lng !== undefined || patch.lat !== undefined;
+			if (
+				movesMarker &&
+				existing.createdBySessionHash !== actorSessionHash
+			) {
+				throw new MarkerNotOwnedError();
+			}
+			if (patch.status !== undefined && !isHazardMarkerType(existing.type)) {
+				throw new InvalidMarkerStatusError(
+					"Only hazard markers can change status",
+				);
 			}
 			const updated = await repository.updateMarker(id, patch);
 			if (!updated) {
@@ -261,7 +278,14 @@ export function createMarkersService(
 			const images = await repository.listImagesForMarkers([updated.id]);
 			return toResponse(updated, images, publicMediaBaseUrl);
 		},
-		async remove(id: string): Promise<boolean> {
+		async remove(id: string, actorSessionHash: string): Promise<boolean> {
+			const existing = await repository.findActiveById(id);
+			if (!existing) {
+				return false;
+			}
+			if (existing.createdBySessionHash !== actorSessionHash) {
+				throw new MarkerNotOwnedError();
+			}
 			return repository.softDelete(id);
 		},
 		async getImageContent(

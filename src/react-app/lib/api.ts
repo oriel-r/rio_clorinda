@@ -12,12 +12,17 @@ import {
 } from "../../shared/api";
 import {
 	type CreateMarkerBody,
+	humanVerificationResponseSchema,
+	type HumanVerificationResponse,
 	type MarkerListResponse,
 	type MarkerPosition,
 	type MarkerResponse,
 	type MarkerStatus,
 	markerListResponseSchema,
 	markerResponseSchema,
+	reportPreflightResponseSchema,
+	type ReportPreflightRequest,
+	type ReportPreflightResponse,
 } from "../../shared/markers";
 import {
 	type PumpingStationHistoryResponse,
@@ -35,6 +40,65 @@ import {
 	presignedUploadResponseSchema,
 } from "../../shared/media";
 
+export class ApiClientError extends Error {
+	readonly status: number;
+	readonly code?: string;
+	readonly retryAfterSeconds?: number;
+
+	constructor(
+		message: string,
+		options: {
+			status: number;
+			code?: string;
+			retryAfterSeconds?: number;
+		},
+	) {
+		super(message);
+		this.name = "ApiClientError";
+		this.status = options.status;
+		this.code = options.code;
+		this.retryAfterSeconds = options.retryAfterSeconds;
+	}
+}
+
+function parseRetryAfterSeconds(response: Response): number | undefined {
+	const header = response.headers.get("retry-after")?.trim();
+	if (!header) {
+		return undefined;
+	}
+	const seconds = Number(header);
+	if (Number.isFinite(seconds) && seconds > 0) {
+		return Math.ceil(seconds);
+	}
+	const retryAt = Date.parse(header);
+	if (Number.isFinite(retryAt)) {
+		const diffSeconds = Math.ceil((retryAt - Date.now()) / 1000);
+		return diffSeconds > 0 ? diffSeconds : undefined;
+	}
+	return undefined;
+}
+
+export async function toApiClientError(
+	response: Response,
+	fallbackMessage = `Error HTTP ${response.status}`,
+): Promise<ApiClientError> {
+	let message = fallbackMessage;
+	let code: string | undefined;
+	let retryAfterSeconds = parseRetryAfterSeconds(response);
+	const rawBody = await response.json().catch(() => null);
+	const parsed = apiErrorResponseSchema.safeParse(rawBody);
+	if (parsed.success) {
+		message = parsed.data.error;
+		code = parsed.data.code;
+		retryAfterSeconds = parsed.data.retryAfterSeconds ?? retryAfterSeconds;
+	}
+	return new ApiClientError(message, {
+		status: response.status,
+		code,
+		retryAfterSeconds,
+	});
+}
+
 async function fetchJson<T>(
 	url: string,
 	schema: z.ZodType<T>,
@@ -42,6 +106,7 @@ async function fetchJson<T>(
 ): Promise<T> {
 	const response = await fetch(url, {
 		...init,
+		credentials: "same-origin",
 		headers: {
 			Accept: "application/json",
 			...init?.headers,
@@ -49,13 +114,7 @@ async function fetchJson<T>(
 	});
 
 	if (!response.ok) {
-		let message = `Error HTTP ${response.status}`;
-		const rawBody = await response.json().catch(() => null);
-		const parsed = apiErrorResponseSchema.safeParse(rawBody);
-		if (parsed.success) {
-			message = parsed.data.error;
-		}
-		throw new Error(message);
+		throw await toApiClientError(response);
 	}
 
 	return schema.parse(await response.json());
@@ -111,6 +170,30 @@ const JSON_HEADERS = { "Content-Type": "application/json" };
 
 export function listMarkers(signal?: AbortSignal): Promise<MarkerListResponse> {
 	return fetchJson("/api/markers", markerListResponseSchema, { signal });
+}
+
+export function preflightMarker(
+	input: ReportPreflightRequest,
+): Promise<ReportPreflightResponse> {
+	return fetchJson("/api/markers/preflight", reportPreflightResponseSchema, {
+		method: "POST",
+		headers: JSON_HEADERS,
+		body: JSON.stringify(input),
+	});
+}
+
+export function verifyHuman(
+	turnstileToken: string,
+): Promise<HumanVerificationResponse> {
+	return fetchJson(
+		"/api/markers/human-verification",
+		humanVerificationResponseSchema,
+		{
+			method: "POST",
+			headers: JSON_HEADERS,
+			body: JSON.stringify({ turnstileToken }),
+		},
+	);
 }
 
 export function createMarker(input: CreateMarkerBody): Promise<MarkerResponse> {
@@ -201,11 +284,13 @@ export async function uploadImageToR2(
 ): Promise<void> {
 	const response = await fetch(upload.url, {
 		method: "PUT",
+		credentials: "omit",
 		headers: { "Content-Type": upload.contentType },
 		body: file,
 	});
 	if (!response.ok) {
-		throw new Error(
+		throw await toApiClientError(
+			response,
 			`No se pudo subir la foto (error HTTP ${response.status})`,
 		);
 	}
@@ -214,12 +299,9 @@ export async function uploadImageToR2(
 export async function deleteMarker(id: string): Promise<void> {
 	const response = await fetch(`/api/markers/${encodeURIComponent(id)}`, {
 		method: "DELETE",
+		credentials: "same-origin",
 	});
 	if (!response.ok) {
-		const rawBody = await response.json().catch(() => null);
-		const parsed = apiErrorResponseSchema.safeParse(rawBody);
-		throw new Error(
-			parsed.success ? parsed.data.error : `Error HTTP ${response.status}`,
-		);
+		throw await toApiClientError(response);
 	}
 }

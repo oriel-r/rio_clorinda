@@ -189,7 +189,14 @@ export default defineConfig({
 						return {
 							wrangler: { configPath: "./wrangler.jsonc" },
 							miniflare: {
-								bindings: { TEST_MIGRATIONS: migrations },
+								bindings: {
+									TEST_MIGRATIONS: migrations,
+									// Test-only secrets; production values are Worker secrets.
+									SESSION_SECRET:
+										"test-session-secret-do-not-use-in-production",
+									TURNSTILE_SECRET_KEY: "test-turnstile-secret",
+									OPERATOR_TOKEN: "test-operator-token",
+								},
 							},
 						};
 					}),

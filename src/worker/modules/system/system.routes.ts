@@ -4,6 +4,8 @@ import type {
 	ApiErrorResponse,
 	SystemSettingResponse,
 } from "../../../shared/api";
+import { requireOperatorToken } from "../../core/middlewares/operator-auth";
+import { cfRateLimit } from "../../core/middlewares/report-guard";
 import { validate } from "../../core/middlewares/validate";
 import type { AppEnv } from "../../core/types/env";
 import {
@@ -43,6 +45,9 @@ export const systemRouter = new Hono<AppEnv>()
 	)
 	.put(
 		"/settings/:key",
+		cfRateLimit("actor"),
+		cfRateLimit("ip"),
+		requireOperatorToken,
 		validate("param", systemSettingParamSchema),
 		validate("json", upsertSystemSettingBodySchema),
 		async (c) => {

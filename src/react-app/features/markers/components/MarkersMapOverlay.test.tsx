@@ -7,13 +7,16 @@ import { useMapLayerVisibilityStore, useMapStore } from "@/features/map";
 import { useMarkerPlacementStore } from "@/features/markers/marker-placement.store";
 import { MARKERS_LAYER_ID } from "@/features/markers/markers.layers";
 import {
+	ApiClientError,
 	createMarker,
 	deleteMarker,
 	listMarkers,
 	moveMarker,
+	preflightMarker,
 	requestPresignedUploads,
 	updateMarkerStatus,
 	uploadImageToR2,
+	verifyHuman,
 } from "@/lib/api";
 import { MarkersMapOverlay } from "./MarkersMapOverlay";
 
@@ -22,6 +25,27 @@ const processImageFileMock = vi.hoisted(() => vi.fn());
 vi.mock("@/features/media/process-image", () => ({
 	processImageFile: processImageFileMock,
 	ImageProcessingError: class ImageProcessingError extends Error {},
+}));
+
+vi.mock("@/features/markers/components/TurnstileWidget", () => ({
+	TurnstileWidget: (props: {
+		siteKey: string;
+		attemptKey?: number;
+		onToken: (token: string) => void;
+		onFailure?: () => void;
+	}) => (
+		<div
+			data-testid="turnstile-widget"
+			data-attempt={String(props.attemptKey ?? 0)}
+		>
+			<button
+				type="button"
+				onClick={() => props.onToken(`token-${props.attemptKey ?? 0}`)}
+			>
+				Resolver verificación
+			</button>
+		</div>
+	),
 }));
 
 vi.mock("maplibre-gl", () => ({
@@ -42,15 +66,21 @@ vi.mock("maplibre-gl", () => ({
 	},
 }));
 
-vi.mock("@/lib/api", () => ({
-	listMarkers: vi.fn(),
-	createMarker: vi.fn(),
-	deleteMarker: vi.fn(),
-	moveMarker: vi.fn(),
-	updateMarkerStatus: vi.fn(),
-	requestPresignedUploads: vi.fn(),
-	uploadImageToR2: vi.fn(),
-}));
+vi.mock("@/lib/api", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/api")>();
+	return {
+		...actual,
+		listMarkers: vi.fn(),
+		createMarker: vi.fn(),
+		deleteMarker: vi.fn(),
+		moveMarker: vi.fn(),
+		updateMarkerStatus: vi.fn(),
+		requestPresignedUploads: vi.fn(),
+		uploadImageToR2: vi.fn(),
+		preflightMarker: vi.fn(),
+		verifyHuman: vi.fn(),
+	};
+});
 
 const CREATED_MARKER_ID = "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60";
 const USER_POSITION = { lng: -57.71, lat: -25.29 };
@@ -201,6 +231,10 @@ beforeEach(() => {
 		images: [],
 	}));
 	vi.mocked(deleteMarker).mockResolvedValue(undefined);
+	vi.mocked(preflightMarker).mockResolvedValue({ action: "allow" });
+	vi.mocked(verifyHuman).mockResolvedValue({
+		verifiedUntil: "2026-12-15T13:00:00.000Z",
+	});
 	vi.mocked(updateMarkerStatus).mockImplementation(async (id, status) => ({
 		id,
 		type: "calle-inundada",
@@ -683,5 +717,122 @@ describe("MarkersMapOverlay typed draft creation", () => {
 				],
 			).toBe(true);
 		});
+	});
+});
+
+describe("MarkersMapOverlay human verification and write limits", () => {
+	it("asks for verification when preflight requires a captcha and retries after solving it", async () => {
+		mockGeolocationSuccess(USER_POSITION);
+		vi.mocked(preflightMarker).mockResolvedValue({ action: "captcha" });
+		renderOverlay();
+		const user = await startPlacingAndPickType(/Calle inundada/);
+		await waitFor(() => {
+			expect(useMarkerPlacementStore.getState().draft?.position).toEqual(
+				USER_POSITION,
+			);
+		});
+
+		await user.type(screen.getByLabelText(/Descripción breve/), "Agua alta");
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+
+		expect(
+			await screen.findByText("Verificá que sos una persona para continuar."),
+		).toBeInTheDocument();
+		expect(createMarker).not.toHaveBeenCalled();
+		expect(screen.getByLabelText(/Descripción breve/)).toBeDisabled();
+		expect(screen.getByTestId("turnstile-widget")).toHaveAttribute(
+			"data-attempt",
+			"0",
+		);
+
+		await user.click(
+			screen.getByRole("button", { name: "Resolver verificación" }),
+		);
+		await waitFor(() => {
+			expect(verifyHuman).toHaveBeenCalledWith("token-0");
+		});
+		await waitFor(() => {
+			expect(createMarker).toHaveBeenCalledTimes(1);
+		});
+		expect(preflightMarker).toHaveBeenCalledTimes(1);
+		expect(createMarker).toHaveBeenCalledWith(
+			expect.objectContaining({
+				description: "Agua alta",
+			}),
+		);
+	});
+
+	it("remounts the widget after captcha_failed and allows another attempt", async () => {
+		mockGeolocationSuccess(USER_POSITION);
+		vi.mocked(preflightMarker).mockResolvedValue({ action: "captcha" });
+		vi.mocked(verifyHuman).mockRejectedValueOnce(
+			new ApiClientError("No pudimos verificar que sos una persona.", {
+				status: 400,
+				code: "captcha_failed",
+			}),
+		);
+		renderOverlay();
+		const user = await startPlacingAndPickType(/Calle inundada/);
+		await waitFor(() => {
+			expect(useMarkerPlacementStore.getState().draft?.position).toEqual(
+				USER_POSITION,
+			);
+		});
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+		await screen.findByText("Verificá que sos una persona para continuar.");
+
+		await user.click(
+			screen.getByRole("button", { name: "Resolver verificación" }),
+		);
+		expect(
+			await screen.findByText("No pudimos verificar que sos una persona."),
+		).toBeInTheDocument();
+		await waitFor(() => {
+			expect(screen.getByTestId("turnstile-widget")).toHaveAttribute(
+				"data-attempt",
+				"1",
+			);
+		});
+		expect(createMarker).not.toHaveBeenCalled();
+
+		await user.click(
+			screen.getByRole("button", { name: "Resolver verificación" }),
+		);
+		await waitFor(() => {
+			expect(verifyHuman).toHaveBeenLastCalledWith("token-1");
+		});
+		await waitFor(() => {
+			expect(createMarker).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	it("shows the retry wait and avoids uploading when preflight reports a hard limit", async () => {
+		mockGeolocationSuccess(USER_POSITION);
+		vi.mocked(preflightMarker).mockResolvedValue({
+			action: "limit",
+			retryAfterSeconds: 120,
+		});
+		const { container } = renderOverlay();
+		const user = await startPlacingAndPickType(/Calle inundada/);
+		await waitFor(() => {
+			expect(useMarkerPlacementStore.getState().draft?.position).toEqual(
+				USER_POSITION,
+			);
+		});
+		const galleryInput = container.querySelectorAll<HTMLInputElement>(
+			'input[type="file"]',
+		)[1];
+		await user.upload(
+			galleryInput,
+			new File(["jpeg-bytes"], "calle.jpg", { type: "image/jpeg" }),
+		);
+		await screen.findByAltText("Foto agregada al marcador");
+
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+
+		expect(await screen.findByText(/Esperá 2 min/)).toBeInTheDocument();
+		expect(requestPresignedUploads).not.toHaveBeenCalled();
+		expect(createMarker).not.toHaveBeenCalled();
+		expect(useMarkerPlacementStore.getState().isPlacing).toBe(true);
 	});
 });

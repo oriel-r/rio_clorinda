@@ -3,22 +3,36 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	ApiClientError,
 	createMarker,
+	preflightMarker,
 	requestPresignedUploads,
 	updateMarkerStatus,
 	uploadImageToR2,
+	verifyHuman,
 } from "@/lib/api";
-import { useCreateMarker, useUpdateMarkerStatus } from "./use-markers";
+import {
+	CaptchaRequiredError,
+	useCreateMarker,
+	useUpdateMarkerStatus,
+	WriteLimitError,
+} from "./use-markers";
 
-vi.mock("@/lib/api", () => ({
-	listMarkers: vi.fn(),
-	createMarker: vi.fn(),
-	deleteMarker: vi.fn(),
-	moveMarker: vi.fn(),
-	updateMarkerStatus: vi.fn(),
-	requestPresignedUploads: vi.fn(),
-	uploadImageToR2: vi.fn(),
-}));
+vi.mock("@/lib/api", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/api")>();
+	return {
+		...actual,
+		listMarkers: vi.fn(),
+		createMarker: vi.fn(),
+		deleteMarker: vi.fn(),
+		moveMarker: vi.fn(),
+		updateMarkerStatus: vi.fn(),
+		requestPresignedUploads: vi.fn(),
+		uploadImageToR2: vi.fn(),
+		preflightMarker: vi.fn(),
+		verifyHuman: vi.fn(),
+	};
+});
 
 const PENDING_KEY = "pending/7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60.webp";
 const CREATED = {
@@ -60,6 +74,167 @@ beforeEach(() => {
 		],
 	});
 	vi.mocked(uploadImageToR2).mockResolvedValue(undefined);
+	vi.mocked(preflightMarker).mockResolvedValue({ action: "allow" });
+	vi.mocked(verifyHuman).mockResolvedValue({
+		verifiedUntil: "2026-12-15T13:00:00.000Z",
+	});
+});
+
+describe("useCreateMarker human verification", () => {
+	it("stops before uploading when the preflight asks for a human check", async () => {
+		vi.mocked(preflightMarker).mockResolvedValue({ action: "captcha" });
+		const { result } = renderCreateMarker();
+		const photo = new File(["webp-bytes"], "foto.webp", {
+			type: "image/webp",
+		});
+
+		await expect(
+			result.current.mutateAsync({
+				lng: -57.71,
+				lat: -25.29,
+				type: "calle-inundada",
+				description: undefined,
+				photos: [photo],
+			}),
+		).rejects.toBeInstanceOf(CaptchaRequiredError);
+		expect(requestPresignedUploads).not.toHaveBeenCalled();
+		expect(uploadImageToR2).not.toHaveBeenCalled();
+		expect(createMarker).not.toHaveBeenCalled();
+	});
+
+	it("skips the preflight on the verified retry", async () => {
+		vi.mocked(preflightMarker).mockResolvedValue({ action: "captcha" });
+		const { result } = renderCreateMarker();
+
+		await result.current.mutateAsync({
+			lng: -57.71,
+			lat: -25.29,
+			type: "calle-inundada",
+			description: undefined,
+			photos: [],
+			humanVerified: true,
+		});
+
+		expect(preflightMarker).not.toHaveBeenCalled();
+		expect(createMarker).toHaveBeenCalledTimes(1);
+	});
+
+	it("stops before uploading with a wait message when the preflight reports a hard limit", async () => {
+		vi.mocked(preflightMarker).mockResolvedValue({
+			action: "limit",
+			retryAfterSeconds: 120,
+		});
+		const { result } = renderCreateMarker();
+		const photo = new File(["webp-bytes"], "foto.webp", {
+			type: "image/webp",
+		});
+
+		const error = await result.current
+			.mutateAsync({
+				lng: -57.71,
+				lat: -25.29,
+				type: "calle-inundada",
+				description: undefined,
+				photos: [photo],
+			})
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(WriteLimitError);
+		expect((error as WriteLimitError).retryAfterSeconds).toBe(120);
+		expect((error as Error).message).toMatch(/2 min/);
+		expect(requestPresignedUploads).not.toHaveBeenCalled();
+		expect(createMarker).not.toHaveBeenCalled();
+	});
+
+	it("maps captcha_required from presign to CaptchaRequiredError", async () => {
+		vi.mocked(requestPresignedUploads).mockRejectedValueOnce(
+			new ApiClientError("Necesitamos verificarte", {
+				status: 403,
+				code: "captcha_required",
+			}),
+		);
+		const { result } = renderCreateMarker();
+		const photo = new File(["webp-bytes"], "foto.webp", {
+			type: "image/webp",
+		});
+
+		await expect(
+			result.current.mutateAsync({
+				lng: -57.71,
+				lat: -25.29,
+				type: "calle-inundada",
+				description: undefined,
+				photos: [photo],
+			}),
+		).rejects.toBeInstanceOf(CaptchaRequiredError);
+		expect(uploadImageToR2).not.toHaveBeenCalled();
+		expect(createMarker).not.toHaveBeenCalled();
+	});
+
+	it("maps captcha_required from create to CaptchaRequiredError", async () => {
+		vi.mocked(createMarker).mockRejectedValueOnce(
+			new ApiClientError("Necesitamos verificarte", {
+				status: 403,
+				code: "captcha_required",
+			}),
+		);
+		const { result } = renderCreateMarker();
+
+		await expect(
+			result.current.mutateAsync({
+				lng: -57.71,
+				lat: -25.29,
+				type: "calle-inundada",
+				description: undefined,
+				photos: [],
+				humanVerified: true,
+			}),
+		).rejects.toBeInstanceOf(CaptchaRequiredError);
+	});
+
+	it("maps rate_limited and captcha_unavailable responses to clear errors", async () => {
+		vi.mocked(requestPresignedUploads).mockRejectedValueOnce(
+			new ApiClientError("Demasiadas solicitudes", {
+				status: 429,
+				code: "rate_limited",
+				retryAfterSeconds: 90,
+			}),
+		);
+		const { result } = renderCreateMarker();
+		const photo = new File(["webp-bytes"], "foto.webp", {
+			type: "image/webp",
+		});
+		const limited = await result.current
+			.mutateAsync({
+				lng: -57.71,
+				lat: -25.29,
+				type: "calle-inundada",
+				description: undefined,
+				photos: [photo],
+			})
+			.catch((caught: unknown) => caught);
+		expect(limited).toBeInstanceOf(WriteLimitError);
+		expect((limited as Error).message).toMatch(/2 min/);
+
+		vi.mocked(createMarker).mockRejectedValueOnce(
+			new ApiClientError("Captcha no disponible", {
+				status: 503,
+				code: "captcha_unavailable",
+			}),
+		);
+		const unavailable = await result.current
+			.mutateAsync({
+				lng: -57.71,
+				lat: -25.29,
+				type: "calle-inundada",
+				description: undefined,
+				photos: [],
+				humanVerified: true,
+			})
+			.catch((caught: unknown) => caught);
+		expect(unavailable).toBeInstanceOf(Error);
+		expect((unavailable as Error).message).toMatch(/no está disponible|no pudimos/i);
+	});
 });
 
 describe("useCreateMarker with photos", () => {

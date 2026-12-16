@@ -4,17 +4,18 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import {
+	ApiClientError,
 	createMarker,
 	deleteMarker,
 	listMarkers,
 	moveMarker,
+	preflightMarker,
 	requestPresignedUploads,
 	updateMarkerStatus,
 	uploadImageToR2,
+	verifyHuman,
 } from "@/lib/api";
-import type {
-	AllowedImageContentType,
-} from "../../../shared/media";
+import type { AllowedImageContentType } from "../../../shared/media";
 import type {
 	CreateMarkerBody,
 	MarkerListResponse,
@@ -32,11 +33,75 @@ export function useMarkers() {
 	});
 }
 
+export class CaptchaRequiredError extends Error {
+	constructor() {
+		super("Necesitamos verificar que sos una persona para seguir publicando.");
+		this.name = "CaptchaRequiredError";
+	}
+}
+
+export function formatRetryWait(seconds?: number): string | null {
+	if (!seconds || !Number.isFinite(seconds) || seconds <= 0) {
+		return null;
+	}
+	const roundedSeconds = Math.ceil(seconds);
+	if (roundedSeconds < 60) {
+		return `${roundedSeconds} s`;
+	}
+	const minutes = Math.ceil(roundedSeconds / 60);
+	if (minutes < 60) {
+		return `${minutes} min`;
+	}
+	return `${Math.ceil(minutes / 60)} h`;
+}
+
+export class WriteLimitError extends Error {
+	readonly retryAfterSeconds?: number;
+
+	constructor(
+		message = "Alcanzaste el límite de publicaciones por ahora.",
+		retryAfterSeconds?: number,
+	) {
+		const wait = formatRetryWait(retryAfterSeconds);
+		super(wait ? `${message} Esperá ${wait} antes de intentar de nuevo.` : message);
+		this.name = "WriteLimitError";
+		this.retryAfterSeconds = retryAfterSeconds;
+	}
+}
+
+export function isCaptchaFailedError(error: unknown): boolean {
+	return (
+		error instanceof Error &&
+		(error as Error & { code?: string }).code === "captcha_failed"
+	);
+}
+
+export function mapMarkersApiError(error: unknown): unknown {
+	if (!(error instanceof ApiClientError)) {
+		return error;
+	}
+	switch (error.code) {
+		case "captcha_required":
+			return new CaptchaRequiredError();
+		case "limit_reached":
+		case "rate_limited":
+			return new WriteLimitError(error.message, error.retryAfterSeconds);
+		case "captcha_unavailable":
+			return new Error(
+				"No pudimos verificar que sos una persona en este momento. Probá de nuevo en unos minutos.",
+			);
+		default:
+			return error;
+	}
+}
+
 export interface CreateMarkerInput extends Omit<
 	CreateMarkerBody,
 	"images"
 > {
 	photos: File[];
+	/** Set on the automatic retry right after a successful human verification. */
+	humanVerified?: boolean;
 }
 
 function isAllowedContentType(
@@ -48,9 +113,42 @@ function isAllowedContentType(
 export function useCreateMarker() {
 	const queryClient = useQueryClient();
 	return useMutation({
-		mutationFn: async ({ photos, ...input }: CreateMarkerInput) => {
+		mutationFn: async ({
+			photos,
+			humanVerified,
+			...input
+		}: CreateMarkerInput) => {
+			if (!humanVerified) {
+				let preflight;
+				try {
+					preflight = await preflightMarker({
+						type: input.type,
+						lng: input.lng,
+						lat: input.lat,
+						hasPhotos: photos.length > 0,
+					});
+				} catch (error) {
+					throw mapMarkersApiError(error);
+				}
+				if (preflight.action === "captcha") {
+					throw new CaptchaRequiredError();
+				}
+				if (preflight.action === "limit") {
+					throw new WriteLimitError(
+						"Alcanzaste el límite de publicaciones por hoy.",
+						preflight.retryAfterSeconds,
+					);
+				}
+			}
+			const create = async (payload: CreateMarkerBody) => {
+				try {
+					return await createMarker(payload);
+				} catch (error) {
+					throw mapMarkersApiError(error);
+				}
+			};
 			if (photos.length === 0) {
-				return createMarker({ ...input, images: undefined });
+				return create({ ...input, images: undefined });
 			}
 			const files = photos.map((photo) => {
 				if (!isAllowedContentType(photo.type)) {
@@ -62,19 +160,25 @@ export function useCreateMarker() {
 					sizeBytes: photo.size,
 				};
 			});
-			const { uploads } = await requestPresignedUploads(
-				files.map(({ contentType, sizeBytes }) => ({
-					contentType,
-					sizeBytes,
-				})),
-			);
+			let uploads;
+			try {
+				const response = await requestPresignedUploads(
+					files.map(({ contentType, sizeBytes }) => ({
+						contentType,
+						sizeBytes,
+					})),
+				);
+				uploads = response.uploads;
+			} catch (error) {
+				throw mapMarkersApiError(error);
+			}
 			await Promise.all(
 				uploads.map((upload, index) => {
 					const file = files[index].file;
 					return uploadImageToR2(upload, file);
 				}),
 			);
-			return createMarker({
+			return create({
 				...input,
 				images: uploads.map((upload) => ({
 					key: upload.key,
@@ -91,11 +195,25 @@ export function useCreateMarker() {
 	});
 }
 
+export function useHumanVerification() {
+	return useMutation({
+		mutationFn: async (turnstileToken: string) => {
+			try {
+				return await verifyHuman(turnstileToken);
+			} catch (error) {
+				throw mapMarkersApiError(error);
+			}
+		},
+	});
+}
+
 export function useMoveMarker() {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: ({ id, position }: { id: string; position: MarkerPosition }) =>
-			moveMarker(id, position),
+			moveMarker(id, position).catch((error: unknown) => {
+				throw mapMarkersApiError(error);
+			}),
 		onMutate: async ({ id, position }) => {
 			await queryClient.cancelQueries({ queryKey: MARKERS_QUERY_KEY });
 			const previous =
@@ -122,7 +240,9 @@ export function useUpdateMarkerStatus() {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: ({ id, status }: { id: string; status: MarkerStatus }) =>
-			updateMarkerStatus(id, status),
+			updateMarkerStatus(id, status).catch((error: unknown) => {
+				throw mapMarkersApiError(error);
+			}),
 		onMutate: async ({ id, status }) => {
 			await queryClient.cancelQueries({ queryKey: MARKERS_QUERY_KEY });
 			const previous =
@@ -149,7 +269,10 @@ export function useUpdateMarkerStatus() {
 export function useDeleteMarker() {
 	const queryClient = useQueryClient();
 	return useMutation({
-		mutationFn: (id: string) => deleteMarker(id),
+		mutationFn: (id: string) =>
+			deleteMarker(id).catch((error: unknown) => {
+				throw mapMarkersApiError(error);
+			}),
 		onMutate: async (id) => {
 			await queryClient.cancelQueries({ queryKey: MARKERS_QUERY_KEY });
 			const previous =

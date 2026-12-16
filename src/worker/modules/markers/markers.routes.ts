@@ -3,12 +3,22 @@ import { HTTPException } from "hono/http-exception";
 import type { ApiErrorResponse } from "../../../shared/api";
 import {
 	createMarkerBodySchema,
+	humanVerificationRequestSchema,
+	type HumanVerificationResponse,
 	type MarkerListResponse,
 	type MarkerResponse,
 	markerIdParamSchema,
 	markerImageParamSchema,
+	reportPreflightRequestSchema,
+	type ReportPreflightResponse,
 	updateMarkerBodySchema,
 } from "../../../shared/markers";
+import {
+	assertActorAllowed,
+	cfRateLimit,
+	enforceActorGuard,
+	recordActorActivity,
+} from "../../core/middlewares/report-guard";
 import { validate } from "../../core/middlewares/validate";
 import { MARKER_IMAGE_CACHE_CONTROL } from "../../platform/cloudflare/r2-storage";
 import type { AppEnv } from "../../core/types/env";
@@ -16,6 +26,7 @@ import {
 	InvalidMarkerImageError,
 	InvalidMarkerStatusError,
 	MarkerLimitReachedError,
+	MarkerNotOwnedError,
 } from "./markers.service";
 
 export const markersRouter = new Hono<AppEnv>()
@@ -23,31 +34,89 @@ export const markersRouter = new Hono<AppEnv>()
 		const markers = await c.get("services").markers.list();
 		return c.json<MarkerListResponse>({ markers });
 	})
-	.post("/markers", validate("json", createMarkerBodySchema), async (c) => {
-		try {
-			const marker = await c
+	.post(
+		"/markers/preflight",
+		cfRateLimit("actor"),
+		cfRateLimit("ip"),
+		validate("json", reportPreflightRequestSchema),
+		async (c) => {
+			const decision = await c
 				.get("services")
-				.markers.create(c.req.valid("json"));
-			return c.json<MarkerResponse>(marker, 201);
-		} catch (cause) {
-			if (cause instanceof MarkerLimitReachedError) {
-				throw new HTTPException(409, {
-					res: c.json<ApiErrorResponse>({ error: "Marker limit reached" }, 409),
-					cause,
+				.actor.evaluate("marker_insert", c.get("actor"));
+			if (decision.action === "limit") {
+				return c.json<ReportPreflightResponse>({
+					action: "limit",
+					retryAfterSeconds: decision.retryAfterSeconds,
 				});
 			}
-			if (cause instanceof InvalidMarkerImageError) {
+			return c.json<ReportPreflightResponse>({ action: decision.action });
+		},
+	)
+	.post(
+		"/markers/human-verification",
+		cfRateLimit("actor"),
+		cfRateLimit("ip"),
+		validate("json", humanVerificationRequestSchema),
+		async (c) => {
+			const { turnstileToken } = c.req.valid("json");
+			const actorService = c.get("services").actor;
+			const verified = await actorService.verifyHuman(turnstileToken, {
+				remoteIp: c.req.header("cf-connecting-ip"),
+				expectedHostname: new URL(c.req.url).hostname,
+			});
+			if (verified === "rejected") {
 				throw new HTTPException(400, {
 					res: c.json<ApiErrorResponse>(
-						{ error: "Invalid marker image" },
+						{
+							error: "No pudimos verificar que sos una persona. Probá de nuevo.",
+							code: "captcha_failed",
+						},
 						400,
 					),
-					cause,
 				});
 			}
-			throw cause;
-		}
-	})
+			const captchaUntil = await actorService.grantCaptcha(c.get("actor"));
+			return c.json<HumanVerificationResponse>({
+				verifiedUntil: new Date(captchaUntil).toISOString(),
+			});
+		},
+	)
+	.post(
+		"/markers",
+		cfRateLimit("actor"),
+		cfRateLimit("ip"),
+		validate("json", createMarkerBodySchema),
+		enforceActorGuard("marker_insert"),
+		async (c) => {
+			try {
+				const marker = await c
+					.get("services")
+					.markers.create(c.req.valid("json"), c.get("actor").sessionHash);
+				await recordActorActivity(c, "marker_insert");
+				return c.json<MarkerResponse>(marker, 201);
+			} catch (cause) {
+				if (cause instanceof MarkerLimitReachedError) {
+					throw new HTTPException(409, {
+						res: c.json<ApiErrorResponse>(
+							{ error: "Marker limit reached" },
+							409,
+						),
+						cause,
+					});
+				}
+				if (cause instanceof InvalidMarkerImageError) {
+					throw new HTTPException(400, {
+						res: c.json<ApiErrorResponse>(
+							{ error: "Invalid marker image" },
+							400,
+						),
+						cause,
+					});
+				}
+				throw cause;
+			}
+		},
+	)
 	.get(
 		"/markers/:id/images/:imageId",
 		validate("param", markerImageParamSchema),
@@ -77,21 +146,39 @@ export const markersRouter = new Hono<AppEnv>()
 	)
 	.patch(
 		"/markers/:id",
+		cfRateLimit("actor"),
+		cfRateLimit("ip"),
 		validate("param", markerIdParamSchema),
 		validate("json", updateMarkerBodySchema),
 		async (c) => {
 			const { id } = c.req.valid("param");
+			const patch = c.req.valid("json");
+			if (patch.status !== undefined) {
+				await assertActorAllowed(c, "marker_modify");
+			}
 			let marker;
 			try {
 				marker = await c
 					.get("services")
-					.markers.update(id, c.req.valid("json"));
+					.markers.update(id, patch, c.get("actor").sessionHash);
 			} catch (cause) {
 				if (cause instanceof InvalidMarkerStatusError) {
 					throw new HTTPException(400, {
 						res: c.json<ApiErrorResponse>(
 							{ error: "Invalid marker status" },
 							400,
+						),
+						cause,
+					});
+				}
+				if (cause instanceof MarkerNotOwnedError) {
+					throw new HTTPException(403, {
+						res: c.json<ApiErrorResponse>(
+							{
+								error: "Solo quien creó el punto puede moverlo.",
+								code: "marker_not_owned",
+							},
+							403,
 						),
 						cause,
 					});
@@ -106,19 +193,47 @@ export const markersRouter = new Hono<AppEnv>()
 					),
 				});
 			}
+			await recordActorActivity(c, "marker_modify");
 			return c.json<MarkerResponse>(marker);
 		},
 	)
-	.delete("/markers/:id", validate("param", markerIdParamSchema), async (c) => {
-		const { id } = c.req.valid("param");
-		const removed = await c.get("services").markers.remove(id);
-		if (!removed) {
-			throw new HTTPException(404, {
-				res: c.json<ApiErrorResponse>(
-					{ error: "Not Found", path: c.req.path },
-					404,
-				),
-			});
-		}
-		return c.body(null, 204);
-	});
+	.delete(
+		"/markers/:id",
+		cfRateLimit("actor"),
+		cfRateLimit("ip"),
+		validate("param", markerIdParamSchema),
+		async (c) => {
+			const { id } = c.req.valid("param");
+			await assertActorAllowed(c, "marker_modify");
+			let removed: boolean;
+			try {
+				removed = await c
+					.get("services")
+					.markers.remove(id, c.get("actor").sessionHash);
+			} catch (cause) {
+				if (cause instanceof MarkerNotOwnedError) {
+					throw new HTTPException(403, {
+						res: c.json<ApiErrorResponse>(
+							{
+								error: "Solo quien creó el punto puede eliminarlo.",
+								code: "marker_not_owned",
+							},
+							403,
+						),
+						cause,
+					});
+				}
+				throw cause;
+			}
+			if (!removed) {
+				throw new HTTPException(404, {
+					res: c.json<ApiErrorResponse>(
+						{ error: "Not Found", path: c.req.path },
+						404,
+					),
+				});
+			}
+			await recordActorActivity(c, "marker_modify");
+			return c.body(null, 204);
+		},
+	);

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { createActorModule } from "./core/actor";
 import { registerErrorHandlers } from "./core/setup/app.errors";
 import { applyMiddlewares } from "./core/setup/app.middlewares";
 import { registerRoutes } from "./core/setup/app.router";
@@ -26,6 +27,7 @@ const worker = {
 	): Promise<void> {
 		const db = createDb(env.DB);
 		const hydrometry = createHydrometryModule({ db });
+		const cleanupPromise = createActorModule({ db }).cleanup();
 		const syncPromise = hydrometry
 			.syncLatestData("cron")
 			.then((result) => {
@@ -47,7 +49,9 @@ const worker = {
 			});
 
 		ctx.waitUntil(syncPromise);
+		ctx.waitUntil(cleanupPromise);
 		await syncPromise;
+		await cleanupPromise;
 	},
 } satisfies ExportedHandler<Env>;
 

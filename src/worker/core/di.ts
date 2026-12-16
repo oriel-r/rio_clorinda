@@ -19,6 +19,7 @@ import {
 	createSystemModule,
 	type SystemModule,
 } from "../modules/system/system.module";
+import { createActorModule, type ActorModule } from "./actor";
 import { createDb, type Database } from "../platform/cloudflare/db";
 import {
 	createR2UploadPresigner,
@@ -29,6 +30,7 @@ import type { AppEnv, AppServices } from "./types/env";
 
 export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 	let db: Database | undefined;
+	let actorModule: ActorModule | undefined;
 	let systemModule: SystemModule | undefined;
 	let hydrometryModule: HydrometryModule | undefined;
 	let markersModule: MarkersModule | undefined;
@@ -41,6 +43,13 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 	};
 
 	const services: AppServices = {
+		get actor() {
+			actorModule ??= createActorModule({
+				db: getDb(),
+				turnstileSecretKey: c.env.TURNSTILE_SECRET_KEY,
+			});
+			return actorModule;
+		},
 		get system() {
 			systemModule ??= createSystemModule({ db: getDb() });
 			return systemModule;

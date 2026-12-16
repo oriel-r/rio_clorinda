@@ -2,8 +2,18 @@
 # Copy this file to `.dev.vars` (gitignored) and define only the secrets you need locally.
 # Never commit `.dev.vars` or real credentials.
 #
-# Example:
-# SESSION_SECRET="change-me-in-local-dev"
+# Required in production (the deploy workflow fails if missing):
+# SESSION_SECRET="change-me-in-local-dev-at-least-32-chars"
+# TURNSTILE_SECRET_KEY="change-me-local-turnstile-secret"
+#
+# Local development with Cloudflare Turnstile test keys (always pass):
+# SESSION_SECRET="local-dev-session-secret-at-least-32-chars"
+# TURNSTILE_SECRET_KEY="1x0000000000000000000000000000000AA"
+# and set VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA in .env.local.
+#
+# Optional bearer token for PUT /api/settings/:key; without it the route
+# fails closed with 503.
+# OPERATOR_TOKEN="change-me-local-operator-token"
 #
 # R2 media bucket (marker photos): S3 credentials of an R2 API token scoped to
 # the `clorinda-en-alerta-media` bucket, used to sign direct PUT uploads.

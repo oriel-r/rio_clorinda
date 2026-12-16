@@ -81,6 +81,31 @@ describe("MarkerCreateSheet", () => {
 		expect(props.onSave).not.toHaveBeenCalled();
 	});
 
+	it("shows the human verification block and disables save and edits while it is pending", () => {
+		renderSheet({
+			draft: {
+				type: "calle-inundada",
+				position: { lng: -57.7, lat: -25.28 },
+				positionSource: "map",
+			},
+			needsHumanVerification: true,
+			onHumanToken: vi.fn(),
+		});
+		expect(
+			screen.getByText("Verificá que sos una persona para continuar."),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: /Verificá para continuar/ }),
+		).toBeDisabled();
+		expect(screen.getByLabelText(/Descripción breve/)).toBeDisabled();
+		expect(
+			screen.getByRole("button", { name: "Tomar foto" }),
+		).toBeDisabled();
+		expect(
+			screen.getByRole("button", { name: "Elegir de la galería" }),
+		).toBeDisabled();
+	});
+
 	it("disables save until there is a position", () => {
 		renderSheet({
 			draft: { type: "calle-inundada", position: null, positionSource: null },

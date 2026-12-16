@@ -61,6 +61,35 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Validate production configuration
+        env:
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          VITE_TURNSTILE_SITE_KEY="${VITE_TURNSTILE_SITE_KEY:-}"
+          SESSION_SECRET="${SESSION_SECRET:-}"
+          TURNSTILE_SECRET_KEY="${TURNSTILE_SECRET_KEY:-}"
+          missing=()
+          if [ -z "${VITE_TURNSTILE_SITE_KEY//[[:space:]]/}" ]; then
+            missing+=("vars.VITE_TURNSTILE_SITE_KEY")
+          fi
+          if [ -z "${SESSION_SECRET//[[:space:]]/}" ]; then
+            missing+=("secrets.SESSION_SECRET")
+          fi
+          if [ -z "${TURNSTILE_SECRET_KEY//[[:space:]]/}" ]; then
+            missing+=("secrets.TURNSTILE_SECRET_KEY")
+          fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            printf 'Missing required production configuration: %s\n' "$(IFS=', '; echo "${missing[*]}")" >&2
+            exit 1
+          fi
+          if [ "${#SESSION_SECRET}" -lt 32 ]; then
+            echo "SESSION_SECRET must be at least 32 characters long." >&2
+            exit 1
+          fi
+
       - name: Validate credentials and generate production Wrangler config
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -74,6 +103,7 @@ jobs:
       - name: Build production bundle
         env:
           WRANGLER_CONFIG_PATH: ./wrangler.prod.jsonc
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
           VITE_MAP_PMTILES_URL: ${{ vars.VITE_MAP_PMTILES_URL }}
           VITE_MAP_GLYPHS_URL: ${{ vars.VITE_MAP_GLYPHS_URL }}
           VITE_MAP_SPRITE_BASE_URL: ${{ vars.VITE_MAP_SPRITE_BASE_URL }}
@@ -98,21 +128,47 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm exec wrangler deploy --keep-vars --message "Deploy ${{ github.sha }}"
 
-      - name: Upload R2 media secrets to Worker
+      - name: Upload Worker runtime secrets
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          OPERATOR_TOKEN: ${{ secrets.OPERATOR_TOKEN }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          if [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ]; then
-            echo "R2 media secrets are not configured in this environment; skipping secret upload."
-            exit 0
+          if [ -z "${SESSION_SECRET:-}" ] || [ -z "${TURNSTILE_SECRET_KEY:-}" ]; then
+            echo "SESSION_SECRET and TURNSTILE_SECRET_KEY are required." >&2
+            exit 1
+          fi
+          if [ "${#SESSION_SECRET}" -lt 32 ]; then
+            echo "SESSION_SECRET must be at least 32 characters long." >&2
+            exit 1
+          fi
+          if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ]; then
+            echo "Including R2 media credentials in runtime secret upload."
+          else
+            echo "R2 media credentials not configured; media presign will stay disabled."
           fi
           trap 'rm -f .worker-secrets.json' EXIT
-          node --input-type=commonjs -e "const fs = require('node:fs'); fs.writeFileSync('.worker-secrets.json', JSON.stringify({ R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID: process.env.R2_ACCOUNT_ID }));"
+          node --input-type=commonjs -e '
+            const fs = require("node:fs");
+            const secrets = {
+              SESSION_SECRET: process.env.SESSION_SECRET,
+              TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
+            };
+            if (process.env.OPERATOR_TOKEN && process.env.OPERATOR_TOKEN.trim()) {
+              secrets.OPERATOR_TOKEN = process.env.OPERATOR_TOKEN;
+            }
+            if (process.env.R2_ACCESS_KEY_ID && process.env.R2_SECRET_ACCESS_KEY) {
+              secrets.R2_ACCESS_KEY_ID = process.env.R2_ACCESS_KEY_ID;
+              secrets.R2_SECRET_ACCESS_KEY = process.env.R2_SECRET_ACCESS_KEY;
+              secrets.R2_ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID;
+            }
+            fs.writeFileSync(".worker-secrets.json", JSON.stringify(secrets));
+          '
           pnpm exec wrangler secret bulk .worker-secrets.json --config ./wrangler.prod.jsonc
 
       - name: Smoke test production health endpoint
