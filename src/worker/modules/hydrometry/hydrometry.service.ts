@@ -22,6 +22,7 @@ import type {
 	UpsertTrendPointInput,
 } from "./hydrometry.repository";
 import type {
+	HydrometrySourceStateRow,
 	HydrometryStationRow,
 	HydrometrySyncRunStatus,
 	HydrometrySyncTrigger,
@@ -29,6 +30,8 @@ import type {
 } from "./hydrometry.schema";
 import {
 	ingestHydrometrySources,
+	type HydrometryIngestionBatch,
+	type HydrometryIngestionTargets,
 	isFloodRiseApproaching,
 	roundMeters,
 } from "./normalizer";
@@ -52,6 +55,7 @@ export interface HydrometrySyncResult {
 	succeededCount: number;
 	failedCount: number;
 	stationStatuses: HydrometrySyncStationStatus[];
+	sourceIds?: HydrometrySyncSourceId[];
 }
 
 export interface HydrometryServiceOptions {
@@ -237,140 +241,448 @@ function buildUpstreamTrend(
 	};
 }
 
+export const HYDROMETRY_SYNC_SOURCE_IDS = [
+	"pna",
+	"ina-recent",
+	"ina-full",
+	"dmh-index",
+	"dmh-concepcion",
+] as const;
+export type HydrometrySyncSourceId =
+	(typeof HYDROMETRY_SYNC_SOURCE_IDS)[number];
+
+interface SourceScheduleConfig {
+	cadenceMs: number;
+	maxBackoffMs: number;
+	leaseMs: number;
+	stationIds: readonly string[];
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 3_600_000;
+const INA_RECENT_WINDOW_DAYS = 2;
+const INA_FULL_WINDOW_DAYS = 8;
+const DMH_CONCEPCION_STATION_ID = "dmh-concepcion";
+const PNA_STATION_ID = "ina-puerto-pilcomayo-pna";
+
+const PNA_SOURCE_STATION_IDS = [PNA_STATION_ID] as const;
+const INA_SOURCE_STATION_IDS = STATION_CATALOG.filter(
+	(entry) =>
+		!entry.isProxied &&
+		entry.agency === "ina_alerta5" &&
+		entry.id !== PNA_STATION_ID,
+).map((entry) => entry.id);
+const DMH_INDEX_SOURCE_STATION_IDS = STATION_CATALOG.filter(
+	(entry) =>
+		entry.agency === "dmh_py" && entry.id !== DMH_CONCEPCION_STATION_ID,
+).map((entry) => entry.id);
+const DMH_CONCEPCION_SOURCE_STATION_IDS = [DMH_CONCEPCION_STATION_ID] as const;
+
+const SOURCE_SCHEDULE_CONFIG: Record<
+	HydrometrySyncSourceId,
+	SourceScheduleConfig
+> = {
+	pna: {
+		cadenceMs: MINUTE_MS,
+		maxBackoffMs: 5 * MINUTE_MS,
+		leaseMs: 90_000,
+		stationIds: PNA_SOURCE_STATION_IDS,
+	},
+	"ina-recent": {
+		cadenceMs: 5 * MINUTE_MS,
+		maxBackoffMs: 30 * MINUTE_MS,
+		leaseMs: 90_000,
+		stationIds: INA_SOURCE_STATION_IDS,
+	},
+	"ina-full": {
+		cadenceMs: 6 * HOUR_MS,
+		maxBackoffMs: 12 * HOUR_MS,
+		leaseMs: 3 * MINUTE_MS,
+		stationIds: INA_SOURCE_STATION_IDS,
+	},
+	"dmh-index": {
+		cadenceMs: 10 * MINUTE_MS,
+		maxBackoffMs: 60 * MINUTE_MS,
+		leaseMs: 90_000,
+		stationIds: DMH_INDEX_SOURCE_STATION_IDS,
+	},
+	"dmh-concepcion": {
+		cadenceMs: 2 * HOUR_MS,
+		maxBackoffMs: 6 * HOUR_MS,
+		leaseMs: 2 * MINUTE_MS,
+		stationIds: DMH_CONCEPCION_SOURCE_STATION_IDS,
+	},
+};
+
+function computeNextAttemptDelayMs(
+	config: SourceScheduleConfig,
+	consecutiveFailures: number,
+): number {
+	if (consecutiveFailures <= 0) {
+		return config.cadenceMs;
+	}
+	const exponential = config.cadenceMs * 2 ** (consecutiveFailures - 1);
+	return Math.min(exponential, config.maxBackoffMs);
+}
+
+function isSourceStateDue(
+	state: HydrometrySourceStateRow | undefined,
+	nowMs: number,
+): boolean {
+	if (!state || state.nextAttemptAt === null) {
+		return true;
+	}
+	const nextAttemptMs = Date.parse(state.nextAttemptAt);
+	return !Number.isFinite(nextAttemptMs) || nextAttemptMs <= nowMs;
+}
+
+function buildTargetsForSources(
+	sourceIds: readonly HydrometrySyncSourceId[],
+): HydrometryIngestionTargets {
+	const sourceSet = new Set(sourceIds);
+	return {
+		pna: sourceSet.has("pna"),
+		ina: sourceSet.has("ina-recent") || sourceSet.has("ina-full"),
+		inaWindowDays: sourceSet.has("ina-full")
+			? INA_FULL_WINDOW_DAYS
+			: INA_RECENT_WINDOW_DAYS,
+		dmhIndex: sourceSet.has("dmh-index"),
+		dmhConcepcion: sourceSet.has("dmh-concepcion"),
+	};
+}
+
 export function createHydrometryService(options: HydrometryServiceOptions) {
 	const { repository } = options;
 	const nowFn = options.now ?? (() => new Date());
 	const logger = options.logger ?? createLogger(["hydrometry", "service"]);
+
+	const persistIngestionBatch = async (
+		trigger: HydrometrySyncTrigger,
+		startedAtDate: Date,
+		batch: HydrometryIngestionBatch,
+	): Promise<HydrometrySyncResult> => {
+		const startedAt = startedAtDate.toISOString();
+		const upstreamStations = getUpstreamStations();
+		const upstreamStationIds = new Set(
+			upstreamStations.map((station) => station.id),
+		);
+
+		const stationUpdates: UpsertStationStateInput[] = batch.stationResults.map(
+			(result) => ({
+				stationId: result.station.id,
+				syncStatus:
+					result.syncStatus === "ok" && result.reading !== null
+						? "ok"
+						: "error",
+				lastError:
+					result.syncStatus === "ok" && result.reading !== null
+						? null
+						: (result.error ?? "Upstream fetch failed"),
+				reading: result.syncStatus === "ok" ? result.reading : null,
+				updatedAt: batch.fetchedAt,
+			}),
+		);
+
+		const trendPoints: UpsertTrendPointInput[] = [];
+		const pruneStationIds: string[] = [];
+		for (const result of batch.stationResults) {
+			if (
+				!upstreamStationIds.has(result.station.id) ||
+				result.syncStatus !== "ok" ||
+				result.reading === null
+			) {
+				continue;
+			}
+			pruneStationIds.push(result.station.id);
+			if (result.trendPoints.length === 0) {
+				continue;
+			}
+			const { timePrecision } = result.reading;
+			for (const point of result.trendPoints) {
+				trendPoints.push({
+					stationId: result.station.id,
+					observedAt: point.observedAt,
+					levelMeters: point.levelMeters,
+					timePrecision,
+					updatedAt: batch.fetchedAt,
+				});
+			}
+		}
+
+		const { instantCutoffIso, dayCutoffIso } =
+			computeSevenDayWindowBoundaries(startedAtDate);
+
+		const status: HydrometrySyncRunStatus =
+			batch.failedCount === 0
+				? "ok"
+				: batch.succeededCount > 0
+					? "partial"
+					: "error";
+
+		const failedMessages = batch.stationResults
+			.filter((result) => result.syncStatus !== "ok")
+			.map(
+				(result) =>
+					`${result.station.id}: ${result.error ?? "Unknown error"}`,
+			);
+		const errorSummary =
+			failedMessages.length > 0
+				? failedMessages.join("; ").slice(0, MAX_ERROR_SUMMARY_LENGTH)
+				: null;
+
+		const completedAtDate = nowFn();
+		const completedAt = completedAtDate.toISOString();
+
+		await repository.persistSyncBatch({
+			stationUpdates,
+			trendPoints,
+			pruneCutoffs: {
+				instantCutoffIso,
+				dayCutoffIso,
+				allowedUpstreamStationIds: Array.from(upstreamStationIds),
+				pruneStationIds,
+			},
+			syncRun: {
+				trigger,
+				status,
+				succeededCount: batch.succeededCount,
+				failedCount: batch.failedCount,
+				startedAt,
+				completedAt,
+				errorSummary,
+			},
+		});
+
+		const persistedRows = await repository.getAllStationStates();
+		const persistedById = new Map(
+			persistedRows.map((row) => [row.id, row]),
+		);
+
+		const stationStatuses: HydrometrySyncStationStatus[] =
+			batch.stationResults.map((result) => {
+				const persisted = persistedById.get(result.station.id);
+				return {
+					stationId: result.station.id,
+					syncStatus: persisted?.syncStatus ?? result.syncStatus,
+					error: result.error,
+				};
+			});
+
+		return {
+			trigger,
+			startedAt,
+			completedAt,
+			status,
+			totalStations: batch.stationResults.length,
+			succeededCount: batch.succeededCount,
+			failedCount: batch.failedCount,
+			stationStatuses,
+		};
+	};
+
+	const isSourceResultSuccessful = (
+		sourceId: HydrometrySyncSourceId,
+		batch: HydrometryIngestionBatch,
+	): boolean => {
+		const resultsByStationId = new Map(
+			batch.stationResults.map((result) => [result.station.id, result]),
+		);
+		return SOURCE_SCHEDULE_CONFIG[sourceId].stationIds.every((stationId) => {
+			const result = resultsByStationId.get(stationId);
+			return (
+				result !== undefined &&
+				result.syncStatus === "ok" &&
+				result.reading !== null
+			);
+		});
+	};
+
+	const recordSourceStatesFromFullBatch = async (
+		batch: HydrometryIngestionBatch,
+		completedAtDate: Date,
+	): Promise<void> => {
+		const existingStates = await repository.getAllSourceStates();
+		const existingById = new Map(
+			existingStates.map((state) => [state.sourceId, state]),
+		);
+		for (const sourceId of HYDROMETRY_SYNC_SOURCE_IDS) {
+			const succeeded = isSourceResultSuccessful(sourceId, batch);
+			const previousFailures =
+				existingById.get(sourceId)?.consecutiveFailures ?? 0;
+			const consecutiveFailures = succeeded ? 0 : previousFailures + 1;
+			const delayMs = computeNextAttemptDelayMs(
+				SOURCE_SCHEDULE_CONFIG[sourceId],
+				consecutiveFailures,
+			);
+			await repository.recordSourceState({
+				sourceId,
+				nowIso: completedAtDate.toISOString(),
+				succeeded,
+				consecutiveFailures,
+				nextAttemptAtIso: new Date(
+					completedAtDate.getTime() + delayMs,
+				).toISOString(),
+			});
+		}
+	};
+
+	const runScheduledSync = async (): Promise<HydrometrySyncResult | null> => {
+		const startedAtDate = nowFn();
+		const nowMs = startedAtDate.getTime();
+		const nowIso = startedAtDate.toISOString();
+		const states = await repository.getAllSourceStates();
+		const stateById = new Map(
+			states.map((state) => [state.sourceId, state]),
+		);
+		const candidateSources = HYDROMETRY_SYNC_SOURCE_IDS.filter((sourceId) =>
+			isSourceStateDue(stateById.get(sourceId), nowMs),
+		);
+		if (candidateSources.length === 0) {
+			return null;
+		}
+
+		const owner = `scheduler:${nowMs}:${Math.random().toString(36).slice(2)}`;
+		const claimed: Array<{
+			sourceId: HydrometrySyncSourceId;
+			state: HydrometrySourceStateRow;
+		}> = [];
+		for (const sourceId of candidateSources) {
+			const leaseRow = await repository.claimSourceLease({
+				sourceId,
+				owner,
+				nowIso,
+				leaseExpiresAtIso: new Date(
+					nowMs + SOURCE_SCHEDULE_CONFIG[sourceId].leaseMs,
+				).toISOString(),
+			});
+			if (leaseRow) {
+				claimed.push({ sourceId, state: leaseRow });
+			}
+		}
+		if (claimed.length === 0) {
+			return null;
+		}
+
+		const claimedSourceIds = claimed.map((item) => item.sourceId);
+		let batch: HydrometryIngestionBatch;
+		try {
+			batch = await ingestHydrometrySources({
+				fetchFn: options.fetchFn,
+				now: () => startedAtDate,
+				timeoutMs: options.timeoutMs,
+				logger,
+				targets: buildTargetsForSources(claimedSourceIds),
+			});
+		} catch (error) {
+			const failedAtDate = nowFn();
+			const failedAtIso = failedAtDate.toISOString();
+			for (const item of claimed) {
+				const config = SOURCE_SCHEDULE_CONFIG[item.sourceId];
+				const consecutiveFailures = item.state.consecutiveFailures + 1;
+				await repository.releaseSourceLease({
+					sourceId: item.sourceId,
+					owner,
+					nowIso: failedAtIso,
+					succeeded: false,
+					consecutiveFailures,
+					nextAttemptAtIso: new Date(
+						failedAtDate.getTime() +
+							computeNextAttemptDelayMs(config, consecutiveFailures),
+					).toISOString(),
+				});
+			}
+			throw error;
+		}
+
+		let result: HydrometrySyncResult;
+		try {
+			result = await persistIngestionBatch("cron", startedAtDate, batch);
+		} catch (error) {
+			const failedAtDate = nowFn();
+			const failedAtIso = failedAtDate.toISOString();
+			for (const item of claimed) {
+				const config = SOURCE_SCHEDULE_CONFIG[item.sourceId];
+				const consecutiveFailures = item.state.consecutiveFailures + 1;
+				await repository.releaseSourceLease({
+					sourceId: item.sourceId,
+					owner,
+					nowIso: failedAtIso,
+					succeeded: false,
+					consecutiveFailures,
+					nextAttemptAtIso: new Date(
+						failedAtDate.getTime() +
+							computeNextAttemptDelayMs(config, consecutiveFailures),
+					).toISOString(),
+				});
+			}
+			throw error;
+		}
+		const completedAtDate = new Date(result.completedAt);
+		for (const item of claimed) {
+			const config = SOURCE_SCHEDULE_CONFIG[item.sourceId];
+			const succeeded = isSourceResultSuccessful(item.sourceId, batch);
+			const consecutiveFailures = succeeded
+				? 0
+				: item.state.consecutiveFailures + 1;
+			const nextAttemptAtIso = new Date(
+				completedAtDate.getTime() +
+					computeNextAttemptDelayMs(config, consecutiveFailures),
+			).toISOString();
+			await repository.releaseSourceLease({
+				sourceId: item.sourceId,
+				owner,
+				nowIso: result.completedAt,
+				succeeded,
+				consecutiveFailures,
+				nextAttemptAtIso,
+			});
+			logger.info("Hydrometry source sync completed", {
+				sourceId: item.sourceId,
+				succeeded,
+				consecutiveFailures,
+				nextAttemptAt: nextAttemptAtIso,
+			});
+		}
+
+		return {
+			...result,
+			sourceIds: claimedSourceIds,
+		};
+	};
 
 	return {
 		async syncLatestData(
 			trigger: HydrometrySyncTrigger,
 		): Promise<HydrometrySyncResult> {
 			const startedAtDate = nowFn();
-			const startedAt = startedAtDate.toISOString();
-
 			const batch = await ingestHydrometrySources({
 				fetchFn: options.fetchFn,
 				now: () => startedAtDate,
 				timeoutMs: options.timeoutMs,
 				logger,
 			});
-
-			const upstreamStations = getUpstreamStations();
-			const upstreamStationIds = new Set(
-				upstreamStations.map((station) => station.id),
-			);
-
-			const stationUpdates: UpsertStationStateInput[] = batch.stationResults.map(
-				(result) => ({
-					stationId: result.station.id,
-					syncStatus:
-						result.syncStatus === "ok" && result.reading !== null
-							? "ok"
-							: "error",
-					lastError:
-						result.syncStatus === "ok" && result.reading !== null
-							? null
-							: (result.error ?? "Upstream fetch failed"),
-					reading: result.syncStatus === "ok" ? result.reading : null,
-					updatedAt: batch.fetchedAt,
-				}),
-			);
-
-			const trendPoints: UpsertTrendPointInput[] = [];
-			const pruneStationIds: string[] = [];
-			for (const result of batch.stationResults) {
-				if (
-					!upstreamStationIds.has(result.station.id) ||
-					result.syncStatus !== "ok" ||
-					result.reading === null
-				) {
-					continue;
-				}
-				pruneStationIds.push(result.station.id);
-				if (result.trendPoints.length === 0) {
-					continue;
-				}
-				const { timePrecision } = result.reading;
-				for (const point of result.trendPoints) {
-					trendPoints.push({
-						stationId: result.station.id,
-						observedAt: point.observedAt,
-						levelMeters: point.levelMeters,
-						timePrecision,
-						updatedAt: batch.fetchedAt,
-					});
-				}
-			}
-
-			const { instantCutoffIso, dayCutoffIso } =
-				computeSevenDayWindowBoundaries(startedAtDate);
-
-			const status: HydrometrySyncRunStatus =
-				batch.failedCount === 0
-					? "ok"
-					: batch.succeededCount > 0
-						? "partial"
-						: "error";
-
-			const failedMessages = batch.stationResults
-				.filter((result) => result.syncStatus !== "ok")
-				.map(
-					(result) =>
-						`${result.station.id}: ${result.error ?? "Unknown error"}`,
-				);
-			const errorSummary =
-				failedMessages.length > 0
-					? failedMessages.join("; ").slice(0, MAX_ERROR_SUMMARY_LENGTH)
-					: null;
-
-			const completedAt = nowFn().toISOString();
-
-			await repository.persistSyncBatch({
-				stationUpdates,
-				trendPoints,
-				pruneCutoffs: {
-					instantCutoffIso,
-					dayCutoffIso,
-					allowedUpstreamStationIds: Array.from(upstreamStationIds),
-					pruneStationIds,
-				},
-				syncRun: {
-					trigger,
-					status,
-					succeededCount: batch.succeededCount,
-					failedCount: batch.failedCount,
-					startedAt,
-					completedAt,
-					errorSummary,
-				},
-			});
-
-			const persistedRows = await repository.getAllStationStates();
-			const persistedById = new Map(
-				persistedRows.map((row) => [row.id, row]),
-			);
-
-			const stationStatuses: HydrometrySyncStationStatus[] =
-				batch.stationResults.map((result) => {
-					const persisted = persistedById.get(result.station.id);
-					return {
-						stationId: result.station.id,
-						syncStatus: persisted?.syncStatus ?? result.syncStatus,
-						error: result.error,
-					};
-				});
-
-			return {
+			const result = await persistIngestionBatch(
 				trigger,
-				startedAt,
-				completedAt,
-				status,
-				totalStations: batch.stationResults.length,
-				succeededCount: batch.succeededCount,
-				failedCount: batch.failedCount,
-				stationStatuses,
-			};
+				startedAtDate,
+				batch,
+			);
+			await recordSourceStatesFromFullBatch(
+				batch,
+				new Date(result.completedAt),
+			);
+			return result;
+		},
+
+		async runScheduledSync(): Promise<HydrometrySyncResult | null> {
+			return runScheduledSync();
+		},
+
+		async refreshDueSourcesIfStale(): Promise<HydrometrySyncResult | null> {
+			const states = await repository.getAllSourceStates();
+			if (states.length === 0) {
+				return null;
+			}
+			return runScheduledSync();
 		},
 
 		async getSnapshot(): Promise<HydrometrySnapshotResponse> {

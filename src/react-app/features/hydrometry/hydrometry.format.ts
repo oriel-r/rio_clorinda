@@ -86,6 +86,40 @@ export function formatRawReading(rawValue: number, rawUnit: RawUnit): string {
 	return `${METERS_FORMATTER.format(normalized)} m`;
 }
 
+export function formatRelativeTime(
+	isoUtc: string | null | undefined,
+	nowMs: number = Date.now(),
+	fallback = "S/D",
+): string {
+	if (!isoUtc) {
+		return fallback;
+	}
+	const parsed = new Date(isoUtc);
+	const parsedMs = parsed.getTime();
+	if (Number.isNaN(parsedMs)) {
+		return isoUtc;
+	}
+	if (!Number.isFinite(nowMs)) {
+		return fallback;
+	}
+	const diffMs = nowMs - parsedMs;
+	const future = diffMs < 0;
+	const absMs = Math.abs(diffMs);
+	if (absMs < 60_000) {
+		return future ? "en instantes" : "hace instantes";
+	}
+	const minutes = Math.floor(absMs / 60_000);
+	if (minutes < 60) {
+		return future ? `en ${minutes} min` : `hace ${minutes} min`;
+	}
+	const hours = Math.floor(minutes / 60);
+	if (hours < 24) {
+		return future ? `en ${hours} h` : `hace ${hours} h`;
+	}
+	const days = Math.floor(hours / 24);
+	return future ? `en ${days} d` : `hace ${days} d`;
+}
+
 export function formatInstant(isoUtc: string | null | undefined): string {
 	if (!isoUtc) {
 		return "No disponible";

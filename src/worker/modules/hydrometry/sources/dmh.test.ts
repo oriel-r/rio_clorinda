@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+	createDmhPayloadFromIndexEntry,
+	DMH_DEFAULT_TIMEOUT_MS,
 	DmhSourceError,
 	fetchDmhIndexSummary,
 	fetchDmhStationSeries,
@@ -597,6 +599,54 @@ var php_vars = {"nombre":"InsideTemplateCode","categories":["01-12-2026"],"data"
 		expect(
 			parseDmhVermasHtml(nestedCaseTernaryHtml, "2000086218").latest?.rawValue,
 		).toBe(3.17);
+	});
+
+	it("builds a RawAgencyPayload from a fresh index entry and an empty payload from maintenance entries", () => {
+		const summary = parseDmhIndexConvencionalHtml(SAMPLE_INDEX_HTML);
+		const asuncion = summary.get("2000086218");
+		expect(asuncion).toBeDefined();
+
+		const payload = createDmhPayloadFromIndexEntry(asuncion!);
+		expect(payload.sourceAgency).toBe("dmh_py");
+		expect(payload.externalRef).toBe("2000086218");
+		expect(payload.latest).toEqual({
+			rawValue: 6.63,
+			rawUnit: "m",
+			observedAt: "2026-12-13T03:00:00.000Z",
+			timePrecision: "day",
+		});
+		expect(payload.series).toEqual([payload.latest]);
+		expect(payload.dailyDeltaRaw).toEqual({ value: 25, unit: "cm" });
+
+		const villeta = summary.get("2000086211");
+		expect(villeta?.levelMeters).toBeNull();
+		const maintenancePayload = createDmhPayloadFromIndexEntry(villeta!);
+		expect(maintenancePayload.latest).toBeNull();
+		expect(maintenancePayload.series).toEqual([]);
+		expect(maintenancePayload.dailyDeltaRaw).toBeNull();
+	});
+
+	it("uses a 25s default timeout above the generic source timeout while respecting explicit overrides", async () => {
+		expect(DMH_DEFAULT_TIMEOUT_MS).toBe(25_000);
+
+		// A stalled body with an explicit short timeout still aborts quickly
+		const stalledStream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new TextEncoder().encode("<html>"));
+			},
+		});
+		await expect(
+			fetchDmhStationSeries("2000086218", {
+				timeoutMs: 15,
+				fetchFn: async () => new Response(stalledStream, { status: 200 }),
+			}),
+		).rejects.toMatchObject({ name: "DmhSourceError" });
+
+		// And a fast index response succeeds without timing out under the default
+		const indexSummary = await fetchDmhIndexSummary({
+			fetchFn: async () => new Response(SAMPLE_INDEX_HTML, { status: 200 }),
+		});
+		expect(indexSummary.get("2000086218")?.levelMeters).toBe(6.63);
 	});
 
 	it("normalizes -0 levels to +0 and guards empty DMH code, empty HTML body, and fetchDmhIndexSummary errors", async () => {

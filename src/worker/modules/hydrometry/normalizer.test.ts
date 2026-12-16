@@ -378,11 +378,18 @@ describe("Cross-agency normalization & trend engine", () => {
 		expect(batch.failedCount).toBe(0);
 		expect(batch.upstreamTrends).toHaveLength(2);
 
-		// Asunción code=2000086218 fetched exactly once despite dmh-remanso sharing it
+		// Index entries serve Asunción, Itá Enramada, and Villeta without fetching vermas;
+		// only upstream Concepción needs the full vermas series.
 		const asuncionFetches = fetchedUrls.filter((u) =>
 			u.includes("code=2000086218"),
 		);
-		expect(asuncionFetches).toHaveLength(1);
+		expect(asuncionFetches).toHaveLength(0);
+		const vermasFetches = fetchedUrls.filter((u) =>
+			u.includes("vermas_convencional.php"),
+		);
+		expect(vermasFetches).toEqual([
+			`${DMH_VERMAS_CONVENCIONAL_URL}?code=2000086134`,
+		]);
 
 		const remanso = batch.stationResults.find(
 			(r) => r.station.id === "dmh-remanso",
@@ -408,123 +415,242 @@ describe("Cross-agency normalization & trend engine", () => {
 		expect(hydrometrySnapshotResponseSchema.parse(snapshotPayload)).toBeDefined();
 	});
 
-	it("triggers PNA fallback when INA 55 fails, preserves error isolation across failing sources, and marks S/E fallback as error", async () => {
-		const makeFallbackScenario = async (pnaUltRegistro: string) => {
-			return ingestHydrometrySources({
-				now: () => new Date("2026-12-13T19:00:00.000Z"),
-				fetchFn: async (input) => {
-					const url = String(input);
-					if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/55`)) {
-						return new Response("INA down", { status: 500 });
-					}
-					if (url === PNA_ALTURAS_URL) {
-						return new Response(`
-							<table><tbody><tr>
-								<th>PILCOMAYO</th><td>PARAGUAY</td><td>${pnaUltRegistro}</td><td>0.10</td><td>24</td>
-								<td><b>13/DEC/26 - 1800</b></td><td>CRECE</td><td></td><td>6.76</td>
-								<td>12/DEC/26 - 1800</td><td>5.35</td><td>6.00</td>
-								<td><a href="/alturas/?page=historico&tiempo=7&id=490\r">H</a></td>
-							</tr></tbody></table>
-						`);
-					}
-					if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/6950`)) {
-						return new Response(
-							JSON.stringify(
-								buildInaJson("6950", [["2026-12-13T19:00:00.000Z", 7.19]]),
-							),
-						);
-					}
-					if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/33396`)) {
-						throw new Error("Simulated network timeout");
-					}
-					if (url === DMH_INDEX_CONVENCIONAL_URL) {
-						return new Response("DMH index error", { status: 503 });
-					}
-					if (url === `${DMH_VERMAS_CONVENCIONAL_URL}?code=2000086218`) {
-						return new Response(
-							buildDmhVermasHtml("Asunción", [
-								["12-12-2026", 6.38],
-								["13-12-2026", 6.63],
-							]),
-						);
-					}
-					return new Response("Not Found", { status: 404 });
-				},
-			});
-		};
+	it("uses PNA as primary, falls back to INA 55 when PNA fails/unavailable/stale, and preserves error isolation", async () => {
+		const now = () => new Date("2026-12-13T19:00:00.000Z");
+		const buildPnaHtml = (value: string, date = "13/DEC/26 - 1800") => `
+			<table><tbody><tr>
+				<th>PILCOMAYO</th><td>PARAGUAY</td><td>${value}</td><td>0.10</td><td>24</td>
+				<td><b>${date}</b></td><td>CRECE</td><td></td><td>6.76</td>
+				<td>12/DEC/26 - 1800</td><td>5.35</td><td>6.00</td>
+				<td><a href="/alturas/?page=historico&tiempo=7&id=490\r">H</a></td>
+			</tr></tbody></table>
+		`;
+		const buildIna55 = (observations: Array<[string, number | null]>) =>
+			new Response(
+				JSON.stringify({
+					id: 55,
+					unidades: { abrev: "m", nombre: "metros" },
+					observaciones: observations.map(([timestart, valor], idx) => ({
+						id: idx + 1,
+						timestart,
+						valor,
+					})),
+				}),
+			);
 
-		const numericFallback = await makeFallbackScenario("6.86");
-		const pnaStation = numericFallback.stationResults.find(
+		const primaryBatch = await ingestHydrometrySources({
+			now,
+			fetchFn: async (input) => {
+				const url = String(input);
+				if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/55`)) {
+					return new Response("INA down", { status: 500 });
+				}
+				if (url === PNA_ALTURAS_URL) {
+					return new Response(buildPnaHtml("6.86"));
+				}
+				if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/6950`)) {
+					return new Response(
+						JSON.stringify(
+							buildInaJson("6950", [["2026-12-13T19:00:00.000Z", 7.19]]),
+						),
+					);
+				}
+				if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/33396`)) {
+					throw new Error("Simulated network timeout");
+				}
+				if (url === DMH_INDEX_CONVENCIONAL_URL) {
+					return new Response("DMH index error", { status: 503 });
+				}
+				if (url === `${DMH_VERMAS_CONVENCIONAL_URL}?code=2000086218`) {
+					return new Response(
+						buildDmhVermasHtml("Asunción", [
+							["12-12-2026", 6.38],
+							["13-12-2026", 6.63],
+						]),
+					);
+				}
+				return new Response("Not Found", { status: 404 });
+			},
+		});
+		const pnaStation = primaryBatch.stationResults.find(
 			(r) => r.station.id === "ina-puerto-pilcomayo-pna",
 		)!;
-		expect(pnaStation.usedFallback).toBe(true);
+		expect(pnaStation.usedFallback).toBe(false);
 		expect(pnaStation.syncStatus).toBe("ok");
 		expect(pnaStation.reading?.levelMeters).toBe(6.86);
 		expect(pnaStation.reading?.floodStatus).toBe("evacuation");
 
 		// Other healthy stations still succeed despite DMH index failure and 33396 timeout
 		expect(
-			numericFallback.stationResults.find(
+			primaryBatch.stationResults.find(
 				(r) => r.station.id === "ina-puerto-pilcomayo-sat",
 			)?.syncStatus,
 		).toBe("ok");
 		expect(
-			numericFallback.stationResults.find(
+			primaryBatch.stationResults.find(
 				(r) => r.station.id === "dmh-asuncion",
 			)?.syncStatus,
 		).toBe("ok");
 		expect(
-			numericFallback.stationResults.find(
+			primaryBatch.stationResults.find(
 				(r) => r.station.id === "ina-villa-guemes",
 			)?.syncStatus,
 		).toBe("error");
 
-		// When PNA also returns S/E, mark syncStatus: "error" with reading: null so cached reading is preserved in M3
-		const seFallback = await makeFallbackScenario("S/E");
-		const seStation = seFallback.stationResults.find(
-			(r) => r.station.id === "ina-puerto-pilcomayo-pna",
-		)!;
-		expect(seStation.usedFallback).toBe(true);
-		expect(seStation.syncStatus).toBe("error");
-		expect(seStation.reading).toBeNull();
-		expect(seStation.error).toContain("unavailable");
+		const scenarioStation = async (
+			fetcher: (url: string) => Response | Promise<Response>,
+		) => {
+			const batch = await ingestHydrometrySources({
+				now,
+				fetchFn: async (input) => {
+					const url = String(input);
+					if (url === PNA_ALTURAS_URL) {
+						return fetcher(url);
+					}
+					if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/55`)) {
+						return fetcher(url);
+					}
+					return new Response("Not Found", { status: 404 });
+				},
+			});
+			return batch.stationResults.find(
+				(r) => r.station.id === "ina-puerto-pilcomayo-pna",
+			)!;
+		};
 
-		// When INA 55 returns HTTP 200 with only null observations (latest === null), also trigger PNA fallback
-		const emptyInaBatch = await ingestHydrometrySources({
-			now: () => new Date("2026-12-13T19:00:00.000Z"),
+		// PNA S/E falls back to fresh INA series 55
+		const seFallback = await scenarioStation(async (url) => {
+			if (String(url) === PNA_ALTURAS_URL) {
+				return new Response(buildPnaHtml("S/E"));
+			}
+			return buildIna55([["2026-12-13T19:00:00.000Z", 6.5]]);
+		});
+		expect(seFallback.usedFallback).toBe(true);
+		expect(seFallback.syncStatus).toBe("ok");
+		expect(seFallback.reading?.levelMeters).toBe(6.5);
+
+		// PNA S/E with failing INA 55 marks the station as error
+		const seWithFailedFallback = await scenarioStation(async (url) => {
+			if (String(url) === PNA_ALTURAS_URL) {
+				return new Response(buildPnaHtml("S/E"));
+			}
+			return new Response("INA down", { status: 500 });
+		});
+		expect(seWithFailedFallback.usedFallback).toBe(true);
+		expect(seWithFailedFallback.syncStatus).toBe("error");
+		expect(seWithFailedFallback.reading).toBeNull();
+		expect(seWithFailedFallback.error).toContain("unavailable");
+
+		// Stale PNA (>12h) falls back to fresh INA 55
+		const stalePnaFallback = await scenarioStation(async (url) => {
+			if (String(url) === PNA_ALTURAS_URL) {
+				return new Response(buildPnaHtml("6.70", "13/DEC/26 - 0000"));
+			}
+			return buildIna55([["2026-12-13T19:00:00.000Z", 6.4]]);
+		});
+		expect(stalePnaFallback.usedFallback).toBe(true);
+		expect(stalePnaFallback.syncStatus).toBe("ok");
+		expect(stalePnaFallback.reading?.levelMeters).toBe(6.4);
+
+		// PNA HTTP failure with empty INA 55 also returns error
+		const emptyFallback = await scenarioStation(async (url) => {
+			if (String(url) === PNA_ALTURAS_URL) {
+				return new Response("PNA down", { status: 503 });
+			}
+			return buildIna55([["2026-12-13T03:00:00.000Z", null]]);
+		});
+		expect(emptyFallback.usedFallback).toBe(true);
+		expect(emptyFallback.syncStatus).toBe("error");
+		expect(emptyFallback.reading).toBeNull();
+		expect(emptyFallback.error).toContain("returned no observations");
+
+		// Healthy PNA succeeds even when INA 55 has no observations
+		const pnaWithEmptyIna = await scenarioStation(async (url) => {
+			if (String(url) === PNA_ALTURAS_URL) {
+				return new Response(buildPnaHtml("5.50"));
+			}
+			return buildIna55([["2026-12-13T03:00:00.000Z", null]]);
+		});
+		expect(pnaWithEmptyIna.usedFallback).toBe(false);
+		expect(pnaWithEmptyIna.syncStatus).toBe("ok");
+		expect(pnaWithEmptyIna.reading?.levelMeters).toBe(5.5);
+		expect(pnaWithEmptyIna.reading?.floodStatus).toBe("alert");
+	});
+
+	it("applies source freshness thresholds and falls back from stale or missing DMH index entries to vermas", async () => {
+		const now = () => new Date("2026-12-13T19:00:00.000Z");
+		const indexHtml = `
+			<table><tbody>
+				<tr><td><span>Asunción</span></td><td><span>11-12-2026</span></td><td><span>1.11 m</span></td><td><span>1 cm</span></td><td></td><td></td><td><a href="vermas_convencional.php?code=2000086218">v</a></td></tr>
+				<tr><td><span>Villeta</span></td><td><span>13-12-2026</span></td><td><span>6.74 m</span></td><td><span>16 cm</span></td><td></td><td></td><td><a href="vermas_convencional.php?code=2000086211">v</a></td></tr>
+			</tbody></table>
+		`;
+		const batch = await ingestHydrometrySources({
+			now,
 			fetchFn: async (input) => {
 				const url = String(input);
-				if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/55`)) {
+				if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/6950`)) {
 					return new Response(
-						JSON.stringify({
-							id: 55,
-							unidades: { abrev: "m" },
-							observaciones: [
-								{ id: null, timestart: "2026-12-13T03:00:00.000Z", valor: null },
-							],
-						}),
+						JSON.stringify(
+							buildInaJson("6950", [["2026-12-12T12:00:00.000Z", 7.0]]),
+						),
 					);
 				}
-				if (url === PNA_ALTURAS_URL) {
-					return new Response(`
-						<table><tbody><tr>
-							<th>PILCOMAYO</th><td>PARAGUAY</td><td>5.50</td><td>0.05</td><td>24</td>
-							<td><b>13/DEC/26 - 1800</b></td><td>CRECE</td><td></td><td>5.45</td>
-							<td>12/DEC/26 - 1800</td><td>5.35</td><td>6.00</td>
-							<td><a href="/alturas/?page=historico&tiempo=7&id=490\r">H</a></td>
-						</tr></tbody></table>
-					`);
+				if (url.startsWith(`${INA_BASE_URL}/obs/puntual/series/6951`)) {
+					return new Response(
+						JSON.stringify(
+							buildInaJson("6951", [["2026-12-13T18:30:00.000Z", 7.22]]),
+						),
+					);
+				}
+				if (url === DMH_INDEX_CONVENCIONAL_URL) {
+					return new Response(indexHtml);
+				}
+				if (url === `${DMH_VERMAS_CONVENCIONAL_URL}?code=2000086218`) {
+					return new Response(
+						buildDmhVermasHtml("Asunción", [
+							["12-12-2026", 6.38],
+							["13-12-2026", 6.63],
+						]),
+					);
+				}
+				if (url === `${DMH_VERMAS_CONVENCIONAL_URL}?code=2000086219`) {
+					return new Response(
+						buildDmhVermasHtml("Ita Enramada", [["13-12-2026", 6.96]]),
+					);
+				}
+				if (url === `${DMH_VERMAS_CONVENCIONAL_URL}?code=2000086134`) {
+					return new Response(
+						buildDmhVermasHtml("Concepción", [["13-12-2026", 7.54]]),
+					);
 				}
 				return new Response("Not Found", { status: 404 });
 			},
 		});
-		const emptyInaFallbackStation = emptyInaBatch.stationResults.find(
-			(r) => r.station.id === "ina-puerto-pilcomayo-pna",
-		)!;
-		expect(emptyInaFallbackStation.usedFallback).toBe(true);
-		expect(emptyInaFallbackStation.syncStatus).toBe("ok");
-		expect(emptyInaFallbackStation.reading?.levelMeters).toBe(5.5);
-		expect(emptyInaFallbackStation.reading?.floodStatus).toBe("alert");
+
+		const find = (id: string) =>
+			batch.stationResults.find((r) => r.station.id === id)!;
+
+		// Stale index entry (>36h) triggers fresh vermas fallback
+		expect(find("dmh-asuncion").usedFallback).toBe(true);
+		expect(find("dmh-asuncion").syncStatus).toBe("ok");
+		expect(find("dmh-asuncion").reading?.levelMeters).toBe(6.63);
+
+		// Fresh index entry is used directly
+		expect(find("dmh-villeta").usedFallback).toBe(false);
+		expect(find("dmh-villeta").syncStatus).toBe("ok");
+		expect(find("dmh-villeta").reading?.levelMeters).toBe(6.74);
+
+		// Missing index entry triggers vermas fallback
+		expect(find("dmh-ita-enramada").usedFallback).toBe(true);
+		expect(find("dmh-ita-enramada").syncStatus).toBe("ok");
+		expect(find("dmh-ita-enramada").reading?.levelMeters).toBe(6.96);
+
+		// Stale INA (>18h) is rejected while fresh INA succeeds
+		expect(find("ina-puerto-pilcomayo-sat").syncStatus).toBe("error");
+		expect(find("ina-puerto-pilcomayo-sat").reading).toBeNull();
+		expect(find("ina-puerto-pilcomayo-sat").error).toContain("stale observation");
+		expect(find("ina-formosa-sat").syncStatus).toBe("ok");
 	});
 
 	it("rounds alertLevelMeters - FLOOD_RISE_ALERT_BUFFER_METERS against IEEE-754 drift (0.8 - 0.5)", () => {

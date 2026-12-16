@@ -39,6 +39,7 @@ import { useHydrometrySnapshot } from "@/features/hydrometry/use-hydrometry-snap
 import { useMapStore, useMapLayerVisibilityStore } from "@/features/map";
 import { useMarkerPlacementStore } from "@/features/markers";
 import { useIsCompactViewport } from "@/lib/use-media-query";
+import { useOnlineStatus } from "@/lib/use-online-status";
 import {
 	FONT_SIZE_SCALE,
 	useFontSizeStore,
@@ -50,6 +51,7 @@ import type {
 
 export function HydrometryMapOverlay() {
 	const { data: snapshot, isLoading, isError, error } = useHydrometrySnapshot();
+	const isOnline = useOnlineStatus();
 	const isCompact = useIsCompactViewport();
 	const [measuredHudRect, setMeasuredHudRect] =
 		useState<HudExclusionRect | null>(null);
@@ -265,8 +267,21 @@ export function HydrometryMapOverlay() {
 		[partitioned.inBounds],
 	);
 
+	const showOfflineNotice = !isOnline || (isError && Boolean(snapshot));
+
 	return (
 		<>
+			{showOfflineNotice && (
+				<div
+					role="status"
+					data-testid="hydrometry-offline-notice"
+					className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 rounded-full border border-amber-600/50 bg-amber-500/20 px-3 py-1.5 text-center text-xs font-medium text-amber-950 shadow-sm dark:border-amber-400/60 dark:bg-amber-500/25 dark:text-amber-100"
+				>
+					{!isOnline
+						? "Sin conexión: mostrando los últimos datos guardados."
+						: "No se pudo actualizar: mostrando los últimos datos guardados."}
+				</div>
+			)}
 			{hydrometryVisible && (
 				<StationMarkersOverlay
 					stations={partitioned.inBounds}
@@ -350,7 +365,7 @@ export function HydrometryMapOverlay() {
 											errorMessage={
 												error instanceof Error ? error.message : null
 											}
-											lastSuccessfulSyncAt={null}
+											lastSuccessfulSyncAt={snapshot?.lastSuccessfulSyncAt ?? null}
 											onSelectStation={handleSelectStationFromLevels}
 											compact
 											visibleStationIds={visibleStationIds}
@@ -421,7 +436,7 @@ export function HydrometryMapOverlay() {
 					isLoading={isLoading}
 					isError={isError}
 					errorMessage={error instanceof Error ? error.message : null}
-					lastSuccessfulSyncAt={null}
+					lastSuccessfulSyncAt={snapshot?.lastSuccessfulSyncAt ?? null}
 					onSelectStation={handleSelectStation}
 					onBoundsChange={handleHudBoundsChange}
 					onExpandedChange={setIsPanelExpanded}

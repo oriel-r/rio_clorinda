@@ -144,3 +144,23 @@ export const hydrometrySyncRuns = sqliteTable(
 
 export type HydrometrySyncRunRow = typeof hydrometrySyncRuns.$inferSelect;
 export type NewHydrometrySyncRunRow = typeof hydrometrySyncRuns.$inferInsert;
+
+export const hydrometrySourceState = sqliteTable(
+	"hydrometry_source_state",
+	{
+		sourceId: text("source_id").primaryKey(),
+		lastAttemptAt: text("last_attempt_at"),
+		lastSuccessAt: text("last_success_at"),
+		consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+		nextAttemptAt: text("next_attempt_at"),
+		leaseOwner: text("lease_owner"),
+		leaseExpiresAt: text("lease_expires_at"),
+		updatedAt: text("updated_at").notNull(),
+	},
+	(table) => [index("hydrometry_source_state_next_attempt_idx").on(table.nextAttemptAt)],
+);
+
+export type HydrometrySourceStateRow =
+	typeof hydrometrySourceState.$inferSelect;
+export type NewHydrometrySourceStateRow =
+	typeof hydrometrySourceState.$inferInsert;

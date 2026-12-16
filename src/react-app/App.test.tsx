@@ -83,11 +83,6 @@ const mockState = vi.hoisted(() => {
 		void options;
 		return mapInstance;
 	});
-	const AttributionControlConstructor = vi.fn(function MockAttributionControl(
-		options: unknown,
-	) {
-		return { options };
-	});
 	const addProtocol = vi.fn();
 	const removeProtocol = vi.fn();
 	const setWorkerUrl = vi.fn();
@@ -98,7 +93,6 @@ const mockState = vi.hoisted(() => {
 		addedLayers,
 		mapInstance,
 		MapConstructor,
-		AttributionControlConstructor,
 		addProtocol,
 		removeProtocol,
 		setWorkerUrl,
@@ -114,13 +108,11 @@ const mockState = vi.hoisted(() => {
 vi.mock("maplibre-gl", () => ({
 	default: {
 		Map: mockState.MapConstructor,
-		AttributionControl: mockState.AttributionControlConstructor,
 		addProtocol: mockState.addProtocol,
 		removeProtocol: mockState.removeProtocol,
 		setWorkerUrl: mockState.setWorkerUrl,
 	},
 	Map: mockState.MapConstructor,
-	AttributionControl: mockState.AttributionControlConstructor,
 	addProtocol: mockState.addProtocol,
 	removeProtocol: mockState.removeProtocol,
 	setWorkerUrl: mockState.setWorkerUrl,
@@ -207,19 +199,12 @@ describe("MapView & App", () => {
 			[...CLORINDA_MAX_BOUNDS[1]],
 		]);
 		expect(options.attributionControl).toBe(false);
-
-		expect(mockState.AttributionControlConstructor).toHaveBeenCalledWith({
-			compact: true,
-		});
-		expect(mockState.mapInstance.addControl).toHaveBeenCalledWith(
-			expect.anything(),
-			"bottom-left",
-		);
+		expect(mockState.mapInstance.addControl).not.toHaveBeenCalled();
 
 		// The Capas control is labeled; every other floating control must be
 		// icon-only with no visible text labels.
 		const buttons = screen.getAllByRole("button");
-		expect(buttons).toHaveLength(6);
+		expect(buttons).toHaveLength(7);
 		const capasButton = screen.getByRole("button", { name: "Capas" });
 		expect(capasButton).toHaveTextContent("Capas");
 		for (const button of buttons) {
