@@ -180,21 +180,16 @@ describe("RiverLevelsPanel reference comparator", () => {
 		expect(hero.getAttribute("aria-label")).toContain("Viene subiendo");
 	});
 
-	it("keeps the hero and comparator visible on the Pilcomayo river tab", async () => {
+	it("hides the hero and comparator on the Pilcomayo river tab", async () => {
 		const user = userEvent.setup();
 		renderPanel(8.1);
 
 		await user.click(screen.getByRole("tab", { name: "Río Pilcomayo" }));
 
-		const hero = screen.getByTestId(
-			"hero-level-card-ina-puerto-pilcomayo-pna",
-		);
-		expect(hero).toBeInTheDocument();
-		expect(hero).toHaveTextContent("· Paraguay");
-		expect(screen.getByTestId("reference-comparator")).toBeInTheDocument();
-		expect(screen.getByTestId("reference-comparison")).toHaveTextContent(
-			"Faltan 1.12 m",
-		);
+		expect(
+			screen.queryByTestId("hero-level-card-ina-puerto-pilcomayo-pna"),
+		).not.toBeInTheDocument();
+		expect(screen.queryByTestId("reference-comparator")).not.toBeInTheDocument();
 	});
 
 	it("falls back to the labelled SAT gauge without computing a PNA delta", () => {

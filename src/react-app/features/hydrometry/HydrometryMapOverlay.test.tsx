@@ -791,10 +791,10 @@ describe("HydrometryMapOverlay & App integration", () => {
 			"data-state",
 			"inactive",
 		);
-		// Hero stays visible above the tabs regardless of the active river
+		// Hero is only shown on Río Paraguay tab
 		expect(
-			within(aside).getByTestId("hero-level-card-ina-puerto-pilcomayo-pna"),
-		).toBeInTheDocument();
+			within(aside).queryByTestId("hero-level-card-ina-puerto-pilcomayo-pna"),
+		).not.toBeInTheDocument();
 		expect(within(aside).queryAllByRole("listitem")).toHaveLength(0);
 		expect(within(aside).getByText("Misión La Paz")).toBeInTheDocument();
 		const misionCard = within(aside).getByTestId(
@@ -866,6 +866,37 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(
 			within(aside).queryByTestId("upstream-card-ina-mision-la-paz"),
 		).not.toBeInTheDocument();
+	});
+
+	it("shows a persistent Pilcomayo widget and hides hero on Pilcomayo tab", async () => {
+		const user = userEvent.setup();
+		renderWithMapConfig(null);
+
+		const aside = await screen.findByRole("complementary", {
+			name: "Niveles del río",
+		});
+		const widget = await screen.findByTestId("pilcomayo-level-widget");
+		expect(widget).toHaveTextContent("Río Pilcomayo");
+		expect(widget).toHaveTextContent("Misión La Paz");
+		expect(widget).toHaveTextContent("5.15 m");
+		expect(widget).toHaveTextContent("13 dic · 09:00");
+
+		expect(
+			within(aside).getByTestId("hero-level-card-ina-puerto-pilcomayo-pna"),
+		).toBeInTheDocument();
+
+		await user.click(within(aside).getByRole("tab", { name: "Río Pilcomayo" }));
+
+		expect(
+			within(aside).queryByTestId("hero-level-card-ina-puerto-pilcomayo-pna"),
+		).not.toBeInTheDocument();
+		expect(
+			within(aside).queryByTestId("reference-comparator"),
+		).not.toBeInTheDocument();
+		expect(screen.getByTestId("pilcomayo-level-widget")).toBeInTheDocument();
+		expect(screen.getByTestId("pilcomayo-level-widget")).toHaveTextContent(
+			"5.15 m",
+		);
 	});
 
 	it("shows 1-point and flat 7-day trends as dates without NaN and supports window resize fallback", async () => {

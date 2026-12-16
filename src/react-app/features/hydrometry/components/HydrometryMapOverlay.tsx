@@ -21,6 +21,7 @@ import {
 	RiverLevelsList,
 	RiverLevelsPanel,
 } from "@/features/hydrometry/components/RiverLevelsPanel";
+import { PilcomayoLevelWidget } from "@/features/hydrometry/components/PilcomayoLevelWidget";
 import {
 	DEFAULT_EDGE_CLAMP_PADDING,
 	DEFAULT_HORIZONTAL_EDGE_MIN_GAP,
@@ -35,6 +36,10 @@ import {
 	HYDROMETRY_LAYER_ID,
 	stationsToFeatureCollection,
 } from "@/features/hydrometry/hydrometry.layers";
+import {
+	buildRiverLevelRows,
+	getUpstreamRow,
+} from "@/features/hydrometry/river-levels";
 import { useHydrometrySnapshot } from "@/features/hydrometry/use-hydrometry-snapshot";
 import { useMapStore, useMapLayerVisibilityStore } from "@/features/map";
 import { useMarkerPlacementStore } from "@/features/markers";
@@ -267,6 +272,26 @@ export function HydrometryMapOverlay() {
 		[partitioned.inBounds],
 	);
 
+	const pilcomayoRow = useMemo(() => {
+		const sections = buildRiverLevelRows({
+			stations,
+			upstreamTrends: snapshot?.upstreamTrends ?? [],
+			visibleStationIds: null,
+		});
+		const pilcomayoSection = sections.find(
+			(section) => section.river === "pilcomayo",
+		);
+		if (!pilcomayoSection) {
+			return null;
+		}
+		return (
+			getUpstreamRow(pilcomayoSection) ??
+			pilcomayoSection.rows.find((row) => row.station.reading !== null) ??
+			pilcomayoSection.rows[0] ??
+			null
+		);
+	}, [snapshot?.upstreamTrends, stations]);
+
 	const showOfflineNotice = !isOnline || (isError && Boolean(snapshot));
 
 	return (
@@ -298,6 +323,15 @@ export function HydrometryMapOverlay() {
 					indicators={partitioned.outOfBounds}
 					selectedStationId={selectedStationId}
 					onSelectStation={handleSelectStation}
+				/>
+			)}
+
+			{hydrometryVisible && (
+				<PilcomayoLevelWidget
+					row={pilcomayoRow}
+					isLoading={isLoading}
+					compact={isCompact}
+					onSelectStation={handleSelectStationFromLevels}
 				/>
 			)}
 
