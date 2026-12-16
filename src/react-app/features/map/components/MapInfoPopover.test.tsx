@@ -17,9 +17,10 @@ describe("MapInfoPopover", () => {
 
 		expect(await screen.findByText("Información")).toBeInTheDocument();
 
-		expect(
-			screen.getByRole("link", { name: "Protomaps" }),
-		).toHaveAttribute("href", "https://protomaps.com");
+		expect(screen.getByRole("link", { name: "Protomaps" })).toHaveAttribute(
+			"href",
+			"https://protomaps.com",
+		);
 		expect(
 			screen.getByRole("link", { name: "OpenStreetMap" }),
 		).toHaveAttribute("href", "https://openstreetmap.org/copyright");
@@ -28,22 +29,18 @@ describe("MapInfoPopover", () => {
 			screen.getByText("Datos comunitarios y no oficiales"),
 		).toBeInTheDocument();
 		expect(
-			screen.getByText(
-				/no es una fuente oficial ni debe tomarse como referencia principal/i,
-			),
+			screen.getByText(/referencia complementaria/i),
 		).toBeInTheDocument();
+		expect(screen.getByText("Hecho por Oriel")).toBeInTheDocument();
 
-		expect(screen.getByRole("link", { name: /Instagram/ })).toHaveAttribute(
-			"href",
-			"https://instagram.com/oriel.r",
-		);
-		expect(screen.getByRole("link", { name: /Sitio web/ })).toHaveAttribute(
-			"href",
-			"https://oriel.is-a.dev",
-		);
-		expect(screen.getByRole("link", { name: /WhatsApp/ })).toHaveAttribute(
-			"href",
-			"https://wa.me/543718446327",
-		);
+		expect(
+			screen.getByRole("link", { name: "Instagram de Oriel" }),
+		).toHaveAttribute("href", "https://instagram.com/oriel.r");
+		expect(
+			screen.getByRole("link", { name: "Sitio web de Oriel" }),
+		).toHaveAttribute("href", "https://oriel.is-a.dev");
+		expect(
+			screen.getByRole("link", { name: "WhatsApp de Oriel" }),
+		).toHaveAttribute("href", "https://wa.me/543718446327");
 	});
 });
