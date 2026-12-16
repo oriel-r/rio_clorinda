@@ -38,7 +38,7 @@ import {
 } from "@/features/hydrometry/hydrometry.layers";
 import {
 	buildRiverLevelRows,
-	selectHeroStation,
+	HERO_STATION_ID,
 } from "@/features/hydrometry/river-levels";
 import { useHydrometrySnapshot } from "@/features/hydrometry/use-hydrometry-snapshot";
 import { useMapStore, useMapLayerVisibilityStore } from "@/features/map";
@@ -273,10 +273,6 @@ export function HydrometryMapOverlay() {
 	);
 
 	const puertoPilcomayoRow = useMemo(() => {
-		const hero = selectHeroStation(stations);
-		if (!hero) {
-			return null;
-		}
 		const sections = buildRiverLevelRows({
 			stations,
 			upstreamTrends: snapshot?.upstreamTrends ?? [],
@@ -285,7 +281,7 @@ export function HydrometryMapOverlay() {
 		return (
 			sections
 				.flatMap((section) => section.rows)
-				.find((row) => row.station.id === hero.station.id) ?? null
+				.find((row) => row.station.id === HERO_STATION_ID) ?? null
 		);
 	}, [snapshot?.upstreamTrends, stations]);
 
