@@ -25,3 +25,7 @@
 # domain (production sets this). When unset, images are served through the
 # Worker proxy route instead.
 # MEDIA_PUBLIC_BASE_URL="https://media.clorindaenalerta.com"
+#
+# Optional: Google Cloud Vision API key used by SafeSearch image moderation.
+# Without it, photo reports are approved inline and never quarantined.
+# GOOGLE_VISION_API_KEY="change-me"

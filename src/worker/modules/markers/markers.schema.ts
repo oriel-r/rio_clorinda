@@ -6,7 +6,11 @@ import {
 	text,
 } from "drizzle-orm/sqlite-core";
 import { ALLOWED_IMAGE_CONTENT_TYPES } from "../../../shared/media";
-import type { MarkerStatus, MarkerType } from "../../../shared/markers";
+import type {
+	MarkerModerationStatus,
+	MarkerStatus,
+	MarkerType,
+} from "../../../shared/markers";
 
 export const markers = sqliteTable(
 	"markers",
@@ -14,6 +18,11 @@ export const markers = sqliteTable(
 		id: text("id").primaryKey(),
 		type: text("type").$type<MarkerType>().notNull().default("sin-clasificar"),
 		status: text("status").$type<MarkerStatus>().notNull().default("active"),
+		moderationStatus: text("moderation_status")
+			.$type<MarkerModerationStatus>()
+			.notNull()
+			.default("approved"),
+		moderatedAt: text("moderated_at"),
 		description: text("description"),
 		lng: real("lng").notNull(),
 		lat: real("lat").notNull(),
@@ -22,7 +31,13 @@ export const markers = sqliteTable(
 		createdBySessionHash: text("created_by_session_hash"),
 		deletedAt: text("deleted_at"),
 	},
-	(table) => [index("markers_deleted_at_idx").on(table.deletedAt)],
+	(table) => [
+		index("markers_deleted_at_idx").on(table.deletedAt),
+		index("markers_moderation_status_created_idx").on(
+			table.moderationStatus,
+			table.createdAt,
+		),
+	],
 );
 
 export type Marker = typeof markers.$inferSelect;

@@ -30,6 +30,9 @@ export function useMarkers() {
 		queryKey: MARKERS_QUERY_KEY,
 		queryFn: ({ signal }) => listMarkers(signal),
 		select: (data) => data.markers,
+		// Photos under review keep the creator polling until they show up or get purged.
+		refetchInterval: (query) =>
+			(query.state.data?.pendingModerationCount ?? 0) > 0 ? 5000 : false,
 	});
 }
 
@@ -187,9 +190,17 @@ export function useCreateMarker() {
 			});
 		},
 		onSuccess: (created) => {
+			if (created.moderationStatus === "pending") {
+				// Hidden until approved: refetch so the pending counter starts polling.
+				void queryClient.invalidateQueries({ queryKey: MARKERS_QUERY_KEY });
+				return;
+			}
 			queryClient.setQueryData<MarkerListResponse>(
 				MARKERS_QUERY_KEY,
-				(current) => ({ markers: [...(current?.markers ?? []), created] }),
+				(current) => ({
+					markers: [...(current?.markers ?? []), created],
+					pendingModerationCount: current?.pendingModerationCount ?? 0,
+				}),
 			);
 		},
 	});
@@ -224,6 +235,7 @@ export function useMoveMarker() {
 					markers: (current?.markers ?? []).map((marker) =>
 						marker.id === id ? { ...marker, ...position } : marker,
 					),
+					pendingModerationCount: current?.pendingModerationCount ?? 0,
 				}),
 			);
 			return { previous };
@@ -253,6 +265,7 @@ export function useUpdateMarkerStatus() {
 					markers: (current?.markers ?? []).map((marker) =>
 						marker.id === id ? { ...marker, status } : marker,
 					),
+					pendingModerationCount: current?.pendingModerationCount ?? 0,
 				}),
 			);
 			return { previous };
@@ -283,6 +296,7 @@ export function useDeleteMarker() {
 					markers: (current?.markers ?? []).filter(
 						(marker) => marker.id !== id,
 					),
+					pendingModerationCount: current?.pendingModerationCount ?? 0,
 				}),
 			);
 			return { previous };

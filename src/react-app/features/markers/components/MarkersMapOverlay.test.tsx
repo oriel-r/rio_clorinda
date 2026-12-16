@@ -195,7 +195,7 @@ beforeEach(() => {
 		configurable: true,
 		value: vi.fn(() => {}),
 	});
-	vi.mocked(listMarkers).mockResolvedValue({ markers: [] });
+	vi.mocked(listMarkers).mockResolvedValue({ markers: [], pendingModerationCount: 0 });
 	vi.mocked(requestPresignedUploads).mockResolvedValue({
 		uploads: [
 			{
@@ -212,6 +212,7 @@ beforeEach(() => {
 		id: CREATED_MARKER_ID,
 		type: input.type,
 		status: "active",
+		moderationStatus: "approved",
 		description: input.description ?? null,
 		lng: input.lng,
 		lat: input.lat,
@@ -223,6 +224,7 @@ beforeEach(() => {
 		id,
 		type: "calle-inundada",
 		status: "active",
+		moderationStatus: "approved",
 		description: null,
 		lng: position.lng,
 		lat: position.lat,
@@ -239,6 +241,7 @@ beforeEach(() => {
 		id,
 		type: "calle-inundada",
 		status,
+		moderationStatus: "approved",
 		description: null,
 		lng: -57.7,
 		lat: -25.28,
@@ -355,6 +358,37 @@ describe("MarkersMapOverlay typed draft creation", () => {
 				properties: { markerId: CREATED_MARKER_ID },
 			});
 		});
+		expect(useMarkerPlacementStore.getState().isPlacing).toBe(false);
+		expect(useMarkerPlacementStore.getState().draft).toBeNull();
+	});
+
+	it("announces pending moderation instead of opening the marker drawer", async () => {
+		mockGeolocationSuccess(USER_POSITION);
+		vi.mocked(createMarker).mockResolvedValueOnce({
+			id: CREATED_MARKER_ID,
+			type: "calle-inundada",
+			status: "active",
+			moderationStatus: "pending",
+			description: null,
+			lng: USER_POSITION.lng,
+			lat: USER_POSITION.lat,
+			createdAt: "2026-12-14T00:00:00.000Z",
+			updatedAt: "2026-12-14T00:00:00.000Z",
+			images: [],
+		});
+		renderOverlay();
+		const user = await startPlacingAndPickType(/Calle inundada/);
+
+		await waitFor(() => {
+			expect(useMarkerPlacementStore.getState().draft?.position).toEqual(
+				USER_POSITION,
+			);
+		});
+
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+
+		expect(await screen.findByText(/en verificación/)).toBeInTheDocument();
+		expect(useMapStore.getState().selectedFeature).toBeNull();
 		expect(useMarkerPlacementStore.getState().isPlacing).toBe(false);
 		expect(useMarkerPlacementStore.getState().draft).toBeNull();
 	});
@@ -491,6 +525,7 @@ describe("MarkersMapOverlay typed draft creation", () => {
 				id: CREATED_MARKER_ID,
 				type: input.type,
 				status: "active",
+				moderationStatus: "approved",
 				description: input.description ?? null,
 				lng: input.lng,
 				lat: input.lat,
@@ -586,11 +621,13 @@ describe("MarkersMapOverlay typed draft creation", () => {
 
 	it("excludes markers of hidden types from the GeoJSON layer data", async () => {
 		vi.mocked(listMarkers).mockResolvedValue({
+			pendingModerationCount: 0,
 			markers: [
 				{
 					id: CREATED_MARKER_ID,
 					type: "calle-inundada",
 					status: "active",
+					moderationStatus: "approved",
 					description: null,
 					lng: -57.7,
 					lat: -25.28,
@@ -602,6 +639,7 @@ describe("MarkersMapOverlay typed draft creation", () => {
 					id: "arbol-marker-id",
 					type: "arbol-caido",
 					status: "active",
+					moderationStatus: "approved",
 					description: null,
 					lng: -57.72,
 					lat: -25.3,
@@ -640,11 +678,13 @@ describe("MarkersMapOverlay typed draft creation", () => {
 
 	it("clears the selected marker when its type becomes hidden", async () => {
 		vi.mocked(listMarkers).mockResolvedValue({
+			pendingModerationCount: 0,
 			markers: [
 				{
 					id: CREATED_MARKER_ID,
 					type: "calle-inundada",
 					status: "active",
+					moderationStatus: "approved",
 					description: null,
 					lng: -57.7,
 					lat: -25.28,

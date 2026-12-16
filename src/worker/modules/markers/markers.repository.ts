@@ -1,6 +1,7 @@
-import { and, asc, count, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, lt } from "drizzle-orm";
 import type {
 	CreateMarkerBody,
+	MarkerModerationStatus,
 	UpdateMarkerBody,
 } from "../../../shared/markers";
 import type { Database } from "../../platform/cloudflare/db";
@@ -24,17 +25,24 @@ export interface PreparedMarkerImage {
 	sortOrder: number;
 }
 
+export interface ModerationMarkerRecord {
+	marker: Marker;
+	images: MarkerImage[];
+}
+
 export function createMarkersRepository(options: MarkersRepositoryOptions) {
 	const { db } = options;
 	const now = options.now ?? (() => new Date());
 	const isActive = isNull(markers.deletedAt);
+	const isApproved = eq(markers.moderationStatus, "approved");
+	const isPending = and(isActive, eq(markers.moderationStatus, "pending"));
 
 	return {
 		async listActive(): Promise<Marker[]> {
 			return db
 				.select()
 				.from(markers)
-				.where(isActive)
+				.where(and(isActive, isApproved))
 				.orderBy(asc(markers.createdAt), asc(markers.id));
 		},
 		async listImagesForMarkers(
@@ -65,7 +73,8 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 					and(
 						eq(markerImages.id, imageId),
 						eq(markerImages.markerId, markerId),
-						isNull(markers.deletedAt),
+						isActive,
+						isApproved,
 					),
 				)
 				.limit(1);
@@ -91,12 +100,15 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 			markerId: string,
 			images: PreparedMarkerImage[] = [],
 			ownerSessionHash: string | null = null,
+			moderationStatus: MarkerModerationStatus = "approved",
 		): Promise<{ marker: Marker; images: MarkerImage[] }> {
 			const timestamp = now().toISOString();
 			const marker: Marker = {
 				id: markerId,
 				type: input.type,
 				status: "active",
+				moderationStatus,
+				moderatedAt: moderationStatus === "approved" ? timestamp : null,
 				description: input.description ?? null,
 				lng: input.lng,
 				lat: input.lat,
@@ -143,6 +155,101 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 				.where(and(eq(markers.id, id), isActive))
 				.returning({ id: markers.id });
 			return rows.length > 0;
+		},
+		async countPendingForSession(sessionHash: string): Promise<number> {
+			const [row] = await db
+				.select({ total: count() })
+				.from(markers)
+				.where(
+					and(isPending, eq(markers.createdBySessionHash, sessionHash)),
+				);
+			return row?.total ?? 0;
+		},
+		async findForModeration(
+			markerId: string,
+		): Promise<ModerationMarkerRecord | null> {
+			const [marker] = await db
+				.select()
+				.from(markers)
+				.where(and(eq(markers.id, markerId), isPending))
+				.limit(1);
+			if (!marker) {
+				return null;
+			}
+			const images = await db
+				.select()
+				.from(markerImages)
+				.where(eq(markerImages.markerId, markerId))
+				.orderBy(
+					asc(markerImages.sortOrder),
+					asc(markerImages.id),
+				);
+			return { marker, images };
+		},
+		async listPendingModerationBefore(
+			createdBefore: string,
+			limit: number,
+		): Promise<Marker[]> {
+			return db
+				.select()
+				.from(markers)
+				.where(and(isPending, lt(markers.createdAt, createdBefore)))
+				.orderBy(asc(markers.createdAt), asc(markers.id))
+				.limit(limit);
+		},
+		async approveModeration(
+			markerId: string,
+			images: Array<{ id: string; key: string }>,
+			moderatedAt: string,
+		): Promise<void> {
+			const statements = [
+				...images.map((image) =>
+					db
+						.update(markerImages)
+						.set({ key: image.key })
+						.where(eq(markerImages.id, image.id)),
+				),
+				db
+					.update(markers)
+					.set({ moderationStatus: "approved", moderatedAt })
+					.where(
+						and(
+							eq(markers.id, markerId),
+							isActive,
+							eq(markers.moderationStatus, "pending"),
+						),
+					),
+			];
+			await db.batch(
+				statements as [
+					(typeof statements)[number],
+					...(typeof statements)[number][],
+				],
+			);
+		},
+		async purgePendingMarker(markerId: string): Promise<void> {
+			const pendingMarker = db
+				.select({ id: markers.id })
+				.from(markers)
+				.where(
+					and(
+						eq(markers.id, markerId),
+						eq(markers.moderationStatus, "pending"),
+					),
+				);
+			await db.batch([
+				db
+					.delete(markerImages)
+					.where(inArray(markerImages.markerId, pendingMarker)),
+				db
+					.delete(markers)
+					.where(
+						and(
+							eq(markers.id, markerId),
+							eq(markers.moderationStatus, "pending"),
+						),
+					),
+			]);
 		},
 	};
 }

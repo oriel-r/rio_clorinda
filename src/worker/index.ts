@@ -3,10 +3,16 @@ import { createActorModule } from "./core/actor";
 import { registerErrorHandlers } from "./core/setup/app.errors";
 import { applyMiddlewares } from "./core/setup/app.middlewares";
 import { registerRoutes } from "./core/setup/app.router";
-import type { AppEnv } from "./core/types/env";
+import type { AppEnv, WorkerBindings } from "./core/types/env";
 import { createHydrometryModule } from "./modules/hydrometry/hydrometry.module";
-import { createDb } from "./platform/cloudflare/db";
+import {
+	createMarkersModule,
+	type MarkersModule,
+} from "./modules/markers/markers.module";
+import { isMarkerModerationMessage } from "./modules/markers/markers.moderation";
+import { createDb, type Database } from "./platform/cloudflare/db";
 import { createLogger } from "./platform/cloudflare/logger";
+import { createR2MediaStorage } from "./platform/cloudflare/r2-storage";
 
 const app = new Hono<AppEnv>();
 
@@ -15,8 +21,27 @@ registerRoutes(app);
 registerErrorHandlers(app);
 
 const cronLogger = createLogger(["hydrometry", "cron"]);
+const moderationLogger = createLogger(["markers", "moderation"]);
 
 export type { AppType } from "./core/setup/app.router";
+
+function createModerationModule(
+	env: WorkerBindings,
+	db: Database,
+): MarkersModule {
+	return createMarkersModule({
+		db,
+		storage: createR2MediaStorage(env.MEDIA),
+		visionApiKey: env.GOOGLE_VISION_API_KEY,
+		moderationQueue: env.IMAGE_MODERATION_QUEUE
+			? {
+					send: async (message) => {
+						await env.IMAGE_MODERATION_QUEUE.send(message);
+					},
+				}
+			: null,
+	});
+}
 
 const worker = {
 	fetch: app.fetch,
@@ -28,6 +53,22 @@ const worker = {
 		const db = createDb(env.DB);
 		const hydrometry = createHydrometryModule({ db });
 		const cleanupPromise = createActorModule({ db }).cleanup();
+		const moderationPromise = createModerationModule(env, db)
+			.sweepPendingModeration()
+			.then((result) => {
+				if (result.requeued === 0 && result.purged === 0) {
+					return;
+				}
+				moderationLogger.info("Pending marker moderation swept", {
+					requeued: result.requeued,
+					purged: result.purged,
+				});
+			})
+			.catch((error) => {
+				moderationLogger.error("Pending marker moderation sweep failed", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
 		const syncPromise = hydrometry
 			.syncLatestData("cron")
 			.then((result) => {
@@ -50,8 +91,42 @@ const worker = {
 
 		ctx.waitUntil(syncPromise);
 		ctx.waitUntil(cleanupPromise);
+		ctx.waitUntil(moderationPromise);
 		await syncPromise;
 		await cleanupPromise;
+		await moderationPromise;
+	},
+	async queue(batch: MessageBatch, env: Env): Promise<void> {
+		const moderation = createModerationModule(env, createDb(env.DB));
+		let failed = 0;
+		for (const message of batch.messages) {
+			if (!isMarkerModerationMessage(message.body)) {
+				moderationLogger.warn("Skipping unknown marker moderation message", {
+					messageId: message.id,
+				});
+				continue;
+			}
+			try {
+				const outcome = await moderation.moderatePendingMarker(
+					message.body.markerId,
+				);
+				moderationLogger.info("Marker moderation finished", {
+					markerId: message.body.markerId,
+					outcome,
+				});
+			} catch (error) {
+				failed += 1;
+				// Approved markers are idempotent, so retrying the whole batch is safe.
+				moderationLogger.error("Marker moderation attempt failed", {
+					markerId: message.body.markerId,
+					attempts: message.attempts,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+		}
+		if (failed > 0) {
+			throw new Error(`Marker moderation failed for ${failed} message(s)`);
+		}
 	},
 } satisfies ExportedHandler<Env>;
 

@@ -10,6 +10,7 @@ import {
 	type CreateMarkerBody,
 	isHazardMarkerType,
 	MAX_ACTIVE_MARKERS,
+	type MarkerListResponse,
 	type MarkerResponse,
 	type UpdateMarkerBody,
 } from "../../../shared/markers";
@@ -52,6 +53,8 @@ export interface MarkersServiceOptions {
 	storage: MediaStorage;
 	publicMediaBaseUrl?: string;
 	generateId?: () => string;
+	/** When true, markers with photos stay hidden until the moderation worker approves them. */
+	moderationEnabled?: boolean;
 }
 
 export function resolveMarkerImageUrl(
@@ -84,16 +87,21 @@ function toResponse(
 	images: MarkerImage[],
 	publicMediaBaseUrl?: string,
 ): MarkerResponse {
+	const isPending = marker.moderationStatus === "pending";
 	return {
 		id: marker.id,
 		type: marker.type,
 		status: marker.status,
+		moderationStatus: marker.moderationStatus,
 		description: marker.description,
 		lng: marker.lng,
 		lat: marker.lat,
 		createdAt: marker.createdAt,
 		updatedAt: marker.updatedAt,
-		images: images.map((image) => toImageResponse(image, publicMediaBaseUrl)),
+		// Hidden markers must not expose photo keys before approval.
+		images: isPending
+			? []
+			: images.map((image) => toImageResponse(image, publicMediaBaseUrl)),
 	};
 }
 
@@ -206,8 +214,11 @@ export function createMarkersService(
 	}
 
 	return {
-		async list(): Promise<MarkerResponse[]> {
-			const rows = await repository.listActive();
+		async list(actorSessionHash: string): Promise<MarkerListResponse> {
+			const [rows, pendingModerationCount] = await Promise.all([
+				repository.listActive(),
+				repository.countPendingForSession(actorSessionHash),
+			]);
 			const images = await repository.listImagesForMarkers(
 				rows.map((marker) => marker.id),
 			);
@@ -217,13 +228,16 @@ export function createMarkersService(
 				existing.push(image);
 				imagesByMarkerId.set(image.markerId, existing);
 			}
-			return rows.map((marker) =>
-				toResponse(
-					marker,
-					imagesByMarkerId.get(marker.id) ?? [],
-					publicMediaBaseUrl,
+			return {
+				markers: rows.map((marker) =>
+					toResponse(
+						marker,
+						imagesByMarkerId.get(marker.id) ?? [],
+						publicMediaBaseUrl,
+					),
 				),
-			);
+				pendingModerationCount,
+			};
 		},
 		async create(
 			input: CreateMarkerBody,
@@ -234,20 +248,27 @@ export function createMarkersService(
 			}
 			const markerId = generateId();
 			const { prepared } = await prepareImages(markerId, input);
-			await copyPendingImages(prepared);
+			const moderationPending =
+				options.moderationEnabled === true && prepared.length > 0;
+			if (!moderationPending) {
+				await copyPendingImages(prepared);
+			}
 			const { marker, images } = await repository.create(
 				input,
 				markerId,
 				prepared.map((image) => ({
 					id: image.id,
-					key: image.key,
+					key: moderationPending ? image.pendingKey : image.key,
 					contentType: image.contentType,
 					sizeBytes: image.sizeBytes,
 					sortOrder: image.sortOrder,
 				})),
 				ownerSessionHash,
+				moderationPending ? "pending" : "approved",
 			);
-			await deletePendingImages(prepared);
+			if (!moderationPending) {
+				await deletePendingImages(prepared);
+			}
 			return toResponse(marker, images, publicMediaBaseUrl);
 		},
 		async update(

@@ -58,6 +58,24 @@
 			}
 		}
 	],
+	"queues": {
+		"producers": [
+			{
+				"binding": "IMAGE_MODERATION_QUEUE",
+				"queue": "rio-clorinda-image-moderation"
+			}
+		],
+		"consumers": [
+			{
+				"queue": "rio-clorinda-image-moderation",
+				"max_batch_size": 5,
+				"max_batch_timeout": 5,
+				"max_retries": 5,
+				"max_concurrency": 2,
+				"dead_letter_queue": "rio-clorinda-image-moderation-dlq"
+			}
+		]
+	},
 	"triggers": {
 		"crons": ["0 * * * *"]
 	}

@@ -20,8 +20,10 @@ import {
 	recordActorActivity,
 } from "../../core/middlewares/report-guard";
 import { validate } from "../../core/middlewares/validate";
+import { createLogger } from "../../platform/cloudflare/logger";
 import { MARKER_IMAGE_CACHE_CONTROL } from "../../platform/cloudflare/r2-storage";
 import type { AppEnv } from "../../core/types/env";
+import { MARKER_MODERATION_MESSAGE_KIND } from "./markers.moderation";
 import {
 	InvalidMarkerImageError,
 	InvalidMarkerStatusError,
@@ -29,10 +31,14 @@ import {
 	MarkerNotOwnedError,
 } from "./markers.service";
 
+const markersLogger = createLogger(["api", "markers"]);
+
 export const markersRouter = new Hono<AppEnv>()
 	.get("/markers", async (c) => {
-		const markers = await c.get("services").markers.list();
-		return c.json<MarkerListResponse>({ markers });
+		const response = await c
+			.get("services")
+			.markers.list(c.get("actor").sessionHash);
+		return c.json<MarkerListResponse>(response);
 	})
 	.post(
 		"/markers/preflight",
@@ -93,6 +99,29 @@ export const markersRouter = new Hono<AppEnv>()
 					.get("services")
 					.markers.create(c.req.valid("json"), c.get("actor").sessionHash);
 				await recordActorActivity(c, "marker_insert");
+				if (marker.moderationStatus === "pending") {
+					const queue = c.env.IMAGE_MODERATION_QUEUE;
+					if (!queue) {
+						markersLogger.warn(
+							"Marker awaiting moderation without a queue binding",
+							{ markerId: marker.id },
+						);
+					} else {
+						try {
+							await queue.send({
+								kind: MARKER_MODERATION_MESSAGE_KIND,
+								markerId: marker.id,
+							});
+						} catch (cause) {
+							// The hourly sweep re-enqueues stale pending markers.
+							markersLogger.warn("Failed to enqueue marker moderation", {
+								markerId: marker.id,
+								error:
+									cause instanceof Error ? cause.message : String(cause),
+							});
+						}
+					}
+				}
 				return c.json<MarkerResponse>(marker, 201);
 			} catch (cause) {
 				if (cause instanceof MarkerLimitReachedError) {

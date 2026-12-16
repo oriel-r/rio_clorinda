@@ -1,6 +1,7 @@
 import { Marker } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import IconAddLocation from "~icons/material-symbols/add-location-rounded";
+import IconClose from "~icons/material-symbols/close-rounded";
 import { Button } from "@/components/ui/button";
 import { useMapLayerVisibilityStore, useMapStore } from "@/features/map";
 import {
@@ -53,6 +54,7 @@ export function MarkersMapOverlay() {
 		string | null
 	>(null);
 	const [turnstileAttempt, setTurnstileAttempt] = useState(0);
+	const [moderationNotice, setModerationNotice] = useState<string | null>(null);
 	const pendingSaveRef = useRef<{
 		description: string;
 		photos: File[];
@@ -145,6 +147,7 @@ export function MarkersMapOverlay() {
 				id: DRAFT_MARKER_ID,
 				type: draft.type,
 				status: "active",
+				moderationStatus: "approved",
 				description: null,
 				lng: draft.position.lng,
 				lat: draft.position.lat,
@@ -191,6 +194,14 @@ export function MarkersMapOverlay() {
 			),
 		);
 	}, [displayedMarkers, markerTypeVisibility, updateGeoJsonData]);
+
+	useEffect(() => {
+		if (!moderationNotice) {
+			return;
+		}
+		const timer = setTimeout(() => setModerationNotice(null), 12_000);
+		return () => clearTimeout(timer);
+	}, [moderationNotice]);
 
 	useEffect(() => {
 		if (!isPlacing) {
@@ -280,6 +291,12 @@ export function MarkersMapOverlay() {
 						setTurnstileAttempt(0);
 						clearDraft();
 						setMarkerTypeVisible(created.type, true);
+						if (created.moderationStatus === "pending") {
+							setModerationNotice(
+								"Tu reporte con fotos está en verificación. Va a aparecer en el mapa apenas lo aprobemos.",
+							);
+							return;
+						}
 						setSelectedFeature({
 							layerId: MARKERS_LAYER_ID,
 							mapLayerId: MARKERS_CIRCLE_LAYER_ID,
@@ -422,6 +439,26 @@ export function MarkersMapOverlay() {
 
 	return (
 		<>
+			{moderationNotice && (
+				<div className="pointer-events-none absolute inset-x-3 top-3 z-40 flex justify-center">
+					<div
+						role="status"
+						className="pointer-events-auto flex w-full max-w-md items-start gap-2 rounded-2xl border border-border bg-popover p-3 text-sm text-popover-foreground shadow-xl"
+					>
+						<p className="min-w-0 flex-1">{moderationNotice}</p>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							aria-label="Cerrar aviso"
+							onClick={() => setModerationNotice(null)}
+							className="size-9 shrink-0 touch-manipulation rounded-lg"
+						>
+							<IconClose className="size-4" aria-hidden="true" />
+						</Button>
+					</div>
+				</div>
+			)}
 			{!isCompact && !isPlacing && (
 				<div className="absolute bottom-4 left-4 z-20">
 					<Button

@@ -13,10 +13,12 @@ import {
 } from "@/lib/api";
 import {
 	CaptchaRequiredError,
+	MARKERS_QUERY_KEY,
 	useCreateMarker,
 	useUpdateMarkerStatus,
 	WriteLimitError,
 } from "./use-markers";
+import type { MarkerListResponse } from "../../../shared/markers";
 
 vi.mock("@/lib/api", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/api")>();
@@ -39,6 +41,7 @@ const CREATED = {
 	id: "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f61",
 	type: "calle-inundada" as const,
 	status: "active" as const,
+	moderationStatus: "approved" as const,
 	description: null,
 	lng: -57.71,
 	lat: -25.29,
@@ -325,6 +328,7 @@ describe("useUpdateMarkerStatus", () => {
 		vi.mocked(updateMarkerStatus).mockResolvedValue({
 			...CREATED,
 			status: "resolved",
+			moderationStatus: "approved",
 		});
 		const queryClient = new QueryClient({
 			defaultOptions: {
@@ -345,5 +349,47 @@ describe("useUpdateMarkerStatus", () => {
 
 		expect(updateMarkerStatus).toHaveBeenCalledWith(CREATED.id, "resolved");
 		expect(result.current.data?.status).toBe("resolved");
+	});
+});
+
+describe("useCreateMarker moderation", () => {
+	function renderCreateMarkerWithCache() {
+		const queryClient = new QueryClient({
+			defaultOptions: {
+				queries: { retry: false },
+				mutations: { retry: false },
+			},
+		});
+		queryClient.setQueryData<MarkerListResponse>(MARKERS_QUERY_KEY, {
+			markers: [],
+			pendingModerationCount: 0,
+		});
+		const wrapper = ({ children }: { children: ReactNode }) =>
+			createElement(QueryClientProvider, { client: queryClient }, children);
+		return {
+			queryClient,
+			...renderHook(() => useCreateMarker(), { wrapper }),
+		};
+	}
+
+	it("keeps markers pending moderation out of the map cache", async () => {
+		vi.mocked(createMarker).mockResolvedValue({
+			...CREATED,
+			moderationStatus: "pending",
+		});
+		const { queryClient, result } = renderCreateMarkerWithCache();
+
+		await result.current.mutateAsync({
+			lng: -57.71,
+			lat: -25.29,
+			type: "calle-inundada",
+			description: undefined,
+			photos: [],
+		});
+
+		expect(queryClient.getQueryData(MARKERS_QUERY_KEY)).toEqual({
+			markers: [],
+			pendingModerationCount: 0,
+		});
 	});
 });

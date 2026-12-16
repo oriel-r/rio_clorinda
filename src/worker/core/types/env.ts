@@ -19,7 +19,14 @@ export interface ActorBindings {
 	OPERATOR_TOKEN?: string;
 }
 
-export type WorkerBindings = Env & MediaBindings & ActorBindings;
+export interface ModerationBindings {
+	GOOGLE_VISION_API_KEY?: string;
+}
+
+export type WorkerBindings = Env &
+	MediaBindings &
+	ActorBindings &
+	ModerationBindings;
 
 /** Anonymous returning-visitor identity derived from the signed cookie. Hashes only; never raw IP. */
 export interface ActorContext {
