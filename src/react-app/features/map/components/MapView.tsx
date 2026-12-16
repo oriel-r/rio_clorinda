@@ -1,5 +1,4 @@
 import {
-	AttributionControl,
 	Map as MapLibreMapInstance,
 	type MapLibreMap,
 	type MapMouseEvent,
@@ -13,6 +12,7 @@ import {
 	resolveBasemapFlavor,
 } from "@/features/map/basemap-style";
 import { MapControls } from "@/features/map/components/MapControls";
+import { MapInfoPopover } from "@/features/map/components/MapInfoPopover";
 import {
 	createTrackedCustomLayerIds,
 	getInteractiveSubLayerMap,
@@ -339,11 +339,6 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 				: {}),
 		});
 
-		map.addControl(
-			new AttributionControl({ compact: true }),
-			"bottom-left",
-		);
-
 		const handleStyleLoad = () => {
 			styleLoadedRef.current = true;
 			trackedLayersRef.current = createTrackedCustomLayerIds();
@@ -583,6 +578,7 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 				onResetNorth={handleResetNorth}
 				onRecenter={handleRecenter}
 			/>
+			<MapInfoPopover />
 		</div>
 	);
 }

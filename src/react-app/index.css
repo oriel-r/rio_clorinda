@@ -149,42 +149,6 @@
 	font-size: 150%;
 }
 
-.maplibregl-ctrl-bottom-left {
-	bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
-	left: max(0.75rem, env(safe-area-inset-left, 0px));
-}
-
-@media (max-width: 639px) {
-	.maplibregl-ctrl-bottom-left {
-		bottom: calc(
-			var(--mobile-bottom-bar-height) + env(safe-area-inset-bottom, 0px) +
-			0.75rem
-		);
-	}
-}
-
-.maplibregl-ctrl-attrib {
-	background-color: color-mix(in oklch, var(--background) 85%, transparent);
-	color: var(--muted-foreground);
-	border: 1px solid var(--border);
-	border-radius: 9999px;
-	backdrop-filter: blur(8px);
-	font-size: 0.75rem;
-}
-
-.maplibregl-ctrl-attrib a {
-	color: var(--foreground);
-}
-
-.maplibregl-ctrl-attrib-button {
-	min-width: 1.75rem;
-	min-height: 1.75rem;
-}
-
-.dark .maplibregl-ctrl-attrib-button {
-	filter: invert(1);
-}
-
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,
