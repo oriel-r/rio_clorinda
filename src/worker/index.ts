@@ -10,6 +10,7 @@ import {
 	type MarkersModule,
 } from "./modules/markers/markers.module";
 import { isMarkerModerationMessage } from "./modules/markers/markers.moderation";
+import { createRealtimeModule } from "./modules/realtime/realtime.module";
 import { createDb, type Database } from "./platform/cloudflare/db";
 import { createLogger } from "./platform/cloudflare/logger";
 import { createR2MediaStorage } from "./platform/cloudflare/r2-storage";
@@ -24,6 +25,7 @@ const cronLogger = createLogger(["hydrometry", "cron"]);
 const moderationLogger = createLogger(["markers", "moderation"]);
 
 export type { AppType } from "./core/setup/app.router";
+export { RealtimeHub } from "./modules/realtime/realtime.hub";
 
 function createModerationModule(
 	env: WorkerBindings,
@@ -52,12 +54,19 @@ const worker = {
 	): Promise<void> {
 		const db = createDb(env.DB);
 		const hydrometry = createHydrometryModule({ db });
+		const realtime = createRealtimeModule({
+			namespace: env.REALTIME,
+			waitUntil: (promise) => ctx.waitUntil(promise),
+		});
 		const cleanupPromise = createActorModule({ db }).cleanup();
 		const moderationPromise = createModerationModule(env, db)
 			.sweepPendingModeration()
 			.then((result) => {
 				if (result.requeued === 0 && result.purged === 0) {
 					return;
+				}
+				if (result.purged > 0) {
+					realtime.publish("markers");
 				}
 				moderationLogger.info("Pending marker moderation swept", {
 					requeued: result.requeued,
@@ -72,6 +81,7 @@ const worker = {
 		const syncPromise = hydrometry
 			.syncLatestData("cron")
 			.then((result) => {
+				realtime.publish("hydrometry");
 				cronLogger.info("Scheduled hydrometry sync completed", {
 					cron: controller.cron,
 					scheduledTime: new Date(controller.scheduledTime).toISOString(),
@@ -96,8 +106,16 @@ const worker = {
 		await cleanupPromise;
 		await moderationPromise;
 	},
-	async queue(batch: MessageBatch, env: Env): Promise<void> {
+	async queue(
+		batch: MessageBatch,
+		env: Env,
+		ctx: ExecutionContext,
+	): Promise<void> {
 		const moderation = createModerationModule(env, createDb(env.DB));
+		const realtime = createRealtimeModule({
+			namespace: env.REALTIME,
+			waitUntil: (promise) => ctx.waitUntil(promise),
+		});
 		let failed = 0;
 		for (const message of batch.messages) {
 			if (!isMarkerModerationMessage(message.body)) {
@@ -110,6 +128,9 @@ const worker = {
 				const outcome = await moderation.moderatePendingMarker(
 					message.body.markerId,
 				);
+				if (outcome !== "skipped") {
+					realtime.publish("markers");
+				}
 				moderationLogger.info("Marker moderation finished", {
 					markerId: message.body.markerId,
 					outcome,

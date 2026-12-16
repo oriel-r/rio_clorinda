@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Outlet } from "react-router";
+import { RealtimeBridge } from "@/features/realtime";
 import {
 	applyFontSizePreference,
 	useFontSizeStore,
@@ -32,5 +33,10 @@ export function RootLayout() {
 		return () => mediaQuery.removeEventListener("change", handleChange);
 	}, [theme]);
 
-	return <Outlet />;
+	return (
+		<>
+			<RealtimeBridge />
+			<Outlet />
+		</>
+	);
 }

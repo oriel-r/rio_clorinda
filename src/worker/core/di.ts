@@ -16,6 +16,10 @@ import {
 	type PumpingStationsModule,
 } from "../modules/pumping-stations/pumping-stations.module";
 import {
+	createRealtimeModule,
+	type RealtimeModule,
+} from "../modules/realtime/realtime.module";
+import {
 	createSystemModule,
 	type SystemModule,
 } from "../modules/system/system.module";
@@ -36,6 +40,7 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 	let markersModule: MarkersModule | undefined;
 	let mediaModule: MediaModule | undefined;
 	let pumpingStationsModule: PumpingStationsModule | undefined;
+	let realtimeModule: RealtimeModule | undefined;
 
 	const getDb = (): Database => {
 		db ??= createDb(c.env.DB);
@@ -84,6 +89,19 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 					: null,
 			});
 			return mediaModule;
+		},
+		get realtime() {
+			realtimeModule ??= createRealtimeModule({
+				namespace: c.env.REALTIME,
+				waitUntil: (promise) => {
+					try {
+						c.executionCtx.waitUntil(promise);
+					} catch {
+						void promise;
+					}
+				},
+			});
+			return realtimeModule;
 		},
 	};
 

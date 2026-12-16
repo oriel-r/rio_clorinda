@@ -6,6 +6,7 @@ import Icons from "unplugin-icons/vite";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { pwaManifest } from "./src/react-app/features/pwa/pwa.config";
+import { isRealtimeForcedNetworkRequest } from "./src/react-app/features/pwa/pwa-runtime-caching";
 
 export default defineConfig({
 	plugins: [
@@ -35,6 +36,12 @@ export default defineConfig({
 				navigateFallback: "/index.html",
 				navigateFallbackDenylist: [/^\/api\//],
 				runtimeCaching: [
+					{
+						// Realtime-triggered refreshes must reach the network rather than
+						// being answered by NetworkFirst's timeout fallback cache.
+						urlPattern: isRealtimeForcedNetworkRequest,
+						handler: "NetworkOnly",
+					},
 					{
 						urlPattern: ({ sameOrigin, url }) =>
 							sameOrigin && url.pathname.includes("MapExperience-"),

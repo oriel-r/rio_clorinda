@@ -60,6 +60,7 @@ export const pumpingStationsRouter = new Hono<AppEnv>()
 				});
 			}
 			await recordActorActivity(c, "station_status");
+			c.get("services").realtime.publish("pumping-stations");
 			return c.json<PumpingStationResponse>(station);
 		},
 	);

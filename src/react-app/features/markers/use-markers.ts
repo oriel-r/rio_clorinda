@@ -3,6 +3,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
+import { useIsRealtimeConnected } from "@/features/realtime/realtime.store";
 import {
 	ApiClientError,
 	createMarker,
@@ -15,6 +16,7 @@ import {
 	uploadImageToR2,
 	verifyHuman,
 } from "@/lib/api";
+import { useConstrainedConnection } from "@/lib/use-constrained-connection";
 import type { AllowedImageContentType } from "../../../shared/media";
 import type {
 	CreateMarkerBody,
@@ -24,15 +26,34 @@ import type {
 } from "../../../shared/markers";
 
 export const MARKERS_QUERY_KEY = ["markers"] as const;
+export const MARKERS_FALLBACK_REFETCH_INTERVAL_MS = 2 * 60_000;
+export const MARKERS_CONSTRAINED_REFETCH_INTERVAL_MS = 5 * 60_000;
+export const MARKERS_SAFETY_REFETCH_INTERVAL_MS = 15 * 60_000;
+export const MARKERS_PENDING_MODERATION_INTERVAL_MS = 5_000;
+export const MARKERS_PENDING_MODERATION_CONNECTED_INTERVAL_MS = 30_000;
 
 export function useMarkers() {
+	const { constrained } = useConstrainedConnection();
+	const realtimeConnected = useIsRealtimeConnected();
 	return useQuery({
 		queryKey: MARKERS_QUERY_KEY,
 		queryFn: ({ signal }) => listMarkers(signal),
 		select: (data) => data.markers,
-		// Photos under review keep the creator polling until they show up or get purged.
-		refetchInterval: (query) =>
-			(query.state.data?.pendingModerationCount ?? 0) > 0 ? 5000 : false,
+		// Photos under review keep the creator polling until they show up or get
+		// purged; once realtime is connected, moderation events wake the list.
+		refetchInterval: (query) => {
+			if ((query.state.data?.pendingModerationCount ?? 0) > 0) {
+				return realtimeConnected
+					? MARKERS_PENDING_MODERATION_CONNECTED_INTERVAL_MS
+					: MARKERS_PENDING_MODERATION_INTERVAL_MS;
+			}
+			if (realtimeConnected) {
+				return MARKERS_SAFETY_REFETCH_INTERVAL_MS;
+			}
+			return constrained
+				? MARKERS_CONSTRAINED_REFETCH_INTERVAL_MS
+				: MARKERS_FALLBACK_REFETCH_INTERVAL_MS;
+		},
 	});
 }
 
