@@ -48,7 +48,7 @@ export function MobileBottomBar({
 			className="fixed inset-x-0 bottom-0 z-[60] border-t border-border bg-background/90 shadow-[0_-4px_24px_rgba(0,0,0,0.08)] backdrop-blur-md"
 		>
 			<div className="grid h-[calc(var(--mobile-bottom-bar-height,3.75rem)+env(safe-area-inset-bottom,0px))] grid-cols-[1fr_auto_1fr] items-center px-2">
-				<div className="flex justify-start">
+				<div className="flex justify-center">
 					{renderTab("levels", "Niveles", IconMonitoring)}
 				</div>
 				<button
@@ -63,7 +63,7 @@ export function MobileBottomBar({
 						aria-hidden="true"
 					/>
 				</button>
-				<div className="flex justify-end">
+				<div className="flex justify-center">
 					{renderTab("emergencies", "Emergencias", IconSos)}
 				</div>
 			</div>
