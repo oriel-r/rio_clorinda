@@ -241,7 +241,6 @@ function RiverLevelCard({
 function HeroLevelCard({
 	row,
 	isFallback,
-	contextRiver,
 	referenceMarks,
 	selectedMark,
 	onSelectReference,
@@ -249,7 +248,6 @@ function HeroLevelCard({
 }: {
 	row: RiverLevelRow;
 	isFallback: boolean;
-	contextRiver: RiverId;
 	referenceMarks: readonly HydrometryReferenceLevel[];
 	selectedMark: HydrometryReferenceLevel | undefined;
 	onSelectReference: (referenceId: string) => void;
@@ -326,12 +324,6 @@ function HeroLevelCard({
 				<span className="flex items-center justify-between gap-2">
 					<span className="min-w-0 text-sm leading-tight font-semibold text-foreground">
 						{row.displayName}
-						{contextRiver === "pilcomayo" && (
-							<span className="font-normal text-muted-foreground">
-								{" "}
-								· Paraguay
-							</span>
-						)}
 						{isFallback && (
 							<span className="font-medium text-amber-700 dark:text-amber-300">
 								{" "}
@@ -730,17 +722,19 @@ export function RiverLevelsList({
 									)}
 								>
 									<div className="space-y-2">
-										{isSelected && heroRow && heroSelection && (
-											<HeroLevelCard
-												row={heroRow}
-												isFallback={heroSelection.isFallback}
-												contextRiver={section.river}
-												referenceMarks={heroMarks}
-												selectedMark={selectedMark}
-												onSelectReference={setSelectedReferenceId}
-												onSelectStation={onSelectStation}
-											/>
-										)}
+										{isSelected &&
+											section.river === "paraguay" &&
+											heroRow &&
+											heroSelection && (
+												<HeroLevelCard
+													row={heroRow}
+													isFallback={heroSelection.isFallback}
+													referenceMarks={heroMarks}
+													selectedMark={selectedMark}
+													onSelectReference={setSelectedReferenceId}
+													onSelectStation={onSelectStation}
+												/>
+											)}
 										{upstreamRow && (
 											<UpstreamLevelCard
 												row={upstreamRow}
