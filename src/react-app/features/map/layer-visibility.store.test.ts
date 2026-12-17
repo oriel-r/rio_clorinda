@@ -6,16 +6,18 @@ import {
 
 function readPersistedState(): {
 	hydrometryStations: boolean;
+	pumpingStations: boolean;
+	evacuationCenters: boolean;
 	markerTypes: Record<string, boolean>;
 } {
-	const raw = window.localStorage.getItem(
-		MAP_LAYER_VISIBILITY_STORAGE_KEY,
-	);
+	const raw = window.localStorage.getItem(MAP_LAYER_VISIBILITY_STORAGE_KEY);
 	if (!raw) {
 		throw new Error("expected persisted layer visibility");
 	}
 	return JSON.parse(raw).state as {
 		hydrometryStations: boolean;
+		pumpingStations: boolean;
+		evacuationCenters: boolean;
 		markerTypes: Record<string, boolean>;
 	};
 }
@@ -34,6 +36,8 @@ describe("useMapLayerVisibilityStore", () => {
 	it("defaults every layer and marker type to visible", () => {
 		const state = useMapLayerVisibilityStore.getState();
 		expect(state.hydrometryStations).toBe(true);
+		expect(state.pumpingStations).toBe(true);
+		expect(state.evacuationCenters).toBe(true);
 		expect(state.markerTypes).toEqual({
 			"calle-inundada": true,
 			"arbol-caido": true,
@@ -46,11 +50,15 @@ describe("useMapLayerVisibilityStore", () => {
 	it("toggles stations and marker types independently", () => {
 		const store = useMapLayerVisibilityStore.getState();
 		store.toggleHydrometryVisible();
+		store.setPumpingStationsVisible(false);
+		store.setEvacuationCentersVisible(false);
 		store.setMarkerTypeVisible("arbol-caido", false);
 		store.toggleMarkerTypeVisible("calle-inundada");
 
 		const state = useMapLayerVisibilityStore.getState();
 		expect(state.hydrometryStations).toBe(false);
+		expect(state.pumpingStations).toBe(false);
+		expect(state.evacuationCenters).toBe(false);
 		expect(state.markerTypes["arbol-caido"]).toBe(false);
 		expect(state.markerTypes["calle-inundada"]).toBe(false);
 		expect(state.markerTypes["poste-caido"]).toBe(true);
@@ -59,10 +67,14 @@ describe("useMapLayerVisibilityStore", () => {
 	it("persists the chosen configuration to localStorage", () => {
 		const store = useMapLayerVisibilityStore.getState();
 		store.setHydrometryVisible(false);
+		store.setPumpingStationsVisible(false);
+		store.setEvacuationCentersVisible(false);
 		store.setMarkerTypeVisible("punto-de-donaciones", false);
 
 		const persisted = readPersistedState();
 		expect(persisted.hydrometryStations).toBe(false);
+		expect(persisted.pumpingStations).toBe(false);
+		expect(persisted.evacuationCenters).toBe(false);
 		expect(persisted.markerTypes["punto-de-donaciones"]).toBe(false);
 		expect(persisted.markerTypes["calle-inundada"]).toBe(true);
 	});
@@ -73,6 +85,8 @@ describe("useMapLayerVisibilityStore", () => {
 			JSON.stringify({
 				state: {
 					hydrometryStations: false,
+					pumpingStations: false,
+					evacuationCenters: false,
 					markerTypes: {
 						"calle-inundada": false,
 						"arbol-caido": true,
@@ -89,6 +103,8 @@ describe("useMapLayerVisibilityStore", () => {
 
 		const state = useMapLayerVisibilityStore.getState();
 		expect(state.hydrometryStations).toBe(false);
+		expect(state.pumpingStations).toBe(false);
+		expect(state.evacuationCenters).toBe(false);
 		expect(state.markerTypes["calle-inundada"]).toBe(false);
 		expect(state.markerTypes["sin-clasificar"]).toBe(false);
 		expect(state.markerTypes["arbol-caido"]).toBe(true);
@@ -100,6 +116,8 @@ describe("useMapLayerVisibilityStore", () => {
 			JSON.stringify({
 				state: {
 					hydrometryStations: "yes",
+					pumpingStations: "nope",
+					evacuationCenters: 0,
 					markerTypes: {
 						"calle-inundada": "no",
 						"tipo-que-no-existe": false,
@@ -113,6 +131,8 @@ describe("useMapLayerVisibilityStore", () => {
 
 		const state = useMapLayerVisibilityStore.getState();
 		expect(state.hydrometryStations).toBe(true);
+		expect(state.pumpingStations).toBe(true);
+		expect(state.evacuationCenters).toBe(true);
 		expect(state.markerTypes).toEqual({
 			"calle-inundada": true,
 			"arbol-caido": true,
@@ -125,13 +145,20 @@ describe("useMapLayerVisibilityStore", () => {
 	it("resets every layer back to visible and persists the reset", () => {
 		const store = useMapLayerVisibilityStore.getState();
 		store.setHydrometryVisible(false);
+		store.setPumpingStationsVisible(false);
+		store.setEvacuationCentersVisible(false);
 		store.setMarkerTypeVisible("poste-caido", false);
 		store.resetLayerVisibility();
 
 		const state = useMapLayerVisibilityStore.getState();
 		expect(state.hydrometryStations).toBe(true);
+		expect(state.pumpingStations).toBe(true);
+		expect(state.evacuationCenters).toBe(true);
 		expect(state.markerTypes["poste-caido"]).toBe(true);
-		expect(readPersistedState().hydrometryStations).toBe(true);
-		expect(readPersistedState().markerTypes["poste-caido"]).toBe(true);
+		const persisted = readPersistedState();
+		expect(persisted.hydrometryStations).toBe(true);
+		expect(persisted.pumpingStations).toBe(true);
+		expect(persisted.evacuationCenters).toBe(true);
+		expect(persisted.markerTypes["poste-caido"]).toBe(true);
 	});
 });
