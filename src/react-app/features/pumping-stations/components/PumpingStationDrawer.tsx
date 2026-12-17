@@ -166,14 +166,14 @@ export function PumpingStationDrawer({
 										<ul
 											data-testid="pumping-station-history"
 											className={cn(
-												"mt-2 divide-y divide-border rounded-xl border border-border",
+												"mt-2 space-y-0.5 rounded-xl bg-surface-tint p-1 text-surface-tint-foreground",
 												showAll && "max-h-56 overflow-y-auto overscroll-contain",
 											)}
 										>
 											{visibleHistory.map((event) => (
 												<li
 													key={event.id}
-													className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+													className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-sm"
 												>
 													<span className="inline-flex items-center gap-2">
 														<StatusDot status={event.status} />
@@ -215,7 +215,7 @@ export function PumpingStationDrawer({
 									<div
 										role="group"
 										aria-label="Nuevo estado"
-										className="flex gap-1 rounded-xl border border-border bg-muted p-1"
+										className="flex gap-1 rounded-xl bg-muted p-1"
 									>
 										{SELECTABLE_STATUSES.map((option) => {
 											const active = draftStatus === option.id;

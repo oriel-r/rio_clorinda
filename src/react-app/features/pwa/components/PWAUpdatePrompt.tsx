@@ -17,7 +17,7 @@ export function PWAUpdatePrompt() {
 			data-testid="pwa-update-prompt"
 			role="region"
 			aria-label="Actualización disponible"
-			className="fixed top-[max(0.75rem,env(safe-area-inset-top,0px))] left-1/2 z-[80] flex w-[min(24rem,calc(100vw-1.5rem))] -translate-x-1/2 items-center gap-3 rounded-2xl border border-border bg-background/95 p-3 shadow-lg backdrop-blur-md"
+			className="fixed top-[max(0.75rem,env(safe-area-inset-top,0px))] left-1/2 z-[80] flex w-[min(24rem,calc(100vw-1.5rem))] -translate-x-1/2 items-center gap-3 rounded-2xl bg-popover/95 p-3 shadow-lg backdrop-blur-md"
 		>
 			<p className="min-w-0 flex-1 text-sm font-medium">
 				Hay una nueva versión disponible

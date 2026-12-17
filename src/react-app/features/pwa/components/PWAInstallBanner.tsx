@@ -16,7 +16,7 @@ export function PWAInstallBanner() {
 			data-testid="pwa-install-banner"
 			role="region"
 			aria-label="Instalar Clorinda en Alerta como aplicación"
-			className="fixed inset-x-3 bottom-[calc(var(--mobile-bottom-bar-height,3.75rem)+env(safe-area-inset-bottom,0px)+0.75rem)] z-40 flex items-start gap-3 rounded-2xl border border-border bg-background/95 p-3.5 shadow-lg backdrop-blur-md sm:inset-x-auto sm:right-3 sm:bottom-3 sm:w-80"
+			className="fixed inset-x-3 bottom-[calc(var(--mobile-bottom-bar-height,3.75rem)+env(safe-area-inset-bottom,0px)+0.75rem)] z-40 flex items-start gap-3 rounded-2xl bg-popover/95 p-3.5 shadow-lg backdrop-blur-md sm:inset-x-auto sm:right-3 sm:bottom-3 sm:w-80"
 		>
 			<span className="shrink-0 rounded-xl bg-[#0f172a] p-2 text-white">
 				<IconInstallMobile className="size-6" aria-hidden="true" />

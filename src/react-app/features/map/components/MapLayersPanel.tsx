@@ -211,7 +211,7 @@ function OfflineMapSection({ pmtilesUrl }: { pmtilesUrl: string | null }) {
 			: 0;
 
 	return (
-		<div className="mt-2 shrink-0 border-t border-border px-2 pt-3 pb-1">
+		<div className="mt-3 shrink-0 px-2 pb-1">
 			<p className="text-sm font-semibold text-foreground">
 				Mapa sin conexión
 			</p>

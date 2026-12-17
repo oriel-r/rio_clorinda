@@ -260,7 +260,7 @@ export function MarkerCreateSheet({
 								aria-checked={false}
 								aria-label={`${meta.label}. ${meta.hint}`}
 								onClick={() => onSelectType(meta.id as CreatableMarkerType)}
-								className="flex min-h-28 touch-manipulation flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-background p-2 text-center transition-transform focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-95"
+								className="flex min-h-28 touch-manipulation flex-col items-center justify-center gap-2 rounded-2xl bg-surface-tint p-2 text-center text-surface-tint-foreground transition-[transform,background-color] hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-95 active:bg-foreground/10"
 							>
 								<TypeIcon meta={meta} sizeClass="size-12" />
 								<span className="text-sm leading-tight font-semibold">
@@ -283,7 +283,7 @@ export function MarkerCreateSheet({
 								aria-checked={false}
 								aria-label={`${meta.label}. ${meta.hint}`}
 								onClick={() => onSelectType(meta.id as CreatableMarkerType)}
-								className="flex min-h-16 touch-manipulation items-center gap-3 rounded-2xl border border-border bg-background p-3 text-left transition-transform focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-[0.98]"
+								className="flex min-h-16 touch-manipulation items-center gap-3 rounded-2xl bg-surface-tint p-3 text-left text-surface-tint-foreground transition-[transform,background-color] hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-[0.98] active:bg-foreground/10"
 							>
 								<TypeIcon meta={meta} sizeClass="size-12" />
 								<span className="min-w-0">
@@ -458,7 +458,7 @@ export function MarkerCreateSheet({
 											<img
 												src={photo.previewUrl}
 												alt="Foto agregada al marcador"
-												className="aspect-square w-full rounded-xl border border-border object-cover"
+												className="aspect-square w-full rounded-xl object-cover"
 											/>
 											<Button
 												type="button"

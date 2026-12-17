@@ -1383,31 +1383,46 @@ describe("HydrometryMapOverlay & App integration", () => {
 		});
 		expect(levelsTab).toHaveAttribute("aria-pressed", "false");
 
-		const emergenciesTab = within(bottomBar).getByRole("button", {
-			name: "Emergencias",
+		const phonesTab = within(bottomBar).getByRole("button", {
+			name: "Teléfonos útiles",
 		});
-		expect(emergenciesTab).toHaveAttribute("aria-pressed", "false");
-		await user.click(emergenciesTab);
-		expect(emergenciesTab).toHaveAttribute("aria-pressed", "true");
-		const emergenciesDialog = await screen.findByRole("dialog");
+		expect(phonesTab).toHaveAttribute("aria-pressed", "false");
+		await user.click(phonesTab);
+		expect(phonesTab).toHaveAttribute("aria-pressed", "true");
+		const phonesDialog = await screen.findByRole("dialog");
 		expect(
-			within(emergenciesDialog).getByText("Números de interés"),
+			within(phonesDialog).getByText("Teléfonos útiles"),
 		).toBeInTheDocument();
 		expect(
-			within(emergenciesDialog).getByRole("link", {
+			within(phonesDialog).getByText(/para llamar al número principal/),
+		).toHaveTextContent(
+			"Tocá el teléfono para llamar al número principal. Si no atienden, tocá el + para ver los demás números.",
+		);
+		expect(
+			within(phonesDialog).getByRole("link", {
 				name: "Llamar a Bomberos al 3718 562269",
 			}),
 		).toHaveAttribute("href", "tel:+543718562269");
 		expect(
-			within(emergenciesDialog).getByRole("link", {
+			within(phonesDialog).queryByRole("link", {
+				name: "Llamar a Guardia de REFSA al 3704 439800",
+			}),
+		).not.toBeInTheDocument();
+		await user.click(
+			within(phonesDialog).getByRole("button", {
+				name: "Ver números de Guardia de REFSA",
+			}),
+		);
+		expect(
+			within(phonesDialog).getByRole("link", {
 				name: "Llamar a Guardia de REFSA al 3704 439800",
 			}),
 		).toHaveAttribute("href", "tel:+543704439800");
-		await user.click(emergenciesTab);
+		await user.click(phonesTab);
 		await waitFor(() => {
 			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		});
-		expect(emergenciesTab).toHaveAttribute("aria-pressed", "false");
+		expect(phonesTab).toHaveAttribute("aria-pressed", "false");
 
 		const settingsButton = screen.getByRole("button", { name: "Ajustes" });
 		await user.click(settingsButton);

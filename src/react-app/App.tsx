@@ -15,7 +15,7 @@ function MapLoadingFallback() {
 			className="absolute inset-0 bg-muted/40"
 		>
 			<span className="sr-only">Cargando mapa y niveles del río…</span>
-			<div className="absolute top-3 left-3 w-64 max-w-[70vw] animate-pulse rounded-2xl border border-border bg-background/70 p-4">
+			<div className="absolute top-3 left-3 w-64 max-w-[70vw] animate-pulse rounded-2xl bg-surface-tint p-4">
 				<div className="h-4 w-2/3 rounded bg-muted" />
 				<div className="mt-3 h-3 w-full rounded bg-muted" />
 				<div className="mt-2 h-3 w-5/6 rounded bg-muted" />

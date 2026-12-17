@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import IconClose from "~icons/material-symbols/close-rounded";
+import IconPhoneInTalk from "~icons/material-symbols/phone-in-talk-rounded";
 import { Button } from "@/components/ui/button";
 import {
 	Drawer,
@@ -358,7 +359,7 @@ export function HydrometryMapOverlay() {
 						>
 							{activeMobileTab === "levels" && (
 								<>
-									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 border-b border-border p-4 text-left">
+									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 px-4 pt-4 pb-2 text-left">
 										<div className="min-w-0 flex-1 space-y-1 text-left">
 											<DrawerTitle className="text-base font-semibold text-balance text-foreground">
 												Niveles del río
@@ -382,7 +383,7 @@ export function HydrometryMapOverlay() {
 											<IconClose className="size-5" aria-hidden="true" />
 										</DrawerClose>
 									</DrawerHeader>
-									<div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+									<div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
 										<RiverLevelsList
 											upstreamTrends={snapshot?.upstreamTrends ?? []}
 											referenceLevels={snapshot?.referenceLevels ?? []}
@@ -406,7 +407,7 @@ export function HydrometryMapOverlay() {
 					</Drawer>
 
 					<Drawer
-						open={activeMobileTab === "emergencies"}
+						open={activeMobileTab === "phones"}
 						onOpenChange={(open) => {
 							if (!open) {
 								setActiveMobileTab(null);
@@ -422,15 +423,28 @@ export function HydrometryMapOverlay() {
 								bottom: "calc(var(--mobile-bottom-bar-height, 3.75rem) + env(safe-area-inset-bottom, 0px))",
 							}}
 						>
-							{activeMobileTab === "emergencies" && (
+							{activeMobileTab === "phones" && (
 								<>
-									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 border-b border-border p-4 text-left">
+									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 px-4 pt-4 pb-2 text-left">
 										<div className="min-w-0 flex-1 space-y-1 text-left">
-											<DrawerTitle className="text-base font-semibold text-balance text-foreground">
-												Números de interés
+											<DrawerTitle className="flex items-center gap-2 text-base font-semibold text-balance text-foreground">
+												<IconPhoneInTalk
+													className="size-5 shrink-0"
+													aria-hidden="true"
+												/>
+												Teléfonos útiles
 											</DrawerTitle>
 											<DrawerDescription className="text-xs text-muted-foreground">
-												Emergencias en Clorinda
+												Tocá{" "}
+												<span className="inline-flex items-center align-[-0.2em]">
+													<IconPhoneInTalk
+														className="size-4"
+														aria-hidden="true"
+													/>
+													<span className="sr-only">el teléfono</span>
+												</span>{" "}
+												para llamar al número principal. Si no atienden, tocá el +
+												para ver los demás números.
 											</DrawerDescription>
 										</div>
 										<DrawerClose
@@ -439,7 +453,7 @@ export function HydrometryMapOverlay() {
 													type="button"
 													variant="ghost"
 													size="icon"
-													aria-label="Cerrar números de interés"
+													aria-label="Cerrar teléfonos útiles"
 													className="size-11 shrink-0 touch-manipulation rounded-xl"
 												/>
 											}
@@ -447,7 +461,7 @@ export function HydrometryMapOverlay() {
 											<IconClose className="size-5" aria-hidden="true" />
 										</DrawerClose>
 									</DrawerHeader>
-									<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+									<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
 										<EmergencyContactsList />
 									</div>
 								</>

@@ -563,7 +563,7 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 					aria-label="Mapa sin configurar"
 					className="pointer-events-none absolute inset-0 flex items-center justify-center"
 				>
-					<div className="rounded-2xl border border-border bg-muted/40 p-4 text-muted-foreground">
+					<div className="rounded-2xl bg-surface-tint p-4 text-muted-foreground">
 						<IconMap className="size-8" aria-hidden="true" />
 					</div>
 				</div>
