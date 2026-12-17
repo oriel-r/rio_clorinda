@@ -72,4 +72,25 @@ describe("StationDetailDrawer directions", () => {
 			}),
 		).toBeInTheDocument();
 	});
+
+	it("does not expose raw technical sync errors in the detail drawer", () => {
+		const rawError =
+			"PNA request failed for port 490: Request timed out after 10000ms: https://contenidosweb.prefecturanaval.gob.ar/alturas/";
+		const station = buildStation("ina-puerto-pilcomayo-pna", {
+			syncStatus: "stale",
+			lastError: rawError,
+		});
+		const { unmount } = render(
+			<StationDetailDrawer station={station} onClose={vi.fn()} compact />,
+		);
+
+		expect(screen.queryByText(rawError)).not.toBeInTheDocument();
+		expect(
+			screen.queryByText(/Request timed out after 10000ms/),
+		).not.toBeInTheDocument();
+		unmount();
+
+		render(<StationDetailDrawer station={station} onClose={vi.fn()} />);
+		expect(screen.queryByText(rawError)).not.toBeInTheDocument();
+	});
 });

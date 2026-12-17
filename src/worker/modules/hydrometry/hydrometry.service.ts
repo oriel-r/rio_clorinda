@@ -33,6 +33,7 @@ import {
 	type HydrometryIngestionBatch,
 	type HydrometryIngestionTargets,
 	isFloodRiseApproaching,
+	PNA_MAX_OBSERVATION_AGE_MS,
 	roundMeters,
 } from "./normalizer";
 import type { FetchFn } from "./sources/types";
@@ -100,6 +101,20 @@ function computeSevenDayWindowBoundaries(now: Date): {
 		dayCutoffIso: new Date(dayCutoffMs).toISOString(),
 		dayEndIso: new Date(dayEndMs).toISOString(),
 	};
+}
+
+function isFreshCachedPnaObservation(
+	row: HydrometryStationRow | undefined,
+	nowDate: Date,
+): boolean {
+	if (!row || row.observedAt === null) {
+		return false;
+	}
+	const observedAtMs = Date.parse(row.observedAt);
+	if (!Number.isFinite(observedAtMs)) {
+		return false;
+	}
+	return nowDate.getTime() - observedAtMs <= PNA_MAX_OBSERVATION_AGE_MS;
 }
 
 function getUpstreamStations(): ReadonlyStationCatalogEntry[] {
@@ -283,8 +298,8 @@ const SOURCE_SCHEDULE_CONFIG: Record<
 	SourceScheduleConfig
 > = {
 	pna: {
-		cadenceMs: MINUTE_MS,
-		maxBackoffMs: 5 * MINUTE_MS,
+		cadenceMs: 15 * MINUTE_MS,
+		maxBackoffMs: 30 * MINUTE_MS,
 		leaseMs: 90_000,
 		stationIds: PNA_SOURCE_STATION_IDS,
 	},
@@ -367,20 +382,46 @@ export function createHydrometryService(options: HydrometryServiceOptions) {
 			upstreamStations.map((station) => station.id),
 		);
 
+		const existingRows = await repository.getAllStationStates();
+		const existingById = new Map(existingRows.map((row) => [row.id, row]));
 		const stationUpdates: UpsertStationStateInput[] = batch.stationResults.map(
-			(result) => ({
-				stationId: result.station.id,
-				syncStatus:
-					result.syncStatus === "ok" && result.reading !== null
-						? "ok"
-						: "error",
-				lastError:
-					result.syncStatus === "ok" && result.reading !== null
-						? null
-						: (result.error ?? "Upstream fetch failed"),
-				reading: result.syncStatus === "ok" ? result.reading : null,
-				updatedAt: batch.fetchedAt,
-			}),
+			(result) => {
+				const succeeded =
+					result.syncStatus === "ok" && result.reading !== null;
+				const cachedRow = existingById.get(result.station.id);
+				const keepFreshCachedReading =
+					!succeeded &&
+					result.station.id === PNA_STATION_ID &&
+					isFreshCachedPnaObservation(cachedRow, startedAtDate);
+
+				if (keepFreshCachedReading) {
+					logger.warn(
+						"Hydrometry sync failed; keeping fresh cached PNA reading",
+						{
+							stationId: result.station.id,
+							error: result.error ?? "Upstream fetch failed",
+							observedAt: cachedRow?.observedAt ?? null,
+						},
+					);
+				} else if (!succeeded) {
+					logger.warn("Hydrometry station sync failed", {
+						stationId: result.station.id,
+						error: result.error ?? "Upstream fetch failed",
+						usedFallback: result.usedFallback,
+					});
+				}
+
+				return {
+					stationId: result.station.id,
+					syncStatus: succeeded || keepFreshCachedReading ? "ok" : "error",
+					lastError:
+						succeeded || keepFreshCachedReading
+							? null
+							: (result.error ?? "Upstream fetch failed"),
+					reading: succeeded ? result.reading : null,
+					updatedAt: batch.fetchedAt,
+				};
+			},
 		);
 
 		const trendPoints: UpsertTrendPointInput[] = [];

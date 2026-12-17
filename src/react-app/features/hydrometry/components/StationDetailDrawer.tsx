@@ -1,5 +1,4 @@
 import IconClose from "~icons/material-symbols/close-rounded";
-import IconError from "~icons/material-symbols/error-rounded";
 import IconExpandMore from "~icons/material-symbols/expand-more-rounded";
 import IconInfo from "~icons/material-symbols/info-rounded";
 import IconLink from "~icons/material-symbols/link-rounded";
@@ -487,18 +486,6 @@ export function StationDetailDrawer({
 								</section>
 							)}
 
-							{station.lastError && (
-								<div
-									role="status"
-									className="flex gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive dark:text-red-200"
-								>
-									<IconError
-										className="mt-0.5 size-4 shrink-0"
-										aria-hidden="true"
-									/>
-									<p className="min-w-0 wrap-break-word">{station.lastError}</p>
-								</div>
-							)}
 						</div>
 					</>
 				)}

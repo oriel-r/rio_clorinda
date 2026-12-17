@@ -318,6 +318,7 @@ export function createHydrometryRepository(
 							}),
 					);
 				} else {
+					const preserveCachedReadingAsFresh = update.syncStatus === "ok";
 					statements.push(
 						db
 							.insert(hydrometryStations)
@@ -355,8 +356,12 @@ export function createHydrometryRepository(
 									proxySourceStationId: catalog.proxySourceStationId,
 									proxyNote: catalog.proxyNote,
 									// Preserve cached reading columns on failure; promote to stale when observed_at is already cached.
-									syncStatus: sql`CASE WHEN ${hydrometryStations.observedAt} IS NOT NULL THEN 'stale' ELSE 'error' END`,
-									lastError: update.lastError,
+									...(preserveCachedReadingAsFresh
+										? { syncStatus: "ok" as const, lastError: null }
+										: {
+												syncStatus: sql`CASE WHEN ${hydrometryStations.observedAt} IS NOT NULL THEN 'stale' ELSE 'error' END`,
+												lastError: update.lastError,
+											}),
 									updatedAt: update.updatedAt,
 								},
 							}),
