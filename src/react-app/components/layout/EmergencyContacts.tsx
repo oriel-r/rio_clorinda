@@ -6,6 +6,7 @@ import IconLocalPolice from "~icons/material-symbols/local-police-rounded";
 import IconMedicalServices from "~icons/material-symbols/medical-services-rounded";
 import IconPhoneInTalk from "~icons/material-symbols/phone-in-talk-rounded";
 import IconRemove from "~icons/material-symbols/remove-rounded";
+import IconShield from "~icons/material-symbols/shield-rounded";
 import { cn } from "@/lib/utils";
 
 export interface EmergencyPhoneNumber {
@@ -23,16 +24,25 @@ export interface EmergencyContact {
 
 const EMERGENCY_CONTACTS: readonly EmergencyContact[] = [
 	{
-		id: "policia",
-		label: "Policía",
-		icon: IconLocalPolice,
+		id: "defensa-civil",
+		label: "Defensa Civil",
+		icon: IconShield,
 		numbers: [
-			{ display: "911", href: "tel:911" },
+			{ display: "103", href: "tel:103" },
 			{
-				display: "(03718) 424-924",
-				href: "tel:+543718424924",
-				detail: "Comisaría Territorios Nacionales",
+				display: "3704 434622",
+				href: "tel:+543704434622",
+				detail: "Línea fija",
 			},
+		],
+	},
+	{
+		id: "bomberos",
+		label: "Bomberos",
+		icon: IconFireDepartment,
+		numbers: [
+			{ display: "3718 562269", href: "tel:+543718562269" },
+			{ display: "3718 589224", href: "tel:+543718589224" },
 		],
 	},
 	{
@@ -54,21 +64,25 @@ const EMERGENCY_CONTACTS: readonly EmergencyContact[] = [
 		],
 	},
 	{
+		id: "policia",
+		label: "Policía",
+		icon: IconLocalPolice,
+		numbers: [
+			{ display: "911", href: "tel:911" },
+			{
+				display: "(03718) 424-924",
+				href: "tel:+543718424924",
+				detail: "Comisaría Territorios Nacionales",
+			},
+		],
+	},
+	{
 		id: "refsa",
 		label: "Guardia de REFSA",
 		icon: IconBolt,
 		numbers: [
 			{ display: "0810-888-3333", href: "tel:08108883333" },
 			{ display: "3704 439800", href: "tel:+543704439800" },
-		],
-	},
-	{
-		id: "bomberos",
-		label: "Bomberos",
-		icon: IconFireDepartment,
-		numbers: [
-			{ display: "3718 562269", href: "tel:+543718562269" },
-			{ display: "3718 589224", href: "tel:+543718589224" },
 		],
 	},
 ];
@@ -85,7 +99,7 @@ function EmergencyContactCard({ contact }: { contact: EmergencyContact }) {
 	return (
 		<li
 			data-testid={`emergency-contact-${contact.id}`}
-			className="rounded-2xl bg-surface-tint p-2.5 text-surface-tint-foreground"
+			className="rounded-2xl bg-surface-tint p-1.5 text-surface-tint-foreground"
 		>
 			<div className="flex items-center gap-2">
 				<button

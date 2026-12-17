@@ -32,6 +32,8 @@ export const SCALE_SYSTEM_LABELS: Record<ScaleSystem, string> = {
 
 export interface FloodStatusMeta {
 	label: string;
+	plainLabel: string;
+	bannerClass: string;
 	colorHex: string;
 	badgeClass: string;
 	markerClass: string;
@@ -40,6 +42,9 @@ export interface FloodStatusMeta {
 export const FLOOD_STATUS_META: Record<FloodStatus, FloodStatusMeta> = {
 	normal: {
 		label: "Normal",
+		plainLabel: "Tranquilo",
+		bannerClass:
+			"bg-emerald-500/20 text-emerald-950 dark:bg-emerald-500/25 dark:text-emerald-50",
 		colorHex: "#10b981",
 		badgeClass:
 			"border-emerald-600/40 bg-emerald-500/15 text-emerald-950 dark:border-emerald-400/40 dark:bg-emerald-500/20 dark:text-emerald-100",
@@ -48,6 +53,9 @@ export const FLOOD_STATUS_META: Record<FloodStatus, FloodStatusMeta> = {
 	},
 	low: {
 		label: "Aguas bajas",
+		plainLabel: "Aguas bajas",
+		bannerClass:
+			"bg-sky-500/20 text-sky-950 dark:bg-sky-500/25 dark:text-sky-50",
 		colorHex: "#0284c7",
 		badgeClass:
 			"border-sky-600/40 bg-sky-500/15 text-sky-950 dark:border-sky-400/40 dark:bg-sky-500/20 dark:text-sky-100",
@@ -56,6 +64,9 @@ export const FLOOD_STATUS_META: Record<FloodStatus, FloodStatusMeta> = {
 	},
 	alert: {
 		label: "Alerta",
+		plainLabel: "Atención",
+		bannerClass:
+			"bg-amber-500/25 text-amber-950 dark:bg-amber-500/30 dark:text-amber-50",
 		colorHex: "#d97706",
 		badgeClass:
 			"border-amber-600/60 bg-amber-500/20 text-amber-950 dark:border-amber-400/60 dark:bg-amber-500/25 dark:text-amber-100",
@@ -64,6 +75,9 @@ export const FLOOD_STATUS_META: Record<FloodStatus, FloodStatusMeta> = {
 	},
 	evacuation: {
 		label: "Evacuación",
+		plainLabel: "Peligro",
+		bannerClass:
+			"bg-red-500/25 text-red-950 dark:bg-red-500/35 dark:text-red-50",
 		colorHex: "#dc2626",
 		badgeClass:
 			"border-destructive/60 bg-destructive/15 text-destructive dark:border-red-400/60 dark:bg-red-500/25 dark:text-red-100",
@@ -72,6 +86,9 @@ export const FLOOD_STATUS_META: Record<FloodStatus, FloodStatusMeta> = {
 	},
 	unknown: {
 		label: "Sin datos",
+		plainLabel: "Sin datos",
+		bannerClass:
+			"bg-muted text-muted-foreground",
 		colorHex: "#71717a",
 		badgeClass: "border-border bg-muted text-muted-foreground",
 		markerClass: "border-border bg-background/95 text-foreground",
@@ -109,4 +126,10 @@ export const TREND_DIRECTION_LABELS: Record<TrendDirection, string> = {
 	rising: "Viene subiendo",
 	falling: "Viene bajando",
 	steady: "Se mantiene",
+};
+
+export const TREND_SHORT_LABELS: Record<TrendDirection, string> = {
+	rising: "Sube",
+	falling: "Baja",
+	steady: "Estable",
 };

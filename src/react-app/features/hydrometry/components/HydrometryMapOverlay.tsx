@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+	type CSSProperties,
+	useCallback,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
 import IconClose from "~icons/material-symbols/close-rounded";
 import IconPhoneInTalk from "~icons/material-symbols/phone-in-talk-rounded";
 import { Button } from "@/components/ui/button";
@@ -54,6 +60,13 @@ import type {
 	HydrometryStationSnapshot,
 	RiverId,
 } from "../../../../shared/api";
+
+const MOBILE_DRAWER_CONTENT_CLASS =
+	"flex max-w-none flex-col gap-0 after:hidden";
+const MOBILE_DRAWER_CONTENT_STYLE = {
+	bottom: "var(--mobile-drawer-bottom-offset)",
+	height: "var(--mobile-drawer-height)",
+} satisfies CSSProperties;
 
 export function HydrometryMapOverlay() {
 	const { data: snapshot, isLoading, isError, error } = useHydrometrySnapshot();
@@ -352,14 +365,12 @@ export function HydrometryMapOverlay() {
 						modal={true}
 					>
 						<DrawerContent
-							className="flex max-w-none flex-col gap-0"
-							style={{
-								bottom: "calc(var(--mobile-bottom-bar-height, 3.75rem) + env(safe-area-inset-bottom, 0px))",
-							}}
+							className={MOBILE_DRAWER_CONTENT_CLASS}
+							style={MOBILE_DRAWER_CONTENT_STYLE}
 						>
 							{activeMobileTab === "levels" && (
 								<>
-									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 px-4 pt-4 pb-2 text-left">
+									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 px-4 pt-3 pb-1.5 text-left">
 										<div className="min-w-0 flex-1 space-y-1 text-left">
 											<DrawerTitle className="text-base font-semibold text-balance text-foreground">
 												Niveles del río
@@ -383,7 +394,7 @@ export function HydrometryMapOverlay() {
 											<IconClose className="size-5" aria-hidden="true" />
 										</DrawerClose>
 									</DrawerHeader>
-									<div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+									<div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 pt-1.5 pb-4">
 										<RiverLevelsList
 											upstreamTrends={snapshot?.upstreamTrends ?? []}
 											referenceLevels={snapshot?.referenceLevels ?? []}
@@ -401,6 +412,10 @@ export function HydrometryMapOverlay() {
 											onActiveRiverChange={setActiveRiver}
 										/>
 									</div>
+									<div
+										aria-hidden="true"
+										className="h-(--mobile-drawer-bottom-clearance) shrink-0"
+									/>
 								</>
 							)}
 						</DrawerContent>
@@ -418,15 +433,13 @@ export function HydrometryMapOverlay() {
 						modal={true}
 					>
 						<DrawerContent
-							className="flex max-w-none flex-col gap-0"
-							style={{
-								bottom: "calc(var(--mobile-bottom-bar-height, 3.75rem) + env(safe-area-inset-bottom, 0px))",
-							}}
+							className={MOBILE_DRAWER_CONTENT_CLASS}
+							style={MOBILE_DRAWER_CONTENT_STYLE}
 						>
 							{activeMobileTab === "phones" && (
 								<>
-									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 px-4 pt-4 pb-2 text-left">
-										<div className="min-w-0 flex-1 space-y-1 text-left">
+									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 px-4 pt-3 pb-1.5 text-left">
+										<div className="min-w-0 flex-1 space-y-0.5 text-left">
 											<DrawerTitle className="flex items-center gap-2 text-base font-semibold text-balance text-foreground">
 												<IconPhoneInTalk
 													className="size-5 shrink-0"
@@ -461,9 +474,13 @@ export function HydrometryMapOverlay() {
 											<IconClose className="size-5" aria-hidden="true" />
 										</DrawerClose>
 									</DrawerHeader>
-									<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+									<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-1.5 pb-4">
 										<EmergencyContactsList />
 									</div>
+									<div
+										aria-hidden="true"
+										className="h-(--mobile-drawer-bottom-clearance) shrink-0"
+									/>
 								</>
 							)}
 						</DrawerContent>

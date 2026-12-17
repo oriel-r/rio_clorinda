@@ -802,7 +802,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 		);
 		expect(misionCard).toHaveTextContent("5.15 m");
 		expect(misionCard).toHaveTextContent("13 dic · 09:00");
-		expect(misionCard).toHaveTextContent("Aguas arriba ·");
+		expect(misionCard).toHaveTextContent("río arriba");
 		expect(misionCard.getAttribute("aria-label")).toContain("Aguas arriba");
 		expect(misionCard.getAttribute("aria-label")).toContain(
 			"En la semana: +1.25 m",
@@ -811,7 +811,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(misionCard.getAttribute("aria-label")).toContain(
 			"Ojo: viene la crecida",
 		);
-		expect(misionCard).toHaveTextContent("+1.25 m en 7 días");
+		expect(misionCard).toHaveTextContent("Sube");
 		expect(misionCard).not.toHaveTextContent("Ojo: viene la crecida");
 		await user.click(
 			within(aside).getByRole("button", {
@@ -1349,6 +1349,17 @@ describe("HydrometryMapOverlay & App integration", () => {
 		await user.click(levelsTab);
 		expect(levelsTab).toHaveAttribute("aria-pressed", "true");
 		const levelsDialog = await screen.findByRole("dialog");
+		const levelsPopup = document.querySelector<HTMLElement>(
+			'[data-slot="drawer-popup"]',
+		);
+		expect(levelsPopup).toHaveClass("after:hidden");
+		const sharedDrawerPopupStyle = levelsPopup?.getAttribute("style");
+		expect(sharedDrawerPopupStyle).toContain(
+			"bottom: var(--mobile-drawer-bottom-offset)",
+		);
+		expect(sharedDrawerPopupStyle).toContain(
+			"height: var(--mobile-drawer-height)",
+		);
 		expect(
 			within(levelsDialog).getByText("Niveles del río"),
 		).toBeInTheDocument();
@@ -1390,6 +1401,11 @@ describe("HydrometryMapOverlay & App integration", () => {
 		await user.click(phonesTab);
 		expect(phonesTab).toHaveAttribute("aria-pressed", "true");
 		const phonesDialog = await screen.findByRole("dialog");
+		const phonesPopup = document.querySelector<HTMLElement>(
+			'[data-slot="drawer-popup"]',
+		);
+		expect(phonesPopup).toHaveClass("after:hidden");
+		expect(phonesPopup?.getAttribute("style")).toBe(sharedDrawerPopupStyle);
 		expect(
 			within(phonesDialog).getByText("Teléfonos útiles"),
 		).toBeInTheDocument();

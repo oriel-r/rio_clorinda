@@ -5,8 +5,30 @@ import { EmergencyContactsList } from "./EmergencyContacts";
 import { MobileBottomBar } from "./MobileBottomBar";
 
 describe("EmergencyContactsList", () => {
-	it("muestra los grupos con llamada directa al número principal y oculta los números", () => {
+	it("muestra los grupos en orden de prioridad con llamada directa al número principal y oculta los números", () => {
 		render(<EmergencyContactsList />);
+
+		expect(
+			screen
+				.getAllByTestId(/^emergency-contact-/)
+				.map((card) => card.dataset.testid),
+		).toEqual([
+			"emergency-contact-defensa-civil",
+			"emergency-contact-bomberos",
+			"emergency-contact-sipec",
+			"emergency-contact-policia",
+			"emergency-contact-refsa",
+		]);
+
+		expect(screen.getByText("Defensa Civil")).toBeInTheDocument();
+		expect(
+			screen.getByRole("link", { name: "Llamar a Defensa Civil al 103" }),
+		).toHaveAttribute("href", "tel:103");
+		expect(
+			screen.queryByRole("link", {
+				name: "Llamar a Defensa Civil al 3704 434622",
+			}),
+		).not.toBeInTheDocument();
 
 		expect(screen.getByText("Policía")).toBeInTheDocument();
 		expect(
@@ -59,7 +81,28 @@ describe("EmergencyContactsList", () => {
 
 		expect(
 			screen.getAllByRole("button", { name: /^Ver números de / }),
-		).toHaveLength(4);
+		).toHaveLength(5);
+	});
+
+	it("despliega el número fijo alternativo de Defensa Civil", async () => {
+		const user = userEvent.setup();
+		render(<EmergencyContactsList />);
+
+		const defensaCivilCard = screen.getByTestId(
+			"emergency-contact-defensa-civil",
+		);
+		await user.click(
+			within(defensaCivilCard).getByRole("button", {
+				name: "Ver números de Defensa Civil",
+			}),
+		);
+
+		expect(
+			within(defensaCivilCard).getByRole("link", {
+				name: "Llamar a Defensa Civil al 3704 434622",
+			}),
+		).toHaveAttribute("href", "tel:+543704434622");
+		expect(within(defensaCivilCard).getByText("Línea fija")).toBeInTheDocument();
 	});
 
 	it("despliega todos los números de un grupo al tocar su nombre o + y los oculta de nuevo", async () => {

@@ -141,6 +141,17 @@
 
 :root {
 	--mobile-bottom-bar-height: 3.75rem;
+	--mobile-drawer-bottom-clearance: 1.5rem;
+	--mobile-drawer-bottom-offset: calc(
+		var(--mobile-bottom-bar-height, 3.75rem) + env(safe-area-inset-bottom, 0px)
+	);
+	--mobile-drawer-height: min(
+		75dvh,
+		calc(
+			100dvh - var(--mobile-drawer-bottom-offset) -
+				max(0.75rem, env(safe-area-inset-top, 0px))
+		)
+	);
 }
 
 :root[data-font-size="small"] {
