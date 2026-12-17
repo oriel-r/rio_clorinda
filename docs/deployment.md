@@ -1,9 +1,9 @@
 # Despliegue
 
 `wrangler.jsonc` es genérico: no contiene IDs reales, secretos ni dominio de
-producción. El workflow de CI genera `wrangler.prod.jsonc` (gitignored) a partir
-de ese archivo y de los secretos/variables del Environment `production` de
-GitHub.
+producción. Los workflows de deploy generan `wrangler.prod.jsonc` y
+`wrangler.staging.jsonc` (ambos gitignored) a partir de ese archivo y de los
+secretos/variables de los Environments `production` y `staging` de GitHub.
 
 ## Recursos en Cloudflare
 
@@ -89,6 +89,69 @@ Para habilitar el deploy automático, creá la variable de repositorio
 `ENABLE_PRODUCTION_DEPLOY=true`. También podés disparar el workflow manualmente
 sobre `main`.
 
+## Staging
+
+Staging corre en un Worker separado (`rio-clorinda-staging`) expuesto solo por
+`https://rio-clorinda-staging.<subdominio>.workers.dev`, sin dominio propio, sin
+crons y con recursos aislados de producción:
+
+| Recurso | Nombre |
+| --- | --- |
+| Worker | `rio-clorinda-staging` |
+| D1 | `rio-clorinda-db-staging` |
+| R2 media | `clorinda-en-alerta-media-staging` |
+| Cola de moderación / DLQ | `rio-clorinda-image-moderation-staging` / `rio-clorinda-image-moderation-staging-dlq` |
+| Rate limits | namespaces `2001` y `2002` |
+
+No tiene CDN de media: las fotos se sirven por el proxy del Worker. Turnstile
+usa las claves de prueba oficiales (`1x00000000000000000000AA` y
+`1x0000000000000000000000000000000AA`). El seed es sintético y determinista
+(`scripts/seed-staging.sql`); nunca copies dumps ni datos de producción.
+
+### Provisión idempotente
+
+Requisitos: `gh` autenticado con permiso sobre el repo, Wrangler autenticado
+(`wrangler login` o `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`) y
+`CLOUDFLARE_API_TOKEN` disponible en el entorno en la primera ejecución para
+cargarlo como secret del Environment `staging`.
+
+```bash
+CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... pnpm staging:provision
+```
+
+El comando crea o reutiliza D1/R2/colas, genera `wrangler.staging.jsonc`
+(gitignored), aplica migraciones, crea el Environment `staging` restringido a la
+rama `development`, carga secrets/variables sin imprimir valores y activa
+`ENABLE_STAGING_DEPLOY=true` a nivel repo. `SESSION_SECRET` se genera solo si
+falta y no se rota en ejecuciones repetidas. El subdominio `workers.dev` se usa
+para derivar `STAGING_URL`; si no se puede consultar, definila manualmente.
+
+Después cargá los datos de prueba:
+
+```bash
+pnpm staging:seed
+```
+
+La carga es idempotente: centros de evacuación, marcadores, estaciones de
+bombeo/eventos y settings sintéticos con IDs fijos.
+
+Variables opcionales para staging: `STAGING_MAP_PMTILES_URL`,
+`STAGING_MAP_GLYPHS_URL`, `STAGING_MAP_SPRITE_BASE_URL`,
+`STAGING_SESSION_SECRET`, `STAGING_TURNSTILE_SECRET_KEY`,
+`STAGING_OPERATOR_TOKEN`, `STAGING_R2_ACCESS_KEY_ID` +
+`STAGING_R2_SECRET_ACCESS_KEY`, `STAGING_GOOGLE_VISION_API_KEY`. Sin
+credenciales R2 el presignado de fotos queda deshabilitado; sin Google Vision la
+moderación de fotos queda deshabilitada.
+
+### Deploy automático
+
+[`.github/workflows/deploy-staging.yml`](../.github/workflows/deploy-staging.yml)
+se dispara solo cuando se **mergea** una PR hacia `development`
+(`pull_request` `closed` + `merged == true`); un push directo a `development`
+no despliega. Hace `pnpm check`, genera `wrangler.staging.jsonc`, compila con el
+commit mergeado, aplica migraciones, despliega el Worker, sube los secretos de
+runtime y prueba `/api/health`.
+
 ## Flujo de deploy
 
 El workflow [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml):
@@ -135,7 +198,8 @@ URL en Cloudflare. Sin CDN se sirven por el proxy del Worker.
 
 ## Tareas programadas
 
-El Worker corre cada 15 minutos (`*/15 * * * *`):
+Solo producción corre crons cada 15 minutos (`*/15 * * * *`). Staging se genera
+sin `triggers.crons`.
 
 - sincronización hidrométrica de las fuentes vencidas;
 - limpieza de sesiones y actividad anti-abuso;

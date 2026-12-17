@@ -7,6 +7,7 @@ import {
 	buildProdWranglerConfig,
 	isValidUuid,
 	parseCliArgs,
+	parseDeployTarget,
 	runCli,
 	verifyBuiltWranglerConfig,
 } from "./generate-prod-wrangler.ts";
@@ -50,6 +51,21 @@ const SAMPLE_JSONC = `{
 				"dead_letter_queue": "rio-clorinda-image-moderation-dlq"
 			}
 		]
+	},
+	"ratelimits": [
+		{
+			"name": "ACTOR_WRITE_LIMITER",
+			"namespace_id": "1001",
+			"simple": { "limit": 20, "period": 60 }
+		},
+		{
+			"name": "IP_WRITE_LIMITER",
+			"namespace_id": "1002",
+			"simple": { "limit": 60, "period": 60 }
+		}
+	],
+	"triggers": {
+		"crons": ["*/15 * * * *"]
 	}
 }`;
 
@@ -59,6 +75,21 @@ describe("isValidUuid", () => {
 		expect(isValidUuid("<YOUR_CLOUDFLARE_D1_DATABASE_ID>")).toBe(false);
 		expect(isValidUuid("not-a-uuid")).toBe(false);
 		expect(isValidUuid("")).toBe(false);
+	});
+});
+
+describe("parseDeployTarget", () => {
+	it("defaults to production and accepts staging", () => {
+		expect(parseDeployTarget(undefined)).toBe("production");
+		expect(parseDeployTarget("  ")).toBe("production");
+		expect(parseDeployTarget("production")).toBe("production");
+		expect(parseDeployTarget(" STAGING ")).toBe("staging");
+	});
+
+	it("rejects unknown targets", () => {
+		expect(() => parseDeployTarget("preview")).toThrowError(
+			/Invalid deploy target/,
+		);
 	});
 });
 
@@ -166,6 +197,73 @@ describe("buildProdWranglerConfig", () => {
 				},
 			],
 		});
+	});
+
+	it("builds staging config without routes or cron triggers and with isolated resources", () => {
+		const result = buildProdWranglerConfig(SAMPLE_JSONC, {
+			databaseId: VALID_UUID,
+			target: "staging",
+			workerName: "rio-clorinda-staging",
+			databaseName: "rio-clorinda-db-staging",
+			customDomain: "ignored.example.com",
+			mediaBucketName: "clorinda-en-alerta-media-staging",
+			moderationQueueName: "rio-clorinda-image-moderation-staging",
+			moderationDlqName: "rio-clorinda-image-moderation-staging-dlq",
+			actorRateLimitNamespaceId: "2001",
+			ipRateLimitNamespaceId: "2002",
+		});
+
+		expect(result.name).toBe("rio-clorinda-staging");
+		expect(result.d1_databases?.[0]).toMatchObject({
+			binding: "DB",
+			database_name: "rio-clorinda-db-staging",
+			database_id: VALID_UUID,
+		});
+		expect(result.routes).toBeUndefined();
+		expect(result.triggers).toBeUndefined();
+		expect(result.workers_dev).toBe(true);
+		expect(result.r2_buckets?.[0]).toEqual({
+			binding: "MEDIA",
+			bucket_name: "clorinda-en-alerta-media-staging",
+		});
+		expect(result.vars).toEqual({
+			R2_BUCKET_NAME: "clorinda-en-alerta-media-staging",
+		});
+		expect(result.queues?.producers?.[0]?.queue).toBe(
+			"rio-clorinda-image-moderation-staging",
+		);
+		expect(result.queues?.consumers?.[0]).toEqual({
+			queue: "rio-clorinda-image-moderation-staging",
+			dead_letter_queue: "rio-clorinda-image-moderation-staging-dlq",
+		});
+		expect(result.ratelimits).toEqual([
+			{
+				name: "ACTOR_WRITE_LIMITER",
+				namespace_id: "2001",
+				simple: { limit: 20, period: 60 },
+			},
+			{
+				name: "IP_WRITE_LIMITER",
+				namespace_id: "2002",
+				simple: { limit: 60, period: 60 },
+			},
+		]);
+	});
+
+	it("preserves production cron triggers and rejects invalid rate limit ids", () => {
+		const production = buildProdWranglerConfig(SAMPLE_JSONC, {
+			databaseId: VALID_UUID,
+		});
+
+		expect(production.triggers).toEqual({ crons: ["*/15 * * * *"] });
+		expect(production.workers_dev).toBeUndefined();
+
+		expect(() =>
+			buildProdWranglerConfig(SAMPLE_JSONC, {
+				databaseId: VALID_UUID,
+				actorRateLimitNamespaceId: "not-a-number",
+			}),
+		).toThrowError(/ACTOR_RATE_LIMIT_NAMESPACE_ID/);
 	});
 
 	it("rejects bucket or queue overrides when the bindings are missing", () => {
@@ -279,10 +377,16 @@ describe("parseCliArgs & runCli", () => {
 		expect(parseCliArgs(["--require-auth", "--input", "a.jsonc", "--output", "b.jsonc"])).toEqual({
 			requireAuth: true,
 			verifyBuilt: false,
+			target: "production",
 			input: "a.jsonc",
 			output: "b.jsonc",
 			built: "dist/worker/wrangler.json",
 		});
+		expect(
+			parseCliArgs(["--target", "staging", "--output", "wrangler.staging.jsonc"])
+				.target,
+		).toBe("staging");
+		expect(parseCliArgs([], "staging").target).toBe("staging");
 	});
 
 	it("generates and verifies configs end-to-end in a temporary directory", () => {
@@ -336,6 +440,41 @@ describe("parseCliArgs & runCli", () => {
 					CLOUDFLARE_D1_DATABASE_ID: VALID_UUID,
 				}),
 			).not.toThrow();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it("generates a staging config without crons through DEPLOY_ENV and CLI overrides", () => {
+		const dir = mkdtempSync(join(tmpdir(), "rio-clorinda-staging-cfg-"));
+		try {
+			const inputPath = join(dir, "wrangler.jsonc");
+			const outputPath = join(dir, "wrangler.staging.jsonc");
+			writeFileSync(inputPath, SAMPLE_JSONC, "utf8");
+
+			runCli(
+				["--input", inputPath, "--output", outputPath, "--target", "staging"],
+				{
+					CLOUDFLARE_D1_DATABASE_ID: VALID_UUID,
+					CLOUDFLARE_WORKER_NAME: "rio-clorinda-staging",
+					MEDIA_BUCKET_NAME: "staging-media",
+					IMAGE_MODERATION_QUEUE_NAME: "staging-moderation",
+					IMAGE_MODERATION_DLQ_NAME: "staging-moderation-dlq",
+					ACTOR_RATE_LIMIT_NAMESPACE_ID: "2001",
+					IP_RATE_LIMIT_NAMESPACE_ID: "2002",
+				},
+			);
+
+			const generated = JSON.parse(readFileSync(outputPath, "utf8")) as {
+				triggers?: unknown;
+				routes?: unknown;
+				workers_dev?: boolean;
+				name?: string;
+			};
+			expect(generated.name).toBe("rio-clorinda-staging");
+			expect(generated.triggers).toBeUndefined();
+			expect(generated.routes).toBeUndefined();
+			expect(generated.workers_dev).toBe(true);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

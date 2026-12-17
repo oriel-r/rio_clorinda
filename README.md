@@ -73,6 +73,8 @@ Aplicación web full-stack construida sobre **Cloudflare Workers**, **D1 (SQLite
 | `pnpm db:check` | Valida consistencia de esquema y migraciones Drizzle |
 | `pnpm db:migrate:local` | Aplica migraciones sobre la D1 local de Miniflare |
 | `pnpm db:migrate:remote` | Aplica migraciones sobre la D1 remota definida en `wrangler.prod.jsonc` |
+| `pnpm staging:provision` | Provisiona recursos, Environment y secrets/variables de staging de forma idempotente |
+| `pnpm staging:seed` | Carga datos sintéticos e idempotentes en la D1 de staging |
 | `pnpm db:studio` | Abre Drizzle Studio contra la base local más reciente |
 | `pnpm cf-typegen` | Regenera `worker-configuration.d.ts` desde `wrangler.jsonc` |
 | `pnpm map:extract` | Extrae el recorte regional de Protomaps (`clorinda-YYYYMMDD.pmtiles`) |
@@ -117,9 +119,11 @@ La configuración de producción no vive en el repo: `wrangler.jsonc` es genéri
   pnpm deploy
   ```
 
+Staging usa un Worker, D1, R2, colas y rate limits propios, sin dominio ni crons, expuesto en `https://rio-clorinda-staging.<subdominio>.workers.dev`. Se provisiona con `pnpm staging:provision`, se puebla con `pnpm staging:seed` y se despliega solo al mergear una PR hacia `development` con el Environment `staging`. Más detalles en [`docs/deployment.md`](docs/deployment.md).
+
 Los recursos de Cloudflare, los secretos/variables, el mapa, las fotos y la verificación post-deploy están en [`docs/deployment.md`](docs/deployment.md).
 
-Las tareas programadas del Worker corren cada 15 minutos (`*/15 * * * *`): sincronización hidrométrica, limpieza de actores y barrido de moderación.
+Las tareas programadas solo corren en producción cada 15 minutos (`*/15 * * * *`): sincronización hidrométrica, limpieza de actores y barrido de moderación.
 
 ## Instalación como aplicación (PWA)
 
