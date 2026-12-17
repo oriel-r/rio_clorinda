@@ -678,8 +678,8 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(within(villetaDialog).getByText("Villeta")).toBeInTheDocument();
 		expect(within(villetaDialog).getByText("Desactualizado")).toBeInTheDocument();
 		expect(
-			within(villetaDialog).getByText("Timeout temporal al consultar DMH"),
-		).toBeInTheDocument();
+			within(villetaDialog).queryByText("Timeout temporal al consultar DMH"),
+		).not.toBeInTheDocument();
 
 		await user.click(
 			within(villetaDialog).getByRole("button", {
