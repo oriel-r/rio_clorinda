@@ -74,3 +74,18 @@ export function isRealtimeForcedNetworkRequest({
 			REALTIME_FORCE_NETWORK_HEADER_VALUE
 	);
 }
+
+/**
+ * The SPA fallback returns index.html with status 200 for missing hashed
+ * assets. Never persist that HTML as a JS/CSS chunk, or the dynamic import
+ * keeps failing from the cache until the browser evicts it.
+ */
+export function isCacheableAssetResponse(
+	response: Pick<Response, "headers" | "status">,
+): boolean {
+	if (response.status !== 200) {
+		return false;
+	}
+	const contentType = response.headers.get("content-type") ?? "";
+	return /(?:javascript|ecmascript|text\/css)/i.test(contentType);
+}

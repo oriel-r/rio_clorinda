@@ -4,6 +4,7 @@ import {
 	REALTIME_FORCE_NETWORK_HEADER_VALUE,
 } from "../../../shared/realtime";
 import {
+	isCacheableAssetResponse,
 	isRealtimeForcedNetworkRequest,
 	resolvePwaDeploymentOrigins,
 } from "./pwa-runtime-caching";
@@ -100,5 +101,34 @@ describe("realtime Workbox NetworkOnly rule", () => {
 				},
 			}),
 		).toBe(false);
+	});
+});
+
+describe("isCacheableAssetResponse", () => {
+	it.each([
+		["text/javascript", true],
+		["application/javascript; charset=utf-8", true],
+		["text/css; charset=utf-8", true],
+		["text/html; charset=utf-8", false],
+		["application/json", false],
+	])("accepts content-type %s -> %s", (contentType, expected) => {
+		const response = new Response(
+			contentType === "text/css; charset=utf-8" ? "body{}" : "export {}",
+			{
+				status: 200,
+				headers: { "content-type": contentType },
+			},
+		);
+
+		expect(isCacheableAssetResponse(response)).toBe(expected);
+	});
+
+	it("rejects non-200 responses even with a script content type", () => {
+		const response = new Response("missing", {
+			status: 404,
+			headers: { "content-type": "text/javascript" },
+		});
+
+		expect(isCacheableAssetResponse(response)).toBe(false);
 	});
 });

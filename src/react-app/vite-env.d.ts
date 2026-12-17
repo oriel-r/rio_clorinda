@@ -12,6 +12,9 @@ interface ImportMeta {
 	readonly env: ImportMetaEnv;
 }
 
+declare const __PWA_MAP_ORIGINS__: string[];
+declare const __PWA_MEDIA_ORIGINS__: string[];
+
 declare module "~icons/material-symbols/*?raw" {
 	const src: string;
 	export default src;
