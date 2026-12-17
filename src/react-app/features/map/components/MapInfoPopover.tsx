@@ -91,7 +91,7 @@ export function MapInfoPopover() {
 							</a>
 						</p>
 
-						<div className="rounded-xl border border-border bg-muted/50 px-3 py-2 text-xs leading-snug text-muted-foreground">
+						<div className="rounded-xl bg-surface-tint px-3 py-2 text-xs leading-snug text-muted-foreground">
 							<p className="font-medium text-foreground">
 								Datos comunitarios y no oficiales
 							</p>

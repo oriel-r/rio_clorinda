@@ -162,7 +162,7 @@ export function StationDetailDrawer({
 					<>
 						<DrawerHeader
 							className={cn(
-								"flex shrink-0 flex-row items-start justify-between gap-3 border-b border-border p-4 text-left",
+								"flex shrink-0 flex-row items-start justify-between gap-3 px-4 pt-4 pb-2 text-left",
 								!compact &&
 									"pt-[max(1rem,env(safe-area-inset-top,0px))]",
 							)}
@@ -197,7 +197,7 @@ export function StationDetailDrawer({
 							</DrawerClose>
 						</DrawerHeader>
 
-						<div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+						<div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
 							<div className="flex flex-wrap items-center gap-2">
 								<span
 									className={cn(
@@ -224,7 +224,7 @@ export function StationDetailDrawer({
 								)}
 
 								{station.isProxied && (!compact || !hasProxyNote) && (
-									<span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">
+									<span className="inline-flex items-center gap-1 rounded-full bg-surface-tint px-2.5 py-0.5 text-xs font-medium text-surface-tint-foreground">
 										<IconLink
 											className="size-3.5 shrink-0"
 											aria-hidden="true"
@@ -246,7 +246,7 @@ export function StationDetailDrawer({
 								<div
 									role="note"
 									aria-label="Nota de estación correlacionada"
-									className="flex gap-2.5 rounded-xl border border-border bg-muted/50 p-3 text-xs text-foreground"
+									className="flex gap-2.5 rounded-xl bg-surface-tint p-3 text-xs text-surface-tint-foreground"
 								>
 									<IconInfo
 										className="mt-0.5 size-4 shrink-0 text-muted-foreground"
@@ -280,7 +280,7 @@ export function StationDetailDrawer({
 										<p className="text-3xl font-semibold tracking-tight text-foreground tabular-nums sm:text-4xl">
 											{formatMeters(reading.levelMeters)}
 										</p>
-										<dl className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-card p-3 text-sm tabular-nums min-[360px]:grid-cols-2">
+										<dl className="grid grid-cols-1 gap-3 rounded-xl bg-surface-tint p-3 text-sm text-surface-tint-foreground tabular-nums min-[360px]:grid-cols-2">
 											{!compact && (
 												<>
 													<div>
@@ -365,7 +365,7 @@ export function StationDetailDrawer({
 								) : (
 									<div
 										role="status"
-										className="space-y-2 rounded-xl border border-border bg-muted/40 p-3 text-xs text-muted-foreground"
+										className="space-y-2 rounded-xl bg-surface-tint p-3 text-xs text-muted-foreground"
 									>
 										<p>
 											Sin lectura disponible aún (estado:{" "}
@@ -383,7 +383,7 @@ export function StationDetailDrawer({
 							</section>
 
 							{compact && (
-								<details className="group rounded-xl border border-border bg-card">
+								<details className="group rounded-xl bg-surface-tint">
 									<summary className="flex min-h-11 cursor-pointer touch-manipulation items-center justify-between gap-2 px-3 text-sm font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2">
 										Detalle técnico
 										<IconExpandMore
@@ -412,7 +412,7 @@ export function StationDetailDrawer({
 												{officialLevels.map((level) => (
 													<div
 														key={level.label}
-														className="rounded-xl border border-border bg-card p-2.5"
+														className="rounded-xl bg-background/70 p-2.5"
 													>
 														<dt className="text-muted-foreground">
 															{level.label}
@@ -437,7 +437,7 @@ export function StationDetailDrawer({
 										{officialLevels.map((level) => (
 											<div
 												key={level.label}
-												className="rounded-xl border border-border bg-card p-2.5"
+												className="rounded-xl bg-surface-tint p-2.5 text-surface-tint-foreground"
 											>
 												<dt className="text-muted-foreground">
 													{level.label}
@@ -456,7 +456,7 @@ export function StationDetailDrawer({
 									<h3 className="text-sm font-semibold text-foreground">
 										Crecidas históricas
 									</h3>
-									<ul className="divide-y divide-border rounded-xl border border-border bg-card text-sm tabular-nums">
+									<ul className="space-y-0.5 rounded-xl bg-surface-tint p-1 text-sm text-surface-tint-foreground tabular-nums">
 										{historicalMarks.map((mark) => {
 											const comparison = compareToReferenceLevel(
 												reading?.levelMeters,
@@ -465,7 +465,7 @@ export function StationDetailDrawer({
 											return (
 												<li
 													key={mark.id}
-													className="flex items-center justify-between gap-2 px-3 py-2"
+													className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2"
 												>
 													<span className="font-medium text-foreground">
 														{mark.label}{" "}

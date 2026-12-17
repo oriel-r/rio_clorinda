@@ -192,7 +192,7 @@ function RiverLevelCard({
 				data-testid={`level-card-${station.id}`}
 				aria-label={ariaLabel}
 				onClick={() => onSelectStation(station.id)}
-				className="flex h-full w-full touch-manipulation flex-col gap-0.5 rounded-xl border border-border bg-card/80 p-2.5 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted/80"
+				className="flex h-full w-full touch-manipulation flex-col gap-0.5 rounded-xl bg-surface-tint p-2.5 text-left text-surface-tint-foreground transition-colors hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-foreground/10"
 			>
 				<span className="flex items-start justify-between gap-1">
 					<span className="line-clamp-2 min-w-0 flex-1 text-xs leading-tight font-semibold text-foreground">
@@ -312,14 +312,14 @@ function HeroLevelCard({
 	return (
 		<section
 			aria-label={`Nivel destacado en Clorinda: ${row.displayName}`}
-			className="overflow-hidden rounded-xl border border-border bg-card/80"
+			className="overflow-hidden rounded-xl bg-surface-tint text-surface-tint-foreground"
 		>
 			<button
 				type="button"
 				data-testid={`hero-level-card-${station.id}`}
 				aria-label={ariaLabel}
 				onClick={() => onSelectStation(station.id)}
-				className="flex w-full touch-manipulation flex-col gap-1 px-2.5 py-2 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted/80"
+				className="flex w-full touch-manipulation flex-col gap-1 px-2.5 py-2 text-left transition-colors hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-foreground/10"
 			>
 				<span className="flex items-center justify-between gap-2">
 					<span className="min-w-0 text-sm leading-tight font-semibold text-foreground">
@@ -377,7 +377,7 @@ function HeroLevelCard({
 			</button>
 			{referenceMarks.length > 0 && selectedMark && (
 				<div
-					className="space-y-1.5 border-t border-border px-2.5 py-2"
+					className="space-y-1.5 px-2.5 pt-1 pb-2"
 					data-testid="reference-comparator"
 				>
 					<div
@@ -471,7 +471,7 @@ function UpstreamLevelCard({
 			data-testid={`upstream-card-${station.id}`}
 			aria-label={ariaLabel}
 			onClick={() => onSelectStation(station.id)}
-			className="flex w-full touch-manipulation flex-col gap-1 rounded-xl border border-border bg-card/80 px-2.5 py-2 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted/80"
+			className="flex w-full touch-manipulation flex-col gap-1 rounded-xl bg-surface-tint px-2.5 py-2 text-left text-surface-tint-foreground transition-colors hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-foreground/10"
 		>
 			<span className="flex items-center justify-between gap-2">
 				<span className="min-w-0 truncate text-sm leading-tight font-semibold text-foreground">
@@ -751,7 +751,7 @@ export function RiverLevelsList({
 													onClick={() =>
 														setShowAllMeasurements((current) => !current)
 													}
-													className="flex min-h-11 w-full touch-manipulation items-center justify-between gap-2 rounded-xl border border-border bg-muted/60 px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted"
+													className="flex min-h-11 w-full touch-manipulation items-center justify-between gap-2 rounded-xl bg-surface-tint px-3 py-2 text-sm font-medium text-surface-tint-foreground transition-colors hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-foreground/10"
 												>
 													{showAllMeasurements
 														? "Ver menos"
@@ -911,7 +911,7 @@ export function RiverLevelsPanel({
 						setExpanded(next);
 						onExpandedChange?.(next);
 					}}
-					className="inline-flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-xl border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+					className="inline-flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
 				>
 					{expanded ? (
 						<IconExpandLess className="size-5" aria-hidden="true" />

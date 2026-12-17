@@ -196,7 +196,7 @@ export function MarkerDetailDrawer({
 									{meta.label}
 								</span>
 								{meta.groupLabel && (
-									<span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+									<span className="inline-flex items-center rounded-full bg-surface-tint px-2.5 py-1 text-xs font-medium text-muted-foreground">
 										{meta.groupLabel}
 									</span>
 								)}
@@ -269,7 +269,7 @@ export function MarkerDetailDrawer({
 										<div
 											role="group"
 											aria-label="Estado del punto"
-											className="flex flex-1 gap-1 rounded-xl border border-border bg-muted p-1"
+											className="flex flex-1 gap-1 rounded-xl bg-muted p-1"
 										>
 											<Button
 												type="button"

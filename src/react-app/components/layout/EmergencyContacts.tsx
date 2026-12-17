@@ -1,8 +1,11 @@
+import { useId, useState } from "react";
+import IconAdd from "~icons/material-symbols/add-rounded";
 import IconBolt from "~icons/material-symbols/electric-bolt-rounded";
 import IconFireDepartment from "~icons/material-symbols/local-fire-department-rounded";
 import IconLocalPolice from "~icons/material-symbols/local-police-rounded";
 import IconMedicalServices from "~icons/material-symbols/medical-services-rounded";
 import IconPhoneInTalk from "~icons/material-symbols/phone-in-talk-rounded";
+import IconRemove from "~icons/material-symbols/remove-rounded";
 import { cn } from "@/lib/utils";
 
 export interface EmergencyPhoneNumber {
@@ -70,56 +73,98 @@ const EMERGENCY_CONTACTS: readonly EmergencyContact[] = [
 	},
 ];
 
+const CALL_BUTTON_CLASS =
+	"inline-flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2";
+
+function EmergencyContactCard({ contact }: { contact: EmergencyContact }) {
+	const [isExpanded, setIsExpanded] = useState(false);
+	const numbersPanelId = useId();
+	const Icon = contact.icon;
+	const primaryNumber = contact.numbers[0];
+
+	return (
+		<li
+			data-testid={`emergency-contact-${contact.id}`}
+			className="rounded-2xl bg-surface-tint p-2.5 text-surface-tint-foreground"
+		>
+			<div className="flex items-center gap-2">
+				<button
+					type="button"
+					aria-expanded={isExpanded}
+					aria-controls={isExpanded ? numbersPanelId : undefined}
+					aria-label={
+						isExpanded
+							? `Ocultar números de ${contact.label}`
+							: `Ver números de ${contact.label}`
+					}
+					onClick={() => setIsExpanded((expanded) => !expanded)}
+					className="flex min-h-11 min-w-0 flex-1 touch-manipulation items-center gap-2 rounded-xl text-left transition-colors hover:bg-background/50 active:bg-background/70 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+				>
+					<span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-background/70 text-foreground">
+						<Icon className="size-5" aria-hidden="true" />
+					</span>
+					<span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
+						{contact.label}
+					</span>
+					<span className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-background/70 text-foreground">
+						{isExpanded ? (
+							<IconRemove className="size-7" aria-hidden="true" />
+						) : (
+							<IconAdd className="size-7" aria-hidden="true" />
+						)}
+					</span>
+				</button>
+				<a
+					href={primaryNumber.href}
+					aria-label={`Llamar a ${contact.label} al ${primaryNumber.display}`}
+					className={cn(
+						CALL_BUTTON_CLASS,
+						"bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80",
+					)}
+				>
+					<IconPhoneInTalk className="size-5" aria-hidden="true" />
+				</a>
+			</div>
+			{isExpanded && (
+				<div id={numbersPanelId} className="mt-1.5 space-y-1">
+					{contact.numbers.map((number, index) => (
+						<a
+							key={number.href}
+							href={number.href}
+							aria-label={`Llamar a ${contact.label} al ${number.display}`}
+							className={cn(
+								"flex min-h-11 touch-manipulation items-center justify-between gap-2 rounded-xl px-3 transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
+								index === 0
+									? "bg-background/70 text-base font-bold text-foreground hover:bg-background active:bg-background"
+									: "text-sm font-medium text-muted-foreground hover:bg-background/50 hover:text-foreground active:bg-background/60",
+							)}
+						>
+							<span className="min-w-0">
+								{number.detail && (
+									<span className="block truncate text-xs font-normal">
+										{number.detail}
+									</span>
+								)}
+								<span className="tabular-nums">{number.display}</span>
+							</span>
+							<IconPhoneInTalk
+								className="size-5 shrink-0"
+								aria-hidden="true"
+							/>
+						</a>
+					))}
+				</div>
+			)}
+		</li>
+	);
+}
+
 export function EmergencyContactsList() {
 	return (
-		<ul aria-label="Números de interés de Clorinda" className="space-y-2">
-			{EMERGENCY_CONTACTS.map((contact) => {
-				const Icon = contact.icon;
-				return (
-					<li
-						key={contact.id}
-						data-testid={`emergency-contact-${contact.id}`}
-						className="rounded-2xl border border-border bg-card/80 p-3"
-					>
-						<span className="flex items-center gap-2">
-							<span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
-								<Icon className="size-5" aria-hidden="true" />
-							</span>
-							<span className="text-sm font-semibold text-foreground">
-								{contact.label}
-							</span>
-						</span>
-						<span className="mt-2 block space-y-1">
-							{contact.numbers.map((number, index) => (
-								<a
-									key={number.href}
-									href={number.href}
-									aria-label={`Llamar a ${contact.label} al ${number.display}`}
-									className={cn(
-										"flex min-h-11 touch-manipulation items-center justify-between gap-2 rounded-xl px-3 transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
-										index === 0
-											? "bg-muted/70 text-base font-bold text-foreground hover:bg-muted active:bg-muted"
-											: "text-sm font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground active:bg-muted/70",
-									)}
-								>
-									<span className="min-w-0">
-										{number.detail && (
-											<span className="block truncate text-xs font-normal">
-												{number.detail}
-											</span>
-										)}
-										<span className="tabular-nums">{number.display}</span>
-									</span>
-									<IconPhoneInTalk
-										className="size-5 shrink-0"
-										aria-hidden="true"
-									/>
-								</a>
-							))}
-						</span>
-					</li>
-				);
-			})}
+		<ul aria-label="Teléfonos útiles de Clorinda" className="space-y-2">
+			{EMERGENCY_CONTACTS.map((contact) => (
+				<EmergencyContactCard key={contact.id} contact={contact} />
+			))}
 		</ul>
 	);
 }

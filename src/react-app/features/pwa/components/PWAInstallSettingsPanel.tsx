@@ -2,7 +2,7 @@ import IconInstallMobile from "~icons/material-symbols/install-mobile-rounded";
 import { usePWAInstall } from "@/features/pwa/use-pwa-install";
 
 const ROW_CLASS =
-	"flex min-h-11 w-full touch-manipulation items-center gap-3 rounded-xl border border-border bg-card/80 p-3 text-left";
+	"flex min-h-11 w-full touch-manipulation items-center gap-3 rounded-xl bg-surface-tint p-3 text-left text-surface-tint-foreground";
 
 export function PWAInstallSettingsPanel() {
 	const { availability, promptInstall } = usePWAInstall();
@@ -22,7 +22,7 @@ export function PWAInstallSettingsPanel() {
 			<button
 				type="button"
 				data-testid="pwa-install-settings"
-				className={`${ROW_CLASS} transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted/80`}
+				className={`${ROW_CLASS} transition-colors hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-foreground/10`}
 				onClick={() => {
 					void promptInstall();
 				}}
