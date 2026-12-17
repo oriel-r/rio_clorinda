@@ -13,9 +13,37 @@ export interface D1DatabaseConfig {
 	[key: string]: unknown;
 }
 
+export interface R2BucketConfig {
+	binding?: string;
+	bucket_name?: string;
+	[key: string]: unknown;
+}
+
+export interface QueueProducerConfig {
+	binding?: string;
+	queue?: string;
+	[key: string]: unknown;
+}
+
+export interface QueueConsumerConfig {
+	queue?: string;
+	dead_letter_queue?: string;
+	[key: string]: unknown;
+}
+
+export interface QueuesConfig {
+	producers?: QueueProducerConfig[];
+	consumers?: QueueConsumerConfig[];
+	[key: string]: unknown;
+}
+
 export interface WranglerConfig {
 	name?: string;
 	d1_databases?: D1DatabaseConfig[];
+	r2_buckets?: R2BucketConfig[];
+	queues?: QueuesConfig;
+	routes?: unknown;
+	vars?: Record<string, unknown>;
 	[key: string]: unknown;
 }
 
@@ -24,6 +52,10 @@ export interface ProdWranglerEnv {
 	workerName?: string | undefined;
 	databaseName?: string | undefined;
 	mediaPublicBaseUrl?: string | undefined;
+	customDomain?: string | undefined;
+	mediaBucketName?: string | undefined;
+	moderationQueueName?: string | undefined;
+	moderationDlqName?: string | undefined;
 }
 
 export interface AuthEnv {
@@ -72,6 +104,60 @@ function findPrimaryD1Binding(config: WranglerConfig): D1DatabaseConfig {
 	return entry;
 }
 
+const CUSTOM_DOMAIN_PATTERN =
+	/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+
+function normalizeCustomDomain(value: string | undefined): string | undefined {
+	const trimmed = value?.trim();
+	if (!trimmed) {
+		return undefined;
+	}
+	if (!CUSTOM_DOMAIN_PATTERN.test(trimmed)) {
+		throw new Error(
+			"Invalid CLOUDFLARE_CUSTOM_DOMAIN format; expected a bare hostname such as example.com.",
+		);
+	}
+	return trimmed.toLowerCase();
+}
+
+function findMediaBucket(config: WranglerConfig): R2BucketConfig {
+	if (!Array.isArray(config.r2_buckets)) {
+		throw new Error("Expected r2_buckets array in Wrangler configuration.");
+	}
+	const entry = config.r2_buckets.find((bucket) => bucket?.binding === "MEDIA");
+	if (!entry || typeof entry !== "object") {
+		throw new Error(
+			'Expected an r2_buckets entry with binding "MEDIA" in Wrangler configuration.',
+		);
+	}
+	return entry;
+}
+
+function findModerationQueueEntries(config: WranglerConfig): {
+	producer: QueueProducerConfig;
+	consumer: QueueConsumerConfig;
+} {
+	if (!config.queues || typeof config.queues !== "object") {
+		throw new Error("Expected queues configuration in Wrangler configuration.");
+	}
+	const producers = Array.isArray(config.queues.producers)
+		? config.queues.producers
+		: [];
+	const consumers = Array.isArray(config.queues.consumers)
+		? config.queues.consumers
+		: [];
+	const producer =
+		producers.find((entry) => entry?.binding === "IMAGE_MODERATION_QUEUE") ??
+		producers[0];
+	const consumer = consumers[0];
+	if (!producer || !consumer) {
+		throw new Error(
+			"Expected an IMAGE_MODERATION_QUEUE producer and consumer in Wrangler configuration.",
+		);
+	}
+	return { producer, consumer };
+}
+
 function validateDatabaseId(databaseId: string | undefined): string {
 	const trimmed = databaseId?.trim() ?? "";
 	if (!trimmed) {
@@ -114,14 +200,44 @@ export function buildProdWranglerConfig(
 		dbEntry.database_name = databaseName;
 	}
 
+	const customDomain = normalizeCustomDomain(env.customDomain);
+	if (customDomain) {
+		config.routes = [{ pattern: customDomain, custom_domain: true }];
+	} else {
+		delete config.routes;
+	}
+
+	const vars: Record<string, unknown> =
+		typeof config.vars === "object" && config.vars !== null && !Array.isArray(config.vars)
+			? { ...config.vars }
+			: {};
+
 	const mediaPublicBaseUrl = env.mediaPublicBaseUrl?.trim().replace(/\/+$/, "");
 	if (mediaPublicBaseUrl) {
-		config.vars = {
-			...(typeof config.vars === "object" && config.vars !== null && !Array.isArray(config.vars)
-				? config.vars
-				: {}),
-			MEDIA_PUBLIC_BASE_URL: mediaPublicBaseUrl,
-		};
+		vars.MEDIA_PUBLIC_BASE_URL = mediaPublicBaseUrl;
+	}
+
+	const mediaBucketName = env.mediaBucketName?.trim();
+	if (mediaBucketName) {
+		findMediaBucket(config).bucket_name = mediaBucketName;
+		vars.R2_BUCKET_NAME = mediaBucketName;
+	}
+
+	if (Object.keys(vars).length > 0) {
+		config.vars = vars;
+	}
+
+	const moderationQueueName = env.moderationQueueName?.trim();
+	const moderationDlqName = env.moderationDlqName?.trim();
+	if (moderationQueueName || moderationDlqName) {
+		const { producer, consumer } = findModerationQueueEntries(config);
+		if (moderationQueueName) {
+			producer.queue = moderationQueueName;
+			consumer.queue = moderationQueueName;
+		}
+		if (moderationDlqName) {
+			consumer.dead_letter_queue = moderationDlqName;
+		}
 	}
 
 	return config;
@@ -218,6 +334,10 @@ export function runCli(
 		workerName: env.CLOUDFLARE_WORKER_NAME,
 		databaseName: env.CLOUDFLARE_D1_DATABASE_NAME,
 		mediaPublicBaseUrl: env.MEDIA_PUBLIC_BASE_URL,
+		customDomain: env.CLOUDFLARE_CUSTOM_DOMAIN,
+		mediaBucketName: env.MEDIA_BUCKET_NAME,
+		moderationQueueName: env.IMAGE_MODERATION_QUEUE_NAME,
+		moderationDlqName: env.IMAGE_MODERATION_DLQ_NAME,
 	});
 
 	writeFileSync(options.output, `${JSON.stringify(config, null, 2)}\n`, "utf8");

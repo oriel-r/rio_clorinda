@@ -97,6 +97,10 @@ jobs:
           CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
           CLOUDFLARE_WORKER_NAME: ${{ vars.CLOUDFLARE_WORKER_NAME }}
           CLOUDFLARE_D1_DATABASE_NAME: ${{ vars.CLOUDFLARE_D1_DATABASE_NAME }}
+          CLOUDFLARE_CUSTOM_DOMAIN: ${{ vars.CLOUDFLARE_CUSTOM_DOMAIN }}
+          MEDIA_BUCKET_NAME: ${{ vars.MEDIA_BUCKET_NAME }}
+          IMAGE_MODERATION_QUEUE_NAME: ${{ vars.IMAGE_MODERATION_QUEUE_NAME }}
+          IMAGE_MODERATION_DLQ_NAME: ${{ vars.IMAGE_MODERATION_DLQ_NAME }}
           MEDIA_PUBLIC_BASE_URL: ${{ vars.MEDIA_PUBLIC_BASE_URL }}
         run: node scripts/generate-prod-wrangler.ts --require-auth
 
@@ -107,6 +111,7 @@ jobs:
           VITE_MAP_PMTILES_URL: ${{ vars.VITE_MAP_PMTILES_URL }}
           VITE_MAP_GLYPHS_URL: ${{ vars.VITE_MAP_GLYPHS_URL }}
           VITE_MAP_SPRITE_BASE_URL: ${{ vars.VITE_MAP_SPRITE_BASE_URL }}
+          MEDIA_PUBLIC_BASE_URL: ${{ vars.MEDIA_PUBLIC_BASE_URL }}
         run: pnpm build
 
       - name: Verify built production bundle & dry-run

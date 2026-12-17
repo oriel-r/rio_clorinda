@@ -18,6 +18,12 @@ const SAMPLE_JSONC = `{
 	// Public Wrangler config
 	"name": "rio-clorinda",
 	"main": "./src/worker/index.ts",
+	"routes": [
+		{
+			"pattern": "stale.example.com",
+			"custom_domain": true
+		}
+	],
 	"d1_databases": [
 		{
 			"binding": "DB",
@@ -30,7 +36,21 @@ const SAMPLE_JSONC = `{
 			"binding": "MEDIA",
 			"bucket_name": "clorinda-en-alerta-media"
 		}
-	]
+	],
+	"queues": {
+		"producers": [
+			{
+				"binding": "IMAGE_MODERATION_QUEUE",
+				"queue": "rio-clorinda-image-moderation"
+			}
+		],
+		"consumers": [
+			{
+				"queue": "rio-clorinda-image-moderation",
+				"dead_letter_queue": "rio-clorinda-image-moderation-dlq"
+			}
+		]
+	}
 }`;
 
 describe("isValidUuid", () => {
@@ -76,17 +96,97 @@ describe("buildProdWranglerConfig", () => {
 		expect(result.r2_buckets).toEqual([
 			{ binding: "MEDIA", bucket_name: "clorinda-en-alerta-media" },
 		]);
+		expect(result.routes).toBeUndefined();
 	});
 
 	it("injects the public media base URL as a Worker var when configured", () => {
 		const result = buildProdWranglerConfig(SAMPLE_JSONC, {
 			databaseId: VALID_UUID,
-			mediaPublicBaseUrl: " https://media.clorindaenalerta.com/ ",
+			mediaPublicBaseUrl: " https://media.example.com/ ",
 		});
 
 		expect(result.vars).toEqual({
-			MEDIA_PUBLIC_BASE_URL: "https://media.clorindaenalerta.com",
+			MEDIA_PUBLIC_BASE_URL: "https://media.example.com",
 		});
+	});
+
+	it("injects a custom domain route only when configured", () => {
+		const result = buildProdWranglerConfig(SAMPLE_JSONC, {
+			databaseId: VALID_UUID,
+			customDomain: " App.Example.COM ",
+		});
+
+		expect(result.routes).toEqual([
+			{ pattern: "app.example.com", custom_domain: true },
+		]);
+
+		const withoutDomain = buildProdWranglerConfig(SAMPLE_JSONC, {
+			databaseId: VALID_UUID,
+		});
+		expect(withoutDomain.routes).toBeUndefined();
+	});
+
+	it("rejects invalid custom domains", () => {
+		expect(() =>
+			buildProdWranglerConfig(SAMPLE_JSONC, {
+				databaseId: VALID_UUID,
+				customDomain: "https://example.com/path",
+			}),
+		).toThrowError(/Invalid CLOUDFLARE_CUSTOM_DOMAIN/);
+	});
+
+	it("overrides media bucket, runtime bucket var, and moderation queue names", () => {
+		const result = buildProdWranglerConfig(SAMPLE_JSONC, {
+			databaseId: VALID_UUID,
+			mediaPublicBaseUrl: "https://cdn.example.com/",
+			mediaBucketName: " custom-media ",
+			moderationQueueName: " custom-moderation ",
+			moderationDlqName: " custom-moderation-dlq ",
+		});
+
+		expect(result.r2_buckets?.[0]).toEqual({
+			binding: "MEDIA",
+			bucket_name: "custom-media",
+		});
+		expect(result.vars).toEqual({
+			MEDIA_PUBLIC_BASE_URL: "https://cdn.example.com",
+			R2_BUCKET_NAME: "custom-media",
+		});
+		expect(result.queues).toEqual({
+			producers: [
+				{
+					binding: "IMAGE_MODERATION_QUEUE",
+					queue: "custom-moderation",
+				},
+			],
+			consumers: [
+				{
+					queue: "custom-moderation",
+					dead_letter_queue: "custom-moderation-dlq",
+				},
+			],
+		});
+	});
+
+	it("rejects bucket or queue overrides when the bindings are missing", () => {
+		const minimal = JSON.stringify({
+			name: "app",
+			d1_databases: [{ binding: "DB", database_name: "db" }],
+		});
+
+		expect(() =>
+			buildProdWranglerConfig(minimal, {
+				databaseId: VALID_UUID,
+				mediaBucketName: "media",
+			}),
+		).toThrowError(/r2_buckets array/);
+
+		expect(() =>
+			buildProdWranglerConfig(minimal, {
+				databaseId: VALID_UUID,
+				moderationQueueName: "queue",
+			}),
+		).toThrowError(/queues configuration/);
 	});
 
 	it("targets the entry with binding DB even when it is not at index 0", () => {
@@ -199,14 +299,36 @@ describe("parseCliArgs & runCli", () => {
 				CLOUDFLARE_ACCOUNT_ID: "test-account",
 				CLOUDFLARE_D1_DATABASE_ID: VALID_UUID,
 				CLOUDFLARE_WORKER_NAME: "rio-clorinda-prod",
+				CLOUDFLARE_CUSTOM_DOMAIN: "clorinda.example.com",
+				MEDIA_BUCKET_NAME: "prod-media",
+				IMAGE_MODERATION_QUEUE_NAME: "prod-moderation",
+				IMAGE_MODERATION_DLQ_NAME: "prod-moderation-dlq",
 			});
 
 			const generated = JSON.parse(readFileSync(outputPath, "utf8")) as {
 				name: string;
 				d1_databases: Array<{ binding: string; database_id: string }>;
+				routes?: unknown;
+				r2_buckets?: Array<{ binding: string; bucket_name: string }>;
+				queues?: {
+					producers?: Array<{ queue?: string }>;
+					consumers?: Array<{
+						queue?: string;
+						dead_letter_queue?: string;
+					}>;
+				};
 			};
 			expect(generated.name).toBe("rio-clorinda-prod");
 			expect(generated.d1_databases[0].database_id).toBe(VALID_UUID);
+			expect(generated.routes).toEqual([
+				{ pattern: "clorinda.example.com", custom_domain: true },
+			]);
+			expect(generated.r2_buckets?.[0]?.bucket_name).toBe("prod-media");
+			expect(generated.queues?.producers?.[0]?.queue).toBe("prod-moderation");
+			expect(generated.queues?.consumers?.[0]).toEqual({
+				queue: "prod-moderation",
+				dead_letter_queue: "prod-moderation-dlq",
+			});
 
 			writeFileSync(builtPath, JSON.stringify(generated), "utf8");
 			expect(() =>

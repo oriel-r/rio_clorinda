@@ -3,7 +3,10 @@ import {
 	REALTIME_FORCE_NETWORK_HEADER,
 	REALTIME_FORCE_NETWORK_HEADER_VALUE,
 } from "../../../shared/realtime";
-import { isRealtimeForcedNetworkRequest } from "./pwa-runtime-caching";
+import {
+	isRealtimeForcedNetworkRequest,
+	resolvePwaDeploymentOrigins,
+} from "./pwa-runtime-caching";
 
 function match(
 	pathname: string,
@@ -15,6 +18,44 @@ function match(
 		request: { headers: new Headers(options.headers) },
 	});
 }
+
+describe("resolvePwaDeploymentOrigins", () => {
+	it("derives cache and preconnect origins from deployment env", () => {
+		const origins = resolvePwaDeploymentOrigins({
+			VITE_MAP_PMTILES_URL:
+				"https://tiles.example.com/clorinda-20261213.pmtiles",
+			VITE_MAP_GLYPHS_URL:
+				"https://tiles.example.com/fonts/{fontstack}/{range}.pbf",
+			VITE_MAP_SPRITE_BASE_URL: "https://sprites.example.com/sprites/v4",
+			MEDIA_PUBLIC_BASE_URL: "https://media.example.com/",
+		});
+
+		expect(origins.mapOrigins).toEqual([
+			"https://tiles.example.com",
+			"https://sprites.example.com",
+		]);
+		expect(origins.mediaOrigins).toEqual(["https://media.example.com"]);
+		expect(origins.preconnectOrigins).toEqual([
+			"https://tiles.example.com",
+			"https://sprites.example.com",
+			"https://media.example.com",
+			"https://protomaps.github.io",
+		]);
+	});
+
+	it("ignores missing or invalid URLs and keeps the default Protomaps preconnect", () => {
+		const origins = resolvePwaDeploymentOrigins({
+			VITE_MAP_PMTILES_URL: "not-a-url",
+			MEDIA_PUBLIC_BASE_URL: "ftp://media.example.com",
+		});
+
+		expect(origins).toEqual({
+			mapOrigins: [],
+			mediaOrigins: [],
+			preconnectOrigins: ["https://protomaps.github.io"],
+		});
+	});
+});
 
 describe("realtime Workbox NetworkOnly rule", () => {
 	it("matches same-origin API requests carrying the forced-network header", () => {
