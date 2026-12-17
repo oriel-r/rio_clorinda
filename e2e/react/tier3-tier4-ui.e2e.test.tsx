@@ -522,6 +522,9 @@ describe("React Hydrometry E2E — Tier 4 (Realistic Application Scenarios)", ()
 		});
 		const dialog = await screen.findByRole("dialog");
 		expect(within(dialog).getByText(/6\.80\s*m/i)).toBeInTheDocument();
+		expect(
+			within(dialog).queryByText(/PNA reported S\/E/),
+		).not.toBeInTheDocument();
 	});
 
 	it("T4-05-UI: Severe drought crisis renders low-water statuses, -0.28 m anomaly, and falling trends", async () => {

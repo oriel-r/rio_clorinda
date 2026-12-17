@@ -544,9 +544,15 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		const snapshot = await hydrometry.getSnapshot();
 		expect(snapshot.lastSyncAt).toBe(currentTime.toISOString());
 		expect(snapshot.lastSuccessfulSyncAt).toBe(currentTime.toISOString());
-		expect(
-			snapshot.stations.every((station) => station.syncStatus === "stale"),
-		).toBe(true);
+		for (const station of snapshot.stations) {
+			if (station.id === "ina-puerto-pilcomayo-pna") {
+				expect(station.syncStatus).toBe("ok");
+				expect(station.reading).not.toBeNull();
+				expect(station.lastError).toBeNull();
+			} else {
+				expect(station.syncStatus).toBe("stale");
+			}
+		}
 	});
 
 	it("prunes trend points older than 7 days for both instant and day precision and removes non-upstream trend rows", async () => {
@@ -742,10 +748,87 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		expect(outageSnapshot.lastSuccessfulSyncAt).toBe(previousSuccessIso);
 		expect(outageSnapshot.lastSuccessfulSyncAt).not.toBe(lastSuccessTime);
 		for (const station of outageSnapshot.stations) {
-			expect(station.syncStatus).toBe("stale");
 			expect(station.reading).not.toBeNull();
-			expect(station.lastError).toBeTruthy();
+			if (station.id === "ina-puerto-pilcomayo-pna") {
+				expect(station.syncStatus).toBe("ok");
+				expect(station.lastError).toBeNull();
+			} else {
+				expect(station.syncStatus).toBe("stale");
+				expect(station.lastError).toBeTruthy();
+			}
 		}
+	});
+
+	it("keeps a fresh cached PNA reading ok on transient failure, logs the error, and marks it stale after 12h", async () => {
+		let currentTime = new Date(BASE_NOW.getTime());
+		const config = buildDefaultMockConfig(currentTime);
+		const hydrometry = createHydrometryModule({
+			db,
+			now: () => currentTime,
+			fetchFn: createMockFetch(config),
+		});
+		await hydrometry.syncLatestData("manual");
+		const baselinePna = (await hydrometry.getSnapshot()).stations.find(
+			(s) => s.id === "ina-puerto-pilcomayo-pna",
+		);
+		expect(baselinePna?.syncStatus).toBe("ok");
+		expect(baselinePna?.reading).not.toBeNull();
+
+		currentTime = new Date(BASE_NOW.getTime() + 3_600_000);
+		config.inaSeries["55"] = "error";
+		const warnings: Array<{ message: string; meta?: Record<string, unknown> }> =
+			[];
+		const failingModule = createHydrometryModule({
+			db,
+			now: () => currentTime,
+			fetchFn: createMockFetch(config),
+			logger: {
+				debug: () => undefined,
+				info: () => undefined,
+				warn: (message, meta) => {
+					warnings.push({ message, meta });
+				},
+				error: () => undefined,
+			},
+		});
+		await failingModule.syncLatestData("cron");
+
+		const freshSnapshot = await failingModule.getSnapshot();
+		const freshPna = freshSnapshot.stations.find(
+			(s) => s.id === "ina-puerto-pilcomayo-pna",
+		);
+		expect(freshPna?.syncStatus).toBe("ok");
+		expect(freshPna?.lastError).toBeNull();
+		expect(freshPna?.reading?.observedAt).toBe(
+			baselinePna?.reading?.observedAt,
+		);
+		expect(
+			warnings.some(
+				(entry) =>
+					entry.message ===
+						"Hydrometry sync failed; keeping fresh cached PNA reading" &&
+					typeof entry.meta?.error === "string" &&
+					entry.meta.error.length > 0,
+			),
+		).toBe(true);
+
+		currentTime = new Date(BASE_NOW.getTime() + 13 * 3_600_000);
+		const staleModule = createHydrometryModule({
+			db,
+			now: () => currentTime,
+			fetchFn: createMockFetch(config),
+		});
+		await staleModule.syncLatestData("cron");
+
+		const staleSnapshot = await staleModule.getSnapshot();
+		const stalePna = staleSnapshot.stations.find(
+			(s) => s.id === "ina-puerto-pilcomayo-pna",
+		);
+		expect(stalePna?.syncStatus).toBe("stale");
+		expect(stalePna?.lastError).toBeTruthy();
+		expect(stalePna?.reading?.observedAt).toBe(
+			baselinePna?.reading?.observedAt,
+		);
 	});
 
 	it("executes scheduled cron sync via worker.scheduled and persists D1 snapshot", async () => {
@@ -813,61 +896,64 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		]);
 		expect(first?.succeededCount).toBe(STATION_CATALOG.length);
 
+		let states = await db.select().from(hydrometrySourceState);
+		expect(
+			states.find((state) => state.sourceId === "pna")?.nextAttemptAt,
+		).toBe(new Date(BASE_NOW.getTime() + 15 * 60_000).toISOString());
+
 		const callsAfterFirst = fetchSpy.mock.calls.length;
 		expect(await hydrometry.runScheduledSync()).toBeNull();
 		expect(fetchSpy.mock.calls.length).toBe(callsAfterFirst);
 
-		// At +1 minute only PNA is due
+		// At +1 minute no source is due (PNA cadence is 15 minutes)
 		currentTime = new Date(BASE_NOW.getTime() + 60_000);
-		const pnaRun = await hydrometry.runScheduledSync();
-		expect(pnaRun?.sourceIds).toEqual(["pna"]);
-		expect(pnaRun?.totalStations).toBe(1);
+		expect(await hydrometry.runScheduledSync()).toBeNull();
 
-		// At +5 minutes PNA and INA recent are due; INA full stays parked until 6h
+		// At +5 minutes only INA recent is due; PNA waits for its 15 minute cadence
 		currentTime = new Date(BASE_NOW.getTime() + 5 * 60_000);
 		const recentRun = await hydrometry.runScheduledSync();
-		expect(recentRun?.sourceIds).toEqual(["pna", "ina-recent"]);
-		expect(recentRun?.totalStations).toBe(5);
+		expect(recentRun?.sourceIds).toEqual(["ina-recent"]);
+		expect(recentRun?.totalStations).toBe(4);
 
-		// At +10 minutes DMH index joins in while INA full / Concepción remain parked
+		// At +10 minutes DMH index joins in while PNA / INA full / Concepción remain parked
 		currentTime = new Date(BASE_NOW.getTime() + 10 * 60_000);
 		const dmhIndexRun = await hydrometry.runScheduledSync();
-		expect(dmhIndexRun?.sourceIds).toEqual([
-			"pna",
-			"ina-recent",
-			"dmh-index",
-		]);
-		expect(dmhIndexRun?.totalStations).toBe(9);
+		expect(dmhIndexRun?.sourceIds).toEqual(["ina-recent", "dmh-index"]);
+		expect(dmhIndexRun?.totalStations).toBe(8);
 
-		// Fail PNA at +11m and verify exponential backoff pushes its next attempt out
-		currentTime = new Date(BASE_NOW.getTime() + 11 * 60_000);
+		// Fail PNA at +15m and verify exponential backoff pushes its next attempt out
+		currentTime = new Date(BASE_NOW.getTime() + 15 * 60_000);
 		config.inaSeries["55"] = { status: 500 };
 		const pnaFailure1 = await hydrometry.runScheduledSync();
-		expect(pnaFailure1?.sourceIds).toEqual(["pna"]);
-		expect(pnaFailure1?.status).toBe("error");
+		expect(pnaFailure1?.sourceIds).toContain("pna");
+		expect(pnaFailure1?.status).toBe("partial");
 
-		let states = await db.select().from(hydrometrySourceState);
+		states = await db.select().from(hydrometrySourceState);
 		let pnaState = states.find((state) => state.sourceId === "pna");
 		expect(pnaState?.consecutiveFailures).toBe(1);
 		expect(pnaState?.nextAttemptAt).toBe(
-			new Date(currentTime.getTime() + 60_000).toISOString(),
+			new Date(currentTime.getTime() + 15 * 60_000).toISOString(),
 		);
 
-		currentTime = new Date(BASE_NOW.getTime() + 12 * 60_000);
+		// Backoff suppresses the next cycle before the 15m retry
+		currentTime = new Date(BASE_NOW.getTime() + 16 * 60_000);
+		expect(await hydrometry.runScheduledSync()).toBeNull();
+
+		currentTime = new Date(BASE_NOW.getTime() + 30 * 60_000);
 		await hydrometry.runScheduledSync();
 		states = await db.select().from(hydrometrySourceState);
 		pnaState = states.find((state) => state.sourceId === "pna");
 		expect(pnaState?.consecutiveFailures).toBe(2);
 		expect(pnaState?.nextAttemptAt).toBe(
-			new Date(currentTime.getTime() + 2 * 60_000).toISOString(),
+			new Date(currentTime.getTime() + 30 * 60_000).toISOString(),
 		);
 
-		// Backoff suppresses the next minute attempt
-		currentTime = new Date(BASE_NOW.getTime() + 13 * 60_000);
+		// Backoff is capped at 30 minutes and suppresses the next minute attempt
+		currentTime = new Date(BASE_NOW.getTime() + 31 * 60_000);
 		expect(await hydrometry.runScheduledSync()).toBeNull();
 
-		// Recovery resets failure count and resumes normal cadence
-		currentTime = new Date(BASE_NOW.getTime() + 14 * 60_000);
+		// Recovery resets failure count and resumes the 15 minute cadence
+		currentTime = new Date(BASE_NOW.getTime() + 60 * 60_000);
 		config.inaSeries["55"] = {
 			unit: "m",
 			observations: buildDefaultObservations(
@@ -884,7 +970,7 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		pnaState = states.find((state) => state.sourceId === "pna");
 		expect(pnaState?.consecutiveFailures).toBe(0);
 		expect(pnaState?.nextAttemptAt).toBe(
-			new Date(currentTime.getTime() + 60_000).toISOString(),
+			new Date(currentTime.getTime() + 15 * 60_000).toISOString(),
 		);
 	});
 
@@ -981,8 +1067,12 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		expect(fetchSpy.mock.calls.length).toBe(callsAfterScheduled);
 
 		currentTime = new Date(BASE_NOW.getTime() + 60_000);
+		expect(await hydrometry.refreshDueSourcesIfStale()).toBeNull();
+		expect(fetchSpy.mock.calls.length).toBe(callsAfterScheduled);
+
+		currentTime = new Date(BASE_NOW.getTime() + 5 * 60_000);
 		const onDemand = await hydrometry.refreshDueSourcesIfStale();
-		expect(onDemand?.sourceIds).toEqual(["pna"]);
+		expect(onDemand?.sourceIds).toEqual(["ina-recent"]);
 		expect(fetchSpy.mock.calls.length).toBeGreaterThan(callsAfterScheduled);
 	});
 
