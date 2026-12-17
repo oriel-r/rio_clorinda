@@ -425,8 +425,8 @@ export function HydrometryMapOverlay() {
 						>
 							{activeMobileTab === "phones" && (
 								<>
-									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 px-4 pt-4 pb-2 text-left">
-										<div className="min-w-0 flex-1 space-y-1 text-left">
+									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 px-4 pt-3 pb-1.5 text-left">
+										<div className="min-w-0 flex-1 space-y-0.5 text-left">
 											<DrawerTitle className="flex items-center gap-2 text-base font-semibold text-balance text-foreground">
 												<IconPhoneInTalk
 													className="size-5 shrink-0"
@@ -461,7 +461,7 @@ export function HydrometryMapOverlay() {
 											<IconClose className="size-5" aria-hidden="true" />
 										</DrawerClose>
 									</DrawerHeader>
-									<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+									<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
 										<EmergencyContactsList />
 									</div>
 								</>
