@@ -1,3 +1,4 @@
+import { EvacuationCentersMapOverlay } from "@/features/evacuation-centers/components/EvacuationCentersMapOverlay";
 import { HydrometryMapOverlay } from "@/features/hydrometry/components/HydrometryMapOverlay";
 import { MapView } from "@/features/map/components/MapView";
 import { MarkersMapOverlay } from "@/features/markers/components/MarkersMapOverlay";
@@ -12,6 +13,7 @@ export function MapExperience() {
 			<MapView />
 			<HydrometryMapOverlay />
 			<PumpingStationsMapOverlay />
+			<EvacuationCentersMapOverlay />
 			<MarkersMapOverlay />
 		</>
 	);

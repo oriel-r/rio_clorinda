@@ -3,6 +3,7 @@ import type { HydrometryModule } from "../../modules/hydrometry/hydrometry.modul
 import type { MarkersModule } from "../../modules/markers/markers.module";
 import type { MediaModule } from "../../modules/media/media.module";
 import type { PumpingStationsModule } from "../../modules/pumping-stations/pumping-stations.module";
+import type { EvacuationCentersModule } from "../../modules/evacuation-centers/evacuation-centers.module";
 import type { RealtimeModule } from "../../modules/realtime/realtime.module";
 import type { SystemModule } from "../../modules/system/system.module";
 
@@ -42,6 +43,7 @@ export interface AppServices {
 	readonly hydrometry: HydrometryModule;
 	readonly markers: MarkersModule;
 	readonly pumpingStations: PumpingStationsModule;
+	readonly evacuationCenters: EvacuationCentersModule;
 	readonly media: MediaModule;
 	readonly realtime: RealtimeModule;
 }
