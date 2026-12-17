@@ -24,5 +24,5 @@ Guidelines for AI coding agents working in this repository.
 
 ## Security & Infrastructure Hygiene
 
-- Never commit secrets, `.dev.vars`, `.env*`, `wrangler.prod.jsonc`, `wrangler.local.jsonc`, or real Cloudflare identifiers (`database_id`, `account_id`, API tokens).
-- Keep `wrangler.jsonc` generic so local development and tests work out of the box without Cloudflare credentials.
+- Never commit secrets, `.dev.vars`, `.env*`, `wrangler.prod.jsonc`, `wrangler.staging.jsonc`, `wrangler.local.jsonc`, or real Cloudflare identifiers (`database_id`, `account_id`, API tokens).
+- Keep `wrangler.jsonc` generic so local development and tests work out of the box without Cloudflare credentials. Environment-specific values (custom domain, bucket/queue names, database ID, Worker name) are injected into `wrangler.prod.jsonc` or `wrangler.staging.jsonc` by `scripts/generate-prod-wrangler.ts` from GitHub Actions secrets and variables.

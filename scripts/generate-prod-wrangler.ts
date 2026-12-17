@@ -13,17 +13,63 @@ export interface D1DatabaseConfig {
 	[key: string]: unknown;
 }
 
-export interface WranglerConfig {
-	name?: string;
-	d1_databases?: D1DatabaseConfig[];
+export interface R2BucketConfig {
+	binding?: string;
+	bucket_name?: string;
 	[key: string]: unknown;
 }
 
+export interface QueueProducerConfig {
+	binding?: string;
+	queue?: string;
+	[key: string]: unknown;
+}
+
+export interface QueueConsumerConfig {
+	queue?: string;
+	dead_letter_queue?: string;
+	[key: string]: unknown;
+}
+
+export interface QueuesConfig {
+	producers?: QueueProducerConfig[];
+	consumers?: QueueConsumerConfig[];
+	[key: string]: unknown;
+}
+
+export interface RateLimitConfig {
+	name?: string;
+	namespace_id?: string;
+	[key: string]: unknown;
+}
+
+export interface WranglerConfig {
+	name?: string;
+	d1_databases?: D1DatabaseConfig[];
+	r2_buckets?: R2BucketConfig[];
+	queues?: QueuesConfig;
+	ratelimits?: RateLimitConfig[];
+	triggers?: Record<string, unknown>;
+	routes?: unknown;
+	workers_dev?: boolean;
+	vars?: Record<string, unknown>;
+	[key: string]: unknown;
+}
+
+export type DeployTarget = "production" | "staging";
+
 export interface ProdWranglerEnv {
 	databaseId: string | undefined;
+	target?: DeployTarget | undefined;
 	workerName?: string | undefined;
 	databaseName?: string | undefined;
 	mediaPublicBaseUrl?: string | undefined;
+	customDomain?: string | undefined;
+	mediaBucketName?: string | undefined;
+	moderationQueueName?: string | undefined;
+	moderationDlqName?: string | undefined;
+	actorRateLimitNamespaceId?: string | undefined;
+	ipRateLimitNamespaceId?: string | undefined;
 }
 
 export interface AuthEnv {
@@ -34,6 +80,7 @@ export interface AuthEnv {
 export interface CliOptions {
 	requireAuth: boolean;
 	verifyBuilt: boolean;
+	target: DeployTarget;
 	input: string;
 	output: string;
 	built: string;
@@ -41,6 +88,19 @@ export interface CliOptions {
 
 export function isValidUuid(value: string): boolean {
 	return UUID_PATTERN.test(value.trim());
+}
+
+export function parseDeployTarget(value: string | undefined): DeployTarget {
+	const normalized = value?.trim().toLowerCase();
+	if (!normalized || normalized === "production") {
+		return "production";
+	}
+	if (normalized === "staging") {
+		return "staging";
+	}
+	throw new Error(
+		`Invalid deploy target "${value}". Expected "production" or "staging".`,
+	);
 }
 
 /** Ensures Cloudflare deployment credentials are present without echoing secret values. */
@@ -70,6 +130,89 @@ function findPrimaryD1Binding(config: WranglerConfig): D1DatabaseConfig {
 		);
 	}
 	return entry;
+}
+
+const CUSTOM_DOMAIN_PATTERN =
+	/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+
+function normalizeCustomDomain(value: string | undefined): string | undefined {
+	const trimmed = value?.trim();
+	if (!trimmed) {
+		return undefined;
+	}
+	if (!CUSTOM_DOMAIN_PATTERN.test(trimmed)) {
+		throw new Error(
+			"Invalid CLOUDFLARE_CUSTOM_DOMAIN format; expected a bare hostname such as example.com.",
+		);
+	}
+	return trimmed.toLowerCase();
+}
+
+function findMediaBucket(config: WranglerConfig): R2BucketConfig {
+	if (!Array.isArray(config.r2_buckets)) {
+		throw new Error("Expected r2_buckets array in Wrangler configuration.");
+	}
+	const entry = config.r2_buckets.find((bucket) => bucket?.binding === "MEDIA");
+	if (!entry || typeof entry !== "object") {
+		throw new Error(
+			'Expected an r2_buckets entry with binding "MEDIA" in Wrangler configuration.',
+		);
+	}
+	return entry;
+}
+
+function findModerationQueueEntries(config: WranglerConfig): {
+	producer: QueueProducerConfig;
+	consumer: QueueConsumerConfig;
+} {
+	if (!config.queues || typeof config.queues !== "object") {
+		throw new Error("Expected queues configuration in Wrangler configuration.");
+	}
+	const producers = Array.isArray(config.queues.producers)
+		? config.queues.producers
+		: [];
+	const consumers = Array.isArray(config.queues.consumers)
+		? config.queues.consumers
+		: [];
+	const producer =
+		producers.find((entry) => entry?.binding === "IMAGE_MODERATION_QUEUE") ??
+		producers[0];
+	const consumer = consumers[0];
+	if (!producer || !consumer) {
+		throw new Error(
+			"Expected an IMAGE_MODERATION_QUEUE producer and consumer in Wrangler configuration.",
+		);
+	}
+	return { producer, consumer };
+}
+
+function findRateLimit(config: WranglerConfig, name: string): RateLimitConfig {
+	if (!Array.isArray(config.ratelimits)) {
+		throw new Error("Expected ratelimits array in Wrangler configuration.");
+	}
+	const entry = config.ratelimits.find((item) => item?.name === name);
+	if (!entry) {
+		throw new Error(
+			`Expected a ratelimits entry named "${name}" in Wrangler configuration.`,
+		);
+	}
+	return entry;
+}
+
+function normalizeNamespaceId(
+	value: string | undefined,
+	label: string,
+): string | undefined {
+	const trimmed = value?.trim();
+	if (!trimmed) {
+		return undefined;
+	}
+	if (!/^[1-9]\d*$/.test(trimmed)) {
+		throw new Error(
+			`Invalid ${label}; expected a positive integer string.`,
+		);
+	}
+	return trimmed;
 }
 
 function validateDatabaseId(databaseId: string | undefined): string {
@@ -104,6 +247,11 @@ export function buildProdWranglerConfig(
 
 	dbEntry.database_id = databaseId;
 
+	const target = env.target ?? "production";
+	if (target !== "production" && target !== "staging") {
+		throw new Error(`Unsupported deploy target "${String(target)}".`);
+	}
+
 	const workerName = env.workerName?.trim();
 	if (workerName) {
 		config.name = workerName;
@@ -114,14 +262,66 @@ export function buildProdWranglerConfig(
 		dbEntry.database_name = databaseName;
 	}
 
+	if (target === "staging") {
+		delete config.routes;
+		delete config.triggers;
+		config.workers_dev = true;
+	} else {
+		const customDomain = normalizeCustomDomain(env.customDomain);
+		if (customDomain) {
+			config.routes = [{ pattern: customDomain, custom_domain: true }];
+		} else {
+			delete config.routes;
+		}
+	}
+
+	const vars: Record<string, unknown> =
+		typeof config.vars === "object" && config.vars !== null && !Array.isArray(config.vars)
+			? { ...config.vars }
+			: {};
+
 	const mediaPublicBaseUrl = env.mediaPublicBaseUrl?.trim().replace(/\/+$/, "");
 	if (mediaPublicBaseUrl) {
-		config.vars = {
-			...(typeof config.vars === "object" && config.vars !== null && !Array.isArray(config.vars)
-				? config.vars
-				: {}),
-			MEDIA_PUBLIC_BASE_URL: mediaPublicBaseUrl,
-		};
+		vars.MEDIA_PUBLIC_BASE_URL = mediaPublicBaseUrl;
+	}
+
+	const mediaBucketName = env.mediaBucketName?.trim();
+	if (mediaBucketName) {
+		findMediaBucket(config).bucket_name = mediaBucketName;
+		vars.R2_BUCKET_NAME = mediaBucketName;
+	}
+
+	if (Object.keys(vars).length > 0) {
+		config.vars = vars;
+	}
+
+	const moderationQueueName = env.moderationQueueName?.trim();
+	const moderationDlqName = env.moderationDlqName?.trim();
+	if (moderationQueueName || moderationDlqName) {
+		const { producer, consumer } = findModerationQueueEntries(config);
+		if (moderationQueueName) {
+			producer.queue = moderationQueueName;
+			consumer.queue = moderationQueueName;
+		}
+		if (moderationDlqName) {
+			consumer.dead_letter_queue = moderationDlqName;
+		}
+	}
+
+	const actorNamespaceId = normalizeNamespaceId(
+		env.actorRateLimitNamespaceId,
+		"ACTOR_RATE_LIMIT_NAMESPACE_ID",
+	);
+	if (actorNamespaceId) {
+		findRateLimit(config, "ACTOR_WRITE_LIMITER").namespace_id = actorNamespaceId;
+	}
+
+	const ipNamespaceId = normalizeNamespaceId(
+		env.ipRateLimitNamespaceId,
+		"IP_RATE_LIMIT_NAMESPACE_ID",
+	);
+	if (ipNamespaceId) {
+		findRateLimit(config, "IP_WRITE_LIMITER").namespace_id = ipNamespaceId;
 	}
 
 	return config;
@@ -161,10 +361,14 @@ function readFlagValue(argv: string[], index: number, flag: string): string {
 	return value;
 }
 
-export function parseCliArgs(argv: string[]): CliOptions {
+export function parseCliArgs(
+	argv: string[],
+	defaultTarget: DeployTarget = "production",
+): CliOptions {
 	const options: CliOptions = {
 		requireAuth: false,
 		verifyBuilt: false,
+		target: defaultTarget,
 		input: "wrangler.jsonc",
 		output: "wrangler.prod.jsonc",
 		built: "dist/worker/wrangler.json",
@@ -176,6 +380,9 @@ export function parseCliArgs(argv: string[]): CliOptions {
 			options.requireAuth = true;
 		} else if (arg === "--verify-built") {
 			options.verifyBuilt = true;
+		} else if (arg === "--target") {
+			options.target = parseDeployTarget(readFlagValue(argv, i, arg));
+			i++;
 		} else if (arg === "--input") {
 			options.input = readFlagValue(argv, i, arg);
 			i++;
@@ -197,7 +404,7 @@ export function runCli(
 	argv: string[] = process.argv.slice(2),
 	env: NodeJS.ProcessEnv = process.env,
 ): void {
-	const options = parseCliArgs(argv);
+	const options = parseCliArgs(argv, parseDeployTarget(env.DEPLOY_ENV));
 
 	if (options.verifyBuilt) {
 		const rawBuilt = readFileSync(options.built, "utf8");
@@ -215,9 +422,16 @@ export function runCli(
 	const rawJsonc = readFileSync(options.input, "utf8");
 	const config = buildProdWranglerConfig(rawJsonc, {
 		databaseId: env.CLOUDFLARE_D1_DATABASE_ID,
+		target: options.target,
 		workerName: env.CLOUDFLARE_WORKER_NAME,
 		databaseName: env.CLOUDFLARE_D1_DATABASE_NAME,
 		mediaPublicBaseUrl: env.MEDIA_PUBLIC_BASE_URL,
+		customDomain: env.CLOUDFLARE_CUSTOM_DOMAIN,
+		mediaBucketName: env.MEDIA_BUCKET_NAME,
+		moderationQueueName: env.IMAGE_MODERATION_QUEUE_NAME,
+		moderationDlqName: env.IMAGE_MODERATION_DLQ_NAME,
+		actorRateLimitNamespaceId: env.ACTOR_RATE_LIMIT_NAMESPACE_ID,
+		ipRateLimitNamespaceId: env.IP_RATE_LIMIT_NAMESPACE_ID,
 	});
 
 	writeFileSync(options.output, `${JSON.stringify(config, null, 2)}\n`, "utf8");

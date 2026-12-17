@@ -20,6 +20,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply rio-clorinda-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply rio-clorinda-db --remote --config ./wrangler.prod.jsonc",
+    "staging:provision": "node scripts/provision-staging.ts",
+    "staging:seed": "wrangler d1 execute DB --remote --file ./scripts/seed-staging.sql --config ./wrangler.staging.jsonc -y",
     "db:studio": "drizzle-kit studio",
     "map:extract": "node scripts/extract-clorinda-pmtiles.ts",
     "pwa:icons": "node scripts/generate-pwa-icons.mjs"
@@ -77,6 +79,11 @@
     "vite": "^8.4.2",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2",
+    "workbox-core": "^7.4.1",
+    "workbox-expiration": "^7.4.1",
+    "workbox-precaching": "^7.4.1",
+    "workbox-routing": "^7.4.1",
+    "workbox-strategies": "^7.4.1",
     "workbox-window": "^7.4.1",
     "wrangler": "^4.173.1"
   }

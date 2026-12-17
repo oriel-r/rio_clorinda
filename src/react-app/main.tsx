@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router";
 import { registerSW } from "virtual:pwa-register";
+import { installChunkLoadRecovery } from "@/features/pwa/pwa-chunk-recovery";
 import { startPWAUpdateChecker } from "@/features/pwa/pwa-update-checker";
 import { usePWAUpdateStore } from "@/features/pwa/pwa-update.store";
 import { createAppQueryClient } from "@/lib/query-client";
@@ -26,6 +27,8 @@ const updateServiceWorker = registerSW({
 	},
 });
 serviceWorkerUpdater.current = updateServiceWorker;
+
+installChunkLoadRecovery();
 
 const queryClient = createAppQueryClient();
 const router = createAppRouter();

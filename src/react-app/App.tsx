@@ -1,8 +1,9 @@
-import { Suspense, lazy } from "react";
+import { Suspense } from "react";
 import { PWAInstallBanner } from "@/features/pwa/components/PWAInstallBanner";
 import { PWAUpdatePrompt } from "@/features/pwa/components/PWAUpdatePrompt";
+import { lazyWithChunkRecovery } from "@/features/pwa/pwa-chunk-recovery";
 
-const MapExperience = lazy(
+const MapExperience = lazyWithChunkRecovery(
 	() => import("@/features/map/components/MapExperience"),
 );
 

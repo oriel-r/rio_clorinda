@@ -116,7 +116,7 @@ export const markersRouter = new Hono<AppEnv>()
 								markerId: marker.id,
 							});
 						} catch (cause) {
-							// The hourly sweep re-enqueues stale pending markers.
+							// The scheduled sweep re-enqueues stale pending markers.
 							markersLogger.warn("Failed to enqueue marker moderation", {
 								markerId: marker.id,
 								error:

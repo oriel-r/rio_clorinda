@@ -16,7 +16,7 @@
 # OPERATOR_TOKEN="change-me-local-operator-token"
 #
 # R2 media bucket (marker photos): S3 credentials of an R2 API token scoped to
-# the `clorinda-en-alerta-media` bucket, used to sign direct PUT uploads.
+# your media bucket, used to sign direct PUT uploads.
 # R2_ACCESS_KEY_ID="change-me"
 # R2_SECRET_ACCESS_KEY="change-me"
 # R2_ACCOUNT_ID="change-me"
@@ -24,7 +24,7 @@
 # Optional locally: enables public media URLs through the R2 CDN custom
 # domain (production sets this). When unset, images are served through the
 # Worker proxy route instead.
-# MEDIA_PUBLIC_BASE_URL="https://media.clorindaenalerta.com"
+# MEDIA_PUBLIC_BASE_URL="https://media.example.com"
 #
 # Optional: Google Cloud Vision API key used by SafeSearch image moderation.
 # Without it, photo reports are approved inline and never quarantined.

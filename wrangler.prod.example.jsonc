@@ -1,5 +1,8 @@
 // Template for manual production deployments and remote D1 migrations.
-// Copy this file to `wrangler.prod.jsonc` (gitignored) and fill in your real Cloudflare IDs.
+// Copy this file to `wrangler.prod.jsonc` (gitignored), fill in your real Cloudflare IDs,
+// and adjust names/buckets/queues/routes to match your own Cloudflare infrastructure.
+// Alternatively, generate it from wrangler.jsonc and environment variables with:
+//   node scripts/generate-prod-wrangler.ts
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
 	"name": "rio-clorinda",
@@ -22,12 +25,14 @@
 		"not_found_handling": "single-page-application",
 		"run_worker_first": ["/api/*"]
 	},
-	"routes": [
-		{
-			"pattern": "clorindaenalerta.com",
-			"custom_domain": true
-		}
-	],
+	// Optional: uncomment and set your own domain to serve the app from a Custom Domain.
+	// Without this block the Worker is still reachable through its workers.dev URL.
+	// "routes": [
+	// 	{
+	// 		"pattern": "example.com",
+	// 		"custom_domain": true
+	// 	}
+	// ],
 	"d1_databases": [
 		{
 			"binding": "DB",
@@ -75,7 +80,28 @@
 			}
 		}
 	],
+	"queues": {
+		"producers": [
+			{
+				"binding": "IMAGE_MODERATION_QUEUE",
+				"queue": "rio-clorinda-image-moderation"
+			}
+		],
+		"consumers": [
+			{
+				"queue": "rio-clorinda-image-moderation",
+				"max_batch_size": 5,
+				"max_batch_timeout": 5,
+				"max_retries": 5,
+				"max_concurrency": 2,
+				"dead_letter_queue": "rio-clorinda-image-moderation-dlq"
+			}
+		]
+	},
+	"triggers": {
+		"crons": ["*/15 * * * *"]
+	},
 	"vars": {
-		"MEDIA_PUBLIC_BASE_URL": "https://media.clorindaenalerta.com"
+		"MEDIA_PUBLIC_BASE_URL": "https://media.example.com"
 	}
 }

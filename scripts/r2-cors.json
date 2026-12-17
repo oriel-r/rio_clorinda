@@ -4,8 +4,8 @@
 			"allowed": {
 				"origins": [
 					"http://localhost:5173",
-					"https://clorindaenalerta.com",
-					"https://www.clorindaenalerta.com"
+					"https://example.com",
+					"https://www.example.com"
 				],
 				"methods": ["GET", "HEAD"],
 				"headers": ["range", "if-match"]
