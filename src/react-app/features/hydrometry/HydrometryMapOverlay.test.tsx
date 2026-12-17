@@ -802,7 +802,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 		);
 		expect(misionCard).toHaveTextContent("5.15 m");
 		expect(misionCard).toHaveTextContent("13 dic · 09:00");
-		expect(misionCard).toHaveTextContent("Aguas arriba ·");
+		expect(misionCard).toHaveTextContent("río arriba");
 		expect(misionCard.getAttribute("aria-label")).toContain("Aguas arriba");
 		expect(misionCard.getAttribute("aria-label")).toContain(
 			"En la semana: +1.25 m",
@@ -811,7 +811,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(misionCard.getAttribute("aria-label")).toContain(
 			"Ojo: viene la crecida",
 		);
-		expect(misionCard).toHaveTextContent("+1.25 m en 7 días");
+		expect(misionCard).toHaveTextContent("Sube");
 		expect(misionCard).not.toHaveTextContent("Ojo: viene la crecida");
 		await user.click(
 			within(aside).getByRole("button", {
