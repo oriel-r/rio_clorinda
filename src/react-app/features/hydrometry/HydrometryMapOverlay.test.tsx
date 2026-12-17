@@ -1349,6 +1349,17 @@ describe("HydrometryMapOverlay & App integration", () => {
 		await user.click(levelsTab);
 		expect(levelsTab).toHaveAttribute("aria-pressed", "true");
 		const levelsDialog = await screen.findByRole("dialog");
+		const levelsPopup = document.querySelector<HTMLElement>(
+			'[data-slot="drawer-popup"]',
+		);
+		expect(levelsPopup).toHaveClass("after:hidden");
+		const sharedDrawerPopupStyle = levelsPopup?.getAttribute("style");
+		expect(sharedDrawerPopupStyle).toContain(
+			"bottom: var(--mobile-drawer-bottom-offset)",
+		);
+		expect(sharedDrawerPopupStyle).toContain(
+			"height: var(--mobile-drawer-height)",
+		);
 		expect(
 			within(levelsDialog).getByText("Niveles del río"),
 		).toBeInTheDocument();
@@ -1390,6 +1401,11 @@ describe("HydrometryMapOverlay & App integration", () => {
 		await user.click(phonesTab);
 		expect(phonesTab).toHaveAttribute("aria-pressed", "true");
 		const phonesDialog = await screen.findByRole("dialog");
+		const phonesPopup = document.querySelector<HTMLElement>(
+			'[data-slot="drawer-popup"]',
+		);
+		expect(phonesPopup).toHaveClass("after:hidden");
+		expect(phonesPopup?.getAttribute("style")).toBe(sharedDrawerPopupStyle);
 		expect(
 			within(phonesDialog).getByText("Teléfonos útiles"),
 		).toBeInTheDocument();

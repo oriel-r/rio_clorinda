@@ -265,26 +265,24 @@ function ReferenceGauge({
 		<div
 			aria-hidden="true"
 			data-testid="reference-gauge"
-			className="relative h-3 rounded-full bg-muted"
+			className="relative my-2 h-2 rounded-full bg-muted"
 		>
 			{currentMeters !== null && (
 				<div
-					className="absolute inset-y-0 left-0 flex items-center justify-end rounded-full pr-1 motion-safe:transition-[width] motion-safe:duration-500"
+					className="absolute inset-y-0 left-0 rounded-full motion-safe:transition-[width] motion-safe:duration-500"
 					style={{
 						width: `${toPercent(currentMeters)}%`,
 						backgroundColor: colorHex,
 					}}
-				>
-					
-				</div>
+				/>
 			)}
 			{marks.map((mark) => (
 				<span
 					key={mark.id}
 					className={cn(
-						"absolute -top-1 -bottom-1 w-0.5 rounded-full",
+						"absolute -top-1 -bottom-1 w-px rounded-full",
 						mark.id === selectedMark.id
-							? "w-1 bg-foreground"
+							? "w-0.5 bg-foreground"
 							: "bg-foreground/30",
 					)}
 					style={{ left: `${toPercent(mark.levelMeters)}%` }}
@@ -373,7 +371,7 @@ function HeroLevelCard({
 				data-testid={`hero-level-card-${station.id}`}
 				aria-label={ariaLabel}
 				onClick={() => onSelectStation(station.id)}
-				className="flex w-full touch-manipulation flex-col gap-1.5 px-3 py-2 text-left transition-colors hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-foreground/10"
+				className="flex w-full touch-manipulation flex-col gap-1 px-3 py-1.5 text-left transition-colors hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-foreground/10"
 			>
 				<span className="flex items-center justify-between gap-2">
 					<span className="min-w-0 text-sm leading-tight font-semibold text-foreground">
@@ -428,11 +426,11 @@ function HeroLevelCard({
 			</button>
 			{referenceMarks.length > 0 && selectedMark && (
 				<div
-					className="space-y-1.5 px-3 pt-0.5 pb-2"
+					className="space-y-1 px-3 pt-0.5 pb-1.5"
 					data-testid="reference-comparator"
 				>
 					<p className="text-xs leading-tight text-muted-foreground">
-						Las marcas son crecidas anteriores del río. Tocá un año para comparar.
+						Las marcas son crecidas anteriores del río.
 					</p>
 					<ReferenceGauge
 						marks={referenceMarks}
@@ -440,6 +438,9 @@ function HeroLevelCard({
 						currentMeters={isFallback ? null : (reading?.levelMeters ?? null)}
 						colorHex={floodMeta?.colorHex ?? "#0284c7"}
 					/>
+					<p className="text-xs leading-tight text-muted-foreground">
+						Elegí un año para comparar.
+					</p>
 					<div
 						role="group"
 						aria-label="Referencia histórica"
@@ -526,7 +527,7 @@ function UpstreamLevelCard({
 			data-testid={`upstream-card-${station.id}`}
 			aria-label={ariaLabel}
 			onClick={() => onSelectStation(station.id)}
-			className="flex w-full touch-manipulation flex-col gap-0.5 rounded-2xl bg-surface-tint px-3 py-2 text-left text-surface-tint-foreground transition-colors hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-foreground/10"
+			className="flex w-full touch-manipulation flex-col gap-0.5 rounded-2xl bg-surface-tint px-3 py-1.5 text-left text-surface-tint-foreground transition-colors hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-foreground/10"
 		>
 			<span className="flex items-center justify-between gap-2">
 				<span className="min-w-0 text-sm leading-tight font-semibold text-foreground">
@@ -779,7 +780,7 @@ export function RiverLevelsList({
 												),
 									)}
 								>
-									<div className="space-y-2">
+									<div className="space-y-1.5">
 										{section.rows.some(
 											(candidate) => candidate.trend?.floodRiseApproaching,
 										) && (
