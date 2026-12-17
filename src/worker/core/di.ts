@@ -1,5 +1,9 @@
 import { defineMiddleware } from "hono/handler";
 import {
+	createEvacuationCentersModule,
+	type EvacuationCentersModule,
+} from "../modules/evacuation-centers/evacuation-centers.module";
+import {
 	createHydrometryModule,
 	type HydrometryModule,
 } from "../modules/hydrometry/hydrometry.module";
@@ -40,6 +44,7 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 	let markersModule: MarkersModule | undefined;
 	let mediaModule: MediaModule | undefined;
 	let pumpingStationsModule: PumpingStationsModule | undefined;
+	let evacuationCentersModule: EvacuationCentersModule | undefined;
 	let realtimeModule: RealtimeModule | undefined;
 
 	const getDb = (): Database => {
@@ -75,6 +80,10 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 		get pumpingStations() {
 			pumpingStationsModule ??= createPumpingStationsModule({ db: getDb() });
 			return pumpingStationsModule;
+		},
+		get evacuationCenters() {
+			evacuationCentersModule ??= createEvacuationCentersModule({ db: getDb() });
+			return evacuationCentersModule;
 		},
 		get media() {
 			const presignerConfig = getR2PresignerConfig({

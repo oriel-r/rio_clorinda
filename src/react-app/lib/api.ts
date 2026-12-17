@@ -34,6 +34,10 @@ import {
 	pumpingStationResponseSchema,
 } from "../../shared/pumping-stations";
 import {
+	type EvacuationCenterListResponse,
+	evacuationCenterListResponseSchema,
+} from "../../shared/evacuation-centers";
+import {
 	type PresignedUploadRequest,
 	type PresignedUploadResponse,
 	type PresignedUploadResponseItem,
@@ -297,6 +301,17 @@ export function updatePumpingStationStatus(
 			headers: JSON_HEADERS,
 			body: JSON.stringify({ status }),
 		},
+	);
+}
+
+export function listEvacuationCenters(
+	signal?: AbortSignal,
+	options?: ApiReadOptions,
+): Promise<EvacuationCenterListResponse> {
+	return fetchJson(
+		"/api/evacuation-centers",
+		evacuationCenterListResponseSchema,
+		{ ...buildReadInit(signal, options) },
 	);
 }
 

@@ -2,6 +2,7 @@ import IconDelete from "~icons/material-symbols/delete-rounded";
 import IconDownload from "~icons/material-symbols/download-for-offline-rounded";
 import IconLayers from "~icons/material-symbols/layers-rounded";
 import IconMonitoring from "~icons/material-symbols/monitoring-rounded";
+import IconNightShelter from "~icons/material-symbols/night-shelter-rounded";
 import IconWaterPump from "~icons/material-symbols/water-pump-rounded";
 import {
 	type ComponentType,
@@ -311,8 +312,14 @@ export function MapLayersPanel() {
 	const pumpingStations = useMapLayerVisibilityStore(
 		(state) => state.pumpingStations,
 	);
+	const evacuationCenters = useMapLayerVisibilityStore(
+		(state) => state.evacuationCenters,
+	);
 	const setPumpingStationsVisible = useMapLayerVisibilityStore(
 		(state) => state.setPumpingStationsVisible,
+	);
+	const setEvacuationCentersVisible = useMapLayerVisibilityStore(
+		(state) => state.setEvacuationCentersVisible,
 	);
 	const markerTypes = useMapLayerVisibilityStore(
 		(state) => state.markerTypes,
@@ -341,6 +348,13 @@ export function MapLayersPanel() {
 			icon: IconWaterPump,
 			checked: pumpingStations,
 			onCheckedChange: setPumpingStationsVisible,
+		},
+		{
+			id: "map-layer-evacuation-centers",
+			label: "Centros de evacuados",
+			icon: IconNightShelter,
+			checked: evacuationCenters,
+			onCheckedChange: setEvacuationCentersVisible,
 		},
 	];
 

@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { evacuationCentersRouter } from "../../modules/evacuation-centers/evacuation-centers.routes";
 import { hydrometryRouter } from "../../modules/hydrometry/hydrometry.routes";
 import { markersRouter } from "../../modules/markers/markers.routes";
 import { mediaRouter } from "../../modules/media/media.routes";
@@ -13,6 +14,7 @@ export function registerRoutes(app: Hono<AppEnv>) {
 		.route("/api", hydrometryRouter)
 		.route("/api", markersRouter)
 		.route("/api", pumpingStationsRouter)
+		.route("/api", evacuationCentersRouter)
 		.route("/api", mediaRouter)
 		.route("/api", realtimeRouter);
 }
