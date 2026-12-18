@@ -16,7 +16,6 @@ export const RIVER_LEVEL_SECTION_ORDER: readonly RiverId[] = [
 export const STATION_ORDER_BY_RIVER: Record<RiverId, readonly string[]> = {
 	paraguay: [
 		"dmh-concepcion",
-		"dmh-remanso",
 		"dmh-asuncion",
 		"dmh-ita-enramada",
 		"ina-puerto-pilcomayo-pna",
@@ -29,7 +28,6 @@ export const STATION_ORDER_BY_RIVER: Record<RiverId, readonly string[]> = {
 
 const STATION_DISPLAY_NAMES: Readonly<Record<string, string>> = {
 	"dmh-concepcion": "Concepción",
-	"dmh-remanso": "Puente Remanso",
 	"ina-mision-la-paz": "Misión La Paz",
 	"ina-puerto-pilcomayo-pna": "Puerto Pilcomayo · PNA",
 	"ina-puerto-pilcomayo-sat": "Puerto Pilcomayo · SAT",

@@ -106,16 +106,12 @@ function createValidSnapshotResponse(
 		stations: [
 			createValidStationSnapshot(),
 			createValidStationSnapshot({
-				id: "dmh-remanso",
-				name: "Puente Remanso (Correlated via Asunción)",
+				id: "dmh-asuncion",
+				name: "Asunción",
 				country: "PY",
 				agency: "dmh_py",
-				coordinates: [-57.54618, -25.18448],
+				coordinates: [-57.64869, -25.27207],
 				scaleSystem: "DMH_ANNP_ZERO",
-				isProxied: true,
-				proxySourceStationId: "dmh-asuncion",
-				proxyNote:
-					"No independent public gauge at Puente Remanso; correlated to DMH Asunción (2000086218).",
 				reading: {
 					levelMeters: 6.63,
 					rawValue: 6.63,
@@ -195,13 +191,15 @@ function createValidSnapshotResponse(
 }
 
 describe("Suite 1 — STATION_CATALOG invariants & helpers", () => {
-	it("contains the exact 10 curated stations, frozen and schema-valid with unique IDs", () => {
+	it("contains the exact 9 curated stations, frozen and schema-valid with unique IDs", () => {
 		expect(Object.isFrozen(STATION_CATALOG)).toBe(true);
-		expect(STATION_CATALOG).toHaveLength(10);
+		expect(STATION_CATALOG).toHaveLength(9);
 		expect(() => stationCatalogSchema.parse(STATION_CATALOG)).not.toThrow();
 
 		const ids = STATION_CATALOG.map((station) => station.id);
-		expect(new Set(ids).size).toBe(10);
+		expect(new Set(ids).size).toBe(9);
+		expect(ids).not.toContain("dmh-remanso");
+		expect(getStationCatalogEntry("dmh-remanso")).toBeUndefined();
 
 		for (const station of STATION_CATALOG) {
 			expect(Object.isFrozen(station)).toBe(true);
@@ -215,13 +213,14 @@ describe("Suite 1 — STATION_CATALOG invariants & helpers", () => {
 		expect(Object.isFrozen(referenceStations)).toBe(true);
 		expect(Object.isFrozen(STATION_CATALOG_BY_ID)).toBe(true);
 		expect(STATION_CATALOG_BY_ID).toBeInstanceOf(Map);
-		expect(STATION_CATALOG_BY_ID.size).toBe(10);
+		expect(STATION_CATALOG_BY_ID.size).toBe(9);
 		expect(STATION_CATALOG_BY_ID.has("dmh-asuncion")).toBe(true);
 		expect(STATION_CATALOG_BY_ID.get("dmh-asuncion")?.name).toBe("Asunción");
-		expect(Array.from(STATION_CATALOG_BY_ID.keys())).toHaveLength(10);
-		expect(Array.from(STATION_CATALOG_BY_ID.values())).toHaveLength(10);
-		expect(Array.from(STATION_CATALOG_BY_ID.entries())).toHaveLength(10);
-		expect([...STATION_CATALOG_BY_ID]).toHaveLength(10);
+		expect(STATION_CATALOG_BY_ID.has("dmh-remanso")).toBe(false);
+		expect(Array.from(STATION_CATALOG_BY_ID.keys())).toHaveLength(9);
+		expect(Array.from(STATION_CATALOG_BY_ID.values())).toHaveLength(9);
+		expect(Array.from(STATION_CATALOG_BY_ID.entries())).toHaveLength(9);
+		expect([...STATION_CATALOG_BY_ID]).toHaveLength(9);
 
 		const firstEntry = STATION_CATALOG[0];
 		expect(() => {
@@ -247,11 +246,11 @@ describe("Suite 1 — STATION_CATALOG invariants & helpers", () => {
 		);
 		expect(() => mutableMapView.delete("dmh-asuncion")).toThrow(TypeError);
 		expect(() => mutableMapView.clear()).toThrow(TypeError);
-		expect(STATION_CATALOG_BY_ID.size).toBe(10);
+		expect(STATION_CATALOG_BY_ID.size).toBe(9);
 		expect(STATION_CATALOG_BY_ID.has("injected")).toBe(false);
 	});
 
-	it("matches exact metadata, coordinates, externalRefs, scales, and thresholds for all 10 stations", () => {
+	it("matches exact metadata, coordinates, externalRefs, scales, and thresholds for all 9 stations", () => {
 		const expectedStations: Array<{
 			id: string;
 			river: StationCatalogEntry["river"];
@@ -301,20 +300,6 @@ describe("Suite 1 — STATION_CATALOG invariants & helpers", () => {
 				agency: "dmh_py",
 				role: "reference",
 				coordinates: [-57.64869, -25.27207],
-				scaleSystem: "DMH_ANNP_ZERO",
-				externalRef: "2000086218",
-				low: 1.0,
-				alert: 4.5,
-				evac: 5.5,
-				inBounds: true,
-			},
-			{
-				id: "dmh-remanso",
-				river: "paraguay",
-				country: "PY",
-				agency: "dmh_py",
-				role: "reference",
-				coordinates: [-57.54618, -25.18448],
 				scaleSystem: "DMH_ANNP_ZERO",
 				externalRef: "2000086218",
 				low: 1.0,
@@ -498,7 +483,7 @@ describe("Suite 1 — STATION_CATALOG invariants & helpers", () => {
 			"ina-mision-la-paz",
 		);
 		expect(getUpstreamStationForRiver("paraguay")?.id).toBe("dmh-concepcion");
-		expect(getReferenceStations()).toHaveLength(8);
+		expect(getReferenceStations()).toHaveLength(7);
 		expect(getStationCatalogEntry("non-existent")).toBeUndefined();
 
 		const pilcomayoUpstream = getUpstreamStationForRiver("pilcomayo")!;
@@ -546,57 +531,53 @@ describe("Suite 1 — STATION_CATALOG invariants & helpers", () => {
 });
 
 describe("Suite 2 — Proxy metadata consistency", () => {
-	it("models dmh-remanso as proxied via dmh-asuncion while keeping all other catalog entries non-proxied", () => {
-		const remanso = getStationCatalogEntry("dmh-remanso")!;
-		const asuncion = getStationCatalogEntry("dmh-asuncion")!;
-
-		expect(remanso.isProxied).toBe(true);
-		expect(remanso.proxySourceStationId).toBe("dmh-asuncion");
-		expect(remanso.proxyNote).toBeTruthy();
-		expect(asuncion.isProxied).toBe(false);
-
+	it("keeps all catalog entries non-proxied", () => {
 		for (const station of STATION_CATALOG) {
-			if (station.id !== "dmh-remanso") {
-				expect(station.isProxied).toBe(false);
-				expect(station.proxySourceStationId).toBeNull();
-				expect(station.proxyNote).toBeNull();
-			}
+			expect(station.isProxied).toBe(false);
+			expect(station.proxySourceStationId).toBeNull();
+			expect(station.proxyNote).toBeNull();
 		}
 	});
 
 	it("rejects inconsistent proxy metadata on catalog entries, catalog arrays, and station snapshots", () => {
 		const asuncion = getStationCatalogEntry("dmh-asuncion")!;
-		const remanso = getStationCatalogEntry("dmh-remanso")!;
+		const proxyEntry = {
+			...asuncion,
+			id: "test-proxy-station",
+			isProxied: true,
+			proxySourceStationId: asuncion.id,
+			proxyNote: "Correlated to DMH Asunción (test fixture).",
+		};
 		const snapshotBase = createValidStationSnapshot();
 
 		expect(
 			stationCatalogEntrySchema.safeParse({
-				...remanso,
+				...proxyEntry,
 				proxySourceStationId: null,
 			}).success,
 		).toBe(false);
 		expect(
 			stationCatalogEntrySchema.safeParse({
-				...remanso,
+				...proxyEntry,
 				proxyNote: null,
 			}).success,
 		).toBe(false);
 		expect(
 			stationCatalogEntrySchema.safeParse({
-				...remanso,
+				...proxyEntry,
 				proxyNote: "   ",
 			}).success,
 		).toBe(false);
 		expect(
 			stationCatalogEntrySchema.safeParse({
-				...remanso,
-				proxySourceStationId: remanso.id,
+				...proxyEntry,
+				proxySourceStationId: proxyEntry.id,
 			}).success,
 		).toBe(false);
 		expect(
 			stationCatalogEntrySchema.safeParse({
 				...asuncion,
-				proxySourceStationId: "dmh-remanso",
+				proxySourceStationId: "test-proxy-station",
 			}).success,
 		).toBe(false);
 		expect(
@@ -608,9 +589,15 @@ describe("Suite 2 — Proxy metadata consistency", () => {
 
 		expect(
 			stationCatalogSchema.safeParse([
-				...STATION_CATALOG.filter((s) => s.id !== "dmh-remanso"),
+				...STATION_CATALOG,
+				proxyEntry,
+			]).success,
+		).toBe(true);
+		expect(
+			stationCatalogSchema.safeParse([
+				...STATION_CATALOG,
 				{
-					...remanso,
+					...proxyEntry,
 					proxySourceStationId: "missing-station",
 				},
 			]).success,

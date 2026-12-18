@@ -90,7 +90,7 @@ describe("Worker Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 			expect(countries).toEqual(new Set(["AR", "PY"]));
 		});
 
-		it("T1-FA1-02: includes all required reference stations (Puerto Pilcomayo SAT & PNA, Asunción, Remanso)", async () => {
+		it("T1-FA1-02: includes all required reference stations (Puerto Pilcomayo SAT & PNA, Asunción)", async () => {
 			await runWorkerCron();
 			const { snapshot } = await fetchAndValidateSnapshot();
 
@@ -278,20 +278,17 @@ describe("Worker Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 			expect(guemes?.reading?.alertMarginMeters).toBeNull();
 		});
 
-		it("T1-FA2-05: correlates dmh-remanso explicitly via dmh-asuncion with proxy metadata", async () => {
+		it("T1-FA2-05: excludes the retired dmh-remanso station and keeps proxy metadata consistent", async () => {
 			await runWorkerCron();
 			const { snapshot } = await fetchAndValidateSnapshot();
 
-			const asuncion = snapshot.stations.find((s) => s.id === "dmh-asuncion");
-			const remanso = snapshot.stations.find((s) => s.id === "dmh-remanso");
-
-			expect(remanso).toBeDefined();
-			expect(remanso!.isProxied).toBe(true);
-			expect(remanso!.proxySourceStationId).toBe("dmh-asuncion");
-			expect(remanso!.proxyNote).toBeTruthy();
-			expect(remanso!.reading?.levelMeters).toBe(asuncion?.reading?.levelMeters);
-			expect(remanso!.reading?.floodStatus).toBe(asuncion?.reading?.floodStatus);
-			expect(remanso!.reading?.observedAt).toBe(asuncion?.reading?.observedAt);
+			expect(snapshot.stations).toHaveLength(EXPECTED_STATION_CATALOG.length);
+			expect(snapshot.stations.find((s) => s.id === "dmh-remanso")).toBeUndefined();
+			for (const station of snapshot.stations) {
+				expect(station.isProxied).toBe(false);
+				expect(station.proxySourceStationId).toBeNull();
+				expect(station.proxyNote).toBeNull();
+			}
 		});
 	});
 
@@ -402,7 +399,7 @@ describe("Worker Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 			});
 
 			const { snapshot } = await fetchAndValidateSnapshot();
-			expect(snapshot.stations).toHaveLength(10);
+			expect(snapshot.stations).toHaveLength(9);
 			expect(fetchHarness.outboundUrls.length).toBe(outboundCountBeforeApi);
 		});
 
@@ -413,7 +410,7 @@ describe("Worker Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 			const nonNullReadings = snapshot.stations.filter(
 				(s) => s.reading !== null,
 			);
-			expect(nonNullReadings).toHaveLength(10);
+			expect(nonNullReadings).toHaveLength(9);
 			expect(snapshot.upstreamTrends[0].points.length).toBeGreaterThan(0);
 			expect(snapshot.upstreamTrends[1].points.length).toBeGreaterThan(0);
 		});
@@ -439,7 +436,6 @@ describe("Worker Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 
 			const { snapshot } = await fetchAndValidateSnapshot();
 			const asuncion = snapshot.stations.find((s) => s.id === "dmh-asuncion")!;
-			const remanso = snapshot.stations.find((s) => s.id === "dmh-remanso")!;
 			const pilcomayoSat = snapshot.stations.find(
 				(s) => s.id === "ina-puerto-pilcomayo-sat",
 			)!;
@@ -450,7 +446,7 @@ describe("Worker Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 			expect(asuncion.reading?.levelMeters).toBeCloseTo(6.63, 2);
 			expect(["stale", "error"]).toContain(asuncion.syncStatus);
 			expect(asuncion.lastError).toBeTruthy();
-			expect(remanso.reading?.levelMeters).toBeCloseTo(6.63, 2);
+			expect(snapshot.stations.find((s) => s.id === "dmh-remanso")).toBeUndefined();
 			expect(pilcomayoSat.syncStatus).toBe("ok");
 			expect(paraguayTrend.latestLevelMeters).toBe(
 				baseParaguayTrend.latestLevelMeters,
@@ -1201,7 +1197,7 @@ describe("Worker Hydrometry E2E — Tier 2 (Boundary & Corner Cases)", () => {
 
 			expect(snapshot.lastSyncAt).toBeNull();
 			expect(snapshot.lastSuccessfulSyncAt).toBeNull();
-			expect(snapshot.stations).toHaveLength(10);
+			expect(snapshot.stations).toHaveLength(9);
 			for (const station of snapshot.stations) {
 				expect(station.reading).toBeNull();
 				expect(station.syncStatus).toBe("pending");
@@ -1213,7 +1209,7 @@ describe("Worker Hydrometry E2E — Tier 2 (Boundary & Corner Cases)", () => {
 			}
 		});
 
-		it("T2-FA4-02: preserves cached Asunción & Remanso readings when DMH throws AbortError timeout", async () => {
+		it("T2-FA4-02: preserves cached Asunción reading when DMH throws AbortError timeout", async () => {
 			await runWorkerCron();
 
 			vi.setSystemTime(new Date("2026-12-13T20:05:00.000Z"));
@@ -1240,14 +1236,13 @@ describe("Worker Hydrometry E2E — Tier 2 (Boundary & Corner Cases)", () => {
 
 			const { snapshot } = await fetchAndValidateSnapshot();
 			const asuncion = snapshot.stations.find((s) => s.id === "dmh-asuncion")!;
-			const remanso = snapshot.stations.find((s) => s.id === "dmh-remanso")!;
 			expect(asuncion.reading?.levelMeters).toBeCloseTo(6.63, 2);
-			expect(remanso.reading?.levelMeters).toBeCloseTo(6.63, 2);
 			expect(["stale", "error"]).toContain(asuncion.syncStatus);
 			expect(asuncion.lastError).toBeTruthy();
+			expect(snapshot.stations.find((s) => s.id === "dmh-remanso")).toBeUndefined();
 		});
 
-		it("T2-FA4-03: preserves all 10 cached readings during total simultaneous agency outage", async () => {
+		it("T2-FA4-03: preserves all 9 cached readings during total simultaneous agency outage", async () => {
 			await runWorkerCron();
 			const baseline = (await fetchAndValidateSnapshot()).snapshot;
 
@@ -1390,11 +1385,11 @@ describe("Worker Hydrometry E2E — Tier 2 (Boundary & Corner Cases)", () => {
 			await runWorkerCron();
 
 			const { snapshot } = await fetchAndValidateSnapshot();
-			expect(snapshot.stations).toHaveLength(10);
+			expect(snapshot.stations).toHaveLength(9);
 			expect(snapshot.lastSuccessfulSyncAt).not.toBeNull();
 		});
 
-		it("T2-FA5-04: keeps Remanso synchronized atomically with Asunción across updates and outages", async () => {
+		it("T2-FA5-04: keeps Asunción synchronized across updates and outages", async () => {
 			await runWorkerCron();
 
 			vi.setSystemTime(new Date("2026-12-13T20:05:00.000Z"));
@@ -1427,16 +1422,15 @@ describe("Worker Hydrometry E2E — Tier 2 (Boundary & Corner Cases)", () => {
 
 			const { snapshot } = await fetchAndValidateSnapshot();
 			const asuncion = snapshot.stations.find((s) => s.id === "dmh-asuncion")!;
-			const remanso = snapshot.stations.find((s) => s.id === "dmh-remanso")!;
-			expect(remanso.reading?.levelMeters).toBeCloseTo(5.2, 2);
-			expect(remanso.reading?.levelMeters).toBe(asuncion.reading?.levelMeters);
-			expect(remanso.reading?.floodStatus).toBe(asuncion.reading?.floodStatus);
+			expect(asuncion.reading?.levelMeters).toBeCloseTo(5.2, 2);
+			expect(asuncion.reading?.floodStatus).toBe("alert");
+			expect(snapshot.stations.find((s) => s.id === "dmh-remanso")).toBeUndefined();
 		});
 
 		it("T2-FA5-05: supports alternative cron expression invocation cleanly", async () => {
 			await runWorkerCron("*/30 * * * *");
 			const { snapshot } = await fetchAndValidateSnapshot();
-			expect(snapshot.stations).toHaveLength(10);
+			expect(snapshot.stations).toHaveLength(9);
 			expect(snapshot.lastSuccessfulSyncAt).not.toBeNull();
 		});
 	});

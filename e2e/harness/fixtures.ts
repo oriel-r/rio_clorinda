@@ -644,11 +644,6 @@ const DEFAULT_SNAPSHOT_LEVELS: Record<
 		dailyDeltaMeters: 0.25,
 		observedAt: "2026-12-13T12:00:00.000Z",
 	},
-	"dmh-remanso": {
-		levelMeters: 6.63,
-		dailyDeltaMeters: 0.25,
-		observedAt: "2026-12-13T12:00:00.000Z",
-	},
 	"dmh-ita-enramada": {
 		levelMeters: 6.96,
 		dailyDeltaMeters: 0.53,
@@ -868,7 +863,6 @@ export function buildFloodWavePilcomayoSnapshot(): HydrometrySnapshotResponse {
 			"ina-puerto-pilcomayo-sat": { levelMeters: 6.8, dailyDeltaMeters: 0.1 },
 			"ina-puerto-pilcomayo-pna": { levelMeters: 5.1, dailyDeltaMeters: 0.08 },
 			"dmh-asuncion": { levelMeters: 4.1, dailyDeltaMeters: 0.05 },
-			"dmh-remanso": { levelMeters: 4.1, dailyDeltaMeters: 0.05 },
 			"ina-villa-guemes": { levelMeters: 2.45, dailyDeltaMeters: 0.42 },
 			"ina-mision-la-paz": { levelMeters: 6.1, dailyDeltaMeters: 0.95 },
 		},
@@ -883,7 +877,6 @@ export function buildParaguaySurgeSnapshot(): HydrometrySnapshotResponse {
 	return buildSnapshotResponse({
 		stationOverrides: {
 			"dmh-asuncion": { levelMeters: 5.1, dailyDeltaMeters: 0.32 },
-			"dmh-remanso": { levelMeters: 5.1, dailyDeltaMeters: 0.32 },
 			"dmh-villeta": { levelMeters: 7.65, dailyDeltaMeters: 0.45 },
 			"ina-formosa-sat": { levelMeters: 8.45, dailyDeltaMeters: 0.48 },
 			"dmh-concepcion": { levelMeters: 7.54, dailyDeltaMeters: 0.3 },
@@ -899,7 +892,6 @@ export function buildDroughtSnapshot(): HydrometrySnapshotResponse {
 			"ina-puerto-pilcomayo-sat": { levelMeters: 3.8, dailyDeltaMeters: -0.12 },
 			"ina-puerto-pilcomayo-pna": { levelMeters: 0.95, dailyDeltaMeters: -0.1 },
 			"dmh-asuncion": { levelMeters: 0.62, dailyDeltaMeters: -0.08 },
-			"dmh-remanso": { levelMeters: 0.62, dailyDeltaMeters: -0.08 },
 			"ina-villa-guemes": { levelMeters: -0.28, dailyDeltaMeters: -0.15 },
 			"dmh-concepcion": { levelMeters: 1.45, dailyDeltaMeters: -0.11 },
 			"ina-mision-la-paz": { levelMeters: 1.55, dailyDeltaMeters: -0.14 },

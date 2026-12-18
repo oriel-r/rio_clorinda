@@ -128,7 +128,7 @@ describe("buildRiverLevelRows", () => {
 			stations: [
 				buildStation("ina-mision-la-paz"),
 				buildStation("dmh-concepcion"),
-				buildStation("dmh-remanso"),
+				buildStation("dmh-asuncion"),
 				buildStation("ina-puerto-pilcomayo-pna"),
 				buildStation("dmh-villeta"),
 			],
@@ -143,7 +143,7 @@ describe("buildRiverLevelRows", () => {
 			"Río arriba · nos avisa con tiempo",
 		);
 		expect(byId.get("dmh-concepcion")?.displayName).toBe("Concepción");
-		expect(byId.get("dmh-remanso")?.displayName).toBe("Puente Remanso");
+		expect(byId.get("dmh-asuncion")?.displayName).toBe("Asunción");
 		expect(byId.get("ina-puerto-pilcomayo-pna")?.displayName).toBe(
 			"Puerto Pilcomayo · PNA",
 		);

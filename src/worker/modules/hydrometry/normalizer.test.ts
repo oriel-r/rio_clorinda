@@ -457,7 +457,7 @@ describe("Cross-agency normalization & trend engine", () => {
 		expect(dmhTrend.floodRiseApproaching).toBe(true);
 	});
 
-	it("ingests all 10 catalog stations, deduplicates dmh-remanso proxy, and validates full snapshot contract", async () => {
+	it("ingests all 9 catalog stations and validates full snapshot contract", async () => {
 		const fetchedUrls: string[] = [];
 		const now = () => new Date("2026-12-13T19:00:00.000Z");
 
@@ -568,14 +568,14 @@ describe("Cross-agency normalization & trend engine", () => {
 			`${DMH_VERMAS_CONVENCIONAL_URL}?code=2000086134`,
 		]);
 
-		const remanso = batch.stationResults.find(
-			(r) => r.station.id === "dmh-remanso",
+		const asuncion = batch.stationResults.find(
+			(r) => r.station.id === "dmh-asuncion",
 		)!;
-		expect(remanso.station.isProxied).toBe(true);
-		expect(remanso.station.proxySourceStationId).toBe("dmh-asuncion");
-		expect(remanso.station.proxyNote).toContain("Asunción");
-		expect(remanso.reading?.levelMeters).toBe(6.63);
-		expect(remanso.reading?.dailyDeltaMeters).toBe(0.25);
+		expect(asuncion.reading?.levelMeters).toBe(6.63);
+		expect(asuncion.reading?.dailyDeltaMeters).toBe(0.25);
+		expect(
+			batch.stationResults.find((r) => r.station.id === "dmh-remanso"),
+		).toBeUndefined();
 
 		const ita = batch.stationResults.find(
 			(r) => r.station.id === "dmh-ita-enramada",
@@ -1119,9 +1119,6 @@ describe("Cross-agency normalization & trend engine", () => {
 		const asuncionEmpty = emptyBatch.stationResults.find(
 			(r) => r.station.id === "dmh-asuncion",
 		);
-		const remansoEmpty = emptyBatch.stationResults.find(
-			(r) => r.station.id === "dmh-remanso",
-		);
 		const formosaOk = emptyBatch.stationResults.find(
 			(r) => r.station.id === "ina-formosa-sat",
 		);
@@ -1133,9 +1130,10 @@ describe("Cross-agency normalization & trend engine", () => {
 		expect(asuncionEmpty?.syncStatus).toBe("error");
 		expect(asuncionEmpty?.reading).toBeNull();
 		expect(asuncionEmpty?.error).toContain("No valid observations returned for DMH station 2000086218");
+		expect(
+			emptyBatch.stationResults.find((r) => r.station.id === "dmh-remanso"),
+		).toBeUndefined();
 
-		expect(remansoEmpty?.syncStatus).toBe("error");
-		expect(remansoEmpty?.reading).toBeNull();
 		expect(formosaOk?.syncStatus).toBe("ok");
 
 		// Overflowing numeric payloads (1e307 -> Infinity after *1000 rounding) trigger Zod validation catch paths

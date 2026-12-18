@@ -31,11 +31,11 @@ describe("Worker Hydrometry E2E — Tier 3 (Pairwise Combinations)", () => {
 		vi.useRealTimers();
 	});
 
-	it("T3-01-W: Cron -> D1 -> Snapshot API produces full contract-valid 10-station & 2-trend snapshot", async () => {
+	it("T3-01-W: Cron -> D1 -> Snapshot API produces full contract-valid 9-station & 2-trend snapshot", async () => {
 		await runWorkerCron();
 		const { snapshot } = await fetchAndValidateSnapshot();
 
-		expect(snapshot.stations).toHaveLength(10);
+		expect(snapshot.stations).toHaveLength(9);
 		expect(snapshot.upstreamTrends).toHaveLength(2);
 		expect(snapshot.stations.every((s) => s.syncStatus === "ok")).toBe(true);
 		expect(snapshot.lastSuccessfulSyncAt).toBe(snapshot.lastSyncAt);
@@ -63,7 +63,7 @@ describe("Worker Hydrometry E2E — Tier 3 (Pairwise Combinations)", () => {
 		expect(pna.reading?.evacuationLevelMeters).toBe(6.0);
 	});
 
-	it("T3-03-W: DMH Asunción update across cron cycles propagates to Remanso proxy in D1 & API", async () => {
+	it("T3-03-W: DMH Asunción update across cron cycles propagates in D1 & API", async () => {
 		fetchHarness.updateConfig({
 			dmhVermas: {
 				"2000086218": {
@@ -92,7 +92,7 @@ describe("Worker Hydrometry E2E — Tier 3 (Pairwise Combinations)", () => {
 		await runWorkerCron();
 		const cycle1 = (await fetchAndValidateSnapshot()).snapshot;
 		expect(
-			cycle1.stations.find((s) => s.id === "dmh-remanso")?.reading
+			cycle1.stations.find((s) => s.id === "dmh-asuncion")?.reading
 				?.floodStatus,
 		).toBe("normal");
 
@@ -125,11 +125,12 @@ describe("Worker Hydrometry E2E — Tier 3 (Pairwise Combinations)", () => {
 		await runWorkerCron();
 
 		const cycle2 = (await fetchAndValidateSnapshot()).snapshot;
-		const remanso = cycle2.stations.find((s) => s.id === "dmh-remanso")!;
-		expect(remanso.isProxied).toBe(true);
-		expect(remanso.proxySourceStationId).toBe("dmh-asuncion");
-		expect(remanso.reading?.levelMeters).toBeCloseTo(5.6, 2);
-		expect(remanso.reading?.floodStatus).toBe("evacuation");
+		const asuncion = cycle2.stations.find((s) => s.id === "dmh-asuncion")!;
+		expect(asuncion.isProxied).toBe(false);
+		expect(asuncion.proxySourceStationId).toBeNull();
+		expect(asuncion.reading?.levelMeters).toBeCloseTo(5.6, 2);
+		expect(asuncion.reading?.floodStatus).toBe("evacuation");
+		expect(cycle2.stations.find((s) => s.id === "dmh-remanso")).toBeUndefined();
 	});
 
 	it("T3-04-W: Partial agency outage (DMH 503 while INA updates 6950 to 7.30 m) preserves DMH cache alongside fresh INA", async () => {
@@ -324,7 +325,7 @@ describe("Worker Hydrometry E2E — Tier 4 (Realistic Flood & Outage Scenarios)"
 		expect(pna.reading?.floodStatus).toBe("normal");
 	});
 
-	it("T4-02: Paraguay basin surge — Concepción rising (6.20 -> 7.54 m), Asunción/Remanso alert (5.10 m), Villeta/Formosa evacuation", async () => {
+	it("T4-02: Paraguay basin surge — Concepción rising (6.20 -> 7.54 m), Asunción alert (5.10 m), Villeta/Formosa evacuation", async () => {
 		fetchHarness.updateConfig({
 			inaSeries: {
 				6951: {
@@ -419,9 +420,8 @@ describe("Worker Hydrometry E2E — Tier 4 (Realistic Flood & Outage Scenarios)"
 				?.floodStatus,
 		).toBe("alert");
 		expect(
-			snapshot.stations.find((s) => s.id === "dmh-remanso")?.reading
-				?.floodStatus,
-		).toBe("alert");
+			snapshot.stations.find((s) => s.id === "dmh-remanso"),
+		).toBeUndefined();
 		expect(
 			snapshot.stations.find((s) => s.id === "dmh-villeta")?.reading
 				?.floodStatus,
@@ -928,7 +928,7 @@ describe("Worker Hydrometry E2E — Tier 4 (Realistic Flood & Outage Scenarios)"
 	it("T4-07-W: API R4 boundary audit ensures no historical or filter routes exist alongside live snapshot", async () => {
 		await runWorkerCron();
 		const { snapshot } = await fetchAndValidateSnapshot();
-		expect(snapshot.stations.length).toBe(10);
+		expect(snapshot.stations.length).toBe(9);
 
 		for (const forbidden of [
 			"/api/hydrometry/history",
