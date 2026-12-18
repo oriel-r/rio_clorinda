@@ -82,6 +82,7 @@ describe("Cross-agency normalization & trend engine", () => {
 					timePrecision: "instant",
 				},
 				dailyDeltaRaw: { value: 0.25, unit: "m" },
+				deltaPeriodHours: 24,
 				series: [],
 			},
 			fetchedAt,
@@ -102,6 +103,7 @@ describe("Cross-agency normalization & trend engine", () => {
 					timePrecision: "instant",
 				},
 				dailyDeltaRaw: { value: -16, unit: "cm" },
+				deltaPeriodHours: 24,
 				series: [],
 			},
 			fetchedAt,
@@ -110,6 +112,7 @@ describe("Cross-agency normalization & trend engine", () => {
 		expect(pnaReading?.rawValue).toBe(686);
 		expect(pnaReading?.rawUnit).toBe("cm");
 		expect(pnaReading?.dailyDeltaMeters).toBe(-0.16);
+		expect(pnaReading?.deltaPeriodHours).toBe(24);
 		expect(pnaReading?.floodStatus).toBe("evacuation");
 		expect(pnaReading?.alertMarginMeters).toBe(1.51);
 		expect(hydrometryReadingSchema.safeParse(pnaReading).success).toBe(true);
@@ -126,6 +129,7 @@ describe("Cross-agency normalization & trend engine", () => {
 					timePrecision: "instant",
 				},
 				dailyDeltaRaw: null,
+				deltaPeriodHours: null,
 				series: [],
 			},
 			fetchedAt,
@@ -144,6 +148,177 @@ describe("Cross-agency normalization & trend engine", () => {
 		expect(computeAlertMarginMeters(4.5, 4.5)).toBe(0);
 	});
 
+	it("preserves the PNA 3-hour variation period on the normalized reading", () => {
+		const pnaEntry = getStationCatalogEntry("ina-puerto-pilcomayo-pna")!;
+		const reading = normalizeStationReading(
+			pnaEntry,
+			{
+				sourceAgency: "pna",
+				externalRef: "490",
+				latest: {
+					rawValue: 8.12,
+					rawUnit: "m",
+					observedAt: "2026-12-18T06:00:00.000Z",
+					timePrecision: "instant",
+				},
+				dailyDeltaRaw: { value: 0.03, unit: "m" },
+				deltaPeriodHours: 3,
+				series: [],
+			},
+			"2026-12-18T06:05:00.000Z",
+		);
+
+		expect(reading?.dailyDeltaMeters).toBe(0.03);
+		expect(reading?.deltaPeriodHours).toBe(3);
+		expect(reading?.qualityWarning).toBeNull();
+		expect(hydrometryReadingSchema.safeParse(reading).success).toBe(true);
+	});
+
+	it("flags implausible jumps against recent 24h samples, including readings after the jump", () => {
+		const satEntry = getStationCatalogEntry("ina-puerto-pilcomayo-sat")!;
+		const jumpReading = normalizeStationReading(
+			satEntry,
+			{
+				sourceAgency: "ina_alerta5",
+				externalRef: "6950",
+				latest: {
+					rawValue: 1.22,
+					rawUnit: "m",
+					observedAt: "2026-12-13T19:00:00.000Z",
+					timePrecision: "instant",
+				},
+				dailyDeltaRaw: { value: -6.82, unit: "m" },
+				deltaPeriodHours: 24,
+				series: [
+					{
+						rawValue: 8.04,
+						rawUnit: "m",
+						observedAt: "2026-12-13T15:00:00.000Z",
+						timePrecision: "instant",
+					},
+					{
+						rawValue: 1.22,
+						rawUnit: "m",
+						observedAt: "2026-12-13T19:00:00.000Z",
+						timePrecision: "instant",
+					},
+				],
+			},
+			"2026-12-13T19:05:00.000Z",
+		);
+		expect(jumpReading?.levelMeters).toBe(1.22);
+		expect(jumpReading?.qualityWarning).toBe("suspicious_jump");
+
+		const afterJumpReading = normalizeStationReading(
+			satEntry,
+			{
+				sourceAgency: "ina_alerta5",
+				externalRef: "6950",
+				latest: {
+					rawValue: 1.16,
+					rawUnit: "m",
+					observedAt: "2026-12-13T23:00:00.000Z",
+					timePrecision: "instant",
+				},
+				dailyDeltaRaw: { value: -0.06, unit: "m" },
+				deltaPeriodHours: 24,
+				series: [
+					{
+						rawValue: 8.04,
+						rawUnit: "m",
+						observedAt: "2026-12-13T15:00:00.000Z",
+						timePrecision: "instant",
+					},
+					{
+						rawValue: 1.22,
+						rawUnit: "m",
+						observedAt: "2026-12-13T19:00:00.000Z",
+						timePrecision: "instant",
+					},
+					{
+						rawValue: 1.16,
+						rawUnit: "m",
+						observedAt: "2026-12-13T23:00:00.000Z",
+						timePrecision: "instant",
+					},
+				],
+			},
+			"2026-12-13T23:05:00.000Z",
+		);
+		expect(afterJumpReading?.levelMeters).toBe(1.16);
+		expect(afterJumpReading?.qualityWarning).toBe("suspicious_jump");
+		expect(hydrometryReadingSchema.safeParse(afterJumpReading).success).toBe(
+			true,
+		);
+	});
+
+	it("keeps normal trends unmarked and flags fast jumps above 0.5 m/h", () => {
+		const satEntry = getStationCatalogEntry("ina-puerto-pilcomayo-sat")!;
+		const normalReading = normalizeStationReading(
+			satEntry,
+			{
+				sourceAgency: "ina_alerta5",
+				externalRef: "6950",
+				latest: {
+					rawValue: 7.19,
+					rawUnit: "m",
+					observedAt: "2026-12-13T19:00:00.000Z",
+					timePrecision: "instant",
+				},
+				dailyDeltaRaw: { value: 0.25, unit: "m" },
+				deltaPeriodHours: 24,
+				series: [
+					{
+						rawValue: 6.94,
+						rawUnit: "m",
+						observedAt: "2026-12-12T19:00:00.000Z",
+						timePrecision: "instant",
+					},
+					{
+						rawValue: 7.19,
+						rawUnit: "m",
+						observedAt: "2026-12-13T19:00:00.000Z",
+						timePrecision: "instant",
+					},
+				],
+			},
+			"2026-12-13T19:05:00.000Z",
+		);
+		expect(normalReading?.qualityWarning).toBeNull();
+
+		const fastJumpReading = normalizeStationReading(
+			satEntry,
+			{
+				sourceAgency: "ina_alerta5",
+				externalRef: "6950",
+				latest: {
+					rawValue: 7.2,
+					rawUnit: "m",
+					observedAt: "2026-12-13T19:00:00.000Z",
+					timePrecision: "instant",
+				},
+				dailyDeltaRaw: null,
+				deltaPeriodHours: null,
+				series: [
+					{
+						rawValue: 5.0,
+						rawUnit: "m",
+						observedAt: "2026-12-13T15:00:00.000Z",
+						timePrecision: "instant",
+					},
+					{
+						rawValue: 7.2,
+						rawUnit: "m",
+						observedAt: "2026-12-13T19:00:00.000Z",
+						timePrecision: "instant",
+					},
+				],
+			},
+			"2026-12-13T19:05:00.000Z",
+		);
+		expect(fastJumpReading?.qualityWarning).toBe("suspicious_jump");
+	});
+
 	it("eliminates IEEE-754 drift around 0.05m deadband in normalizeUpstreamTrend and filters to 7-day window", () => {
 		const misionEntry = getUpstreamStationForRiver("pilcomayo")!;
 		const now = new Date("2026-12-13T19:00:00.000Z");
@@ -159,6 +334,7 @@ describe("Cross-agency normalization & trend engine", () => {
 				timePrecision: "instant",
 			},
 			dailyDeltaRaw: null,
+			deltaPeriodHours: null,
 			series: [
 				// Outside 7-day window (should be excluded!)
 				{
@@ -250,6 +426,7 @@ describe("Cross-agency normalization & trend engine", () => {
 					timePrecision: "day",
 				},
 				dailyDeltaRaw: { value: 12, unit: "cm" },
+				deltaPeriodHours: 24,
 				series: [
 					{
 						rawValue: 5.58,
@@ -723,6 +900,7 @@ describe("Cross-agency normalization & trend engine", () => {
 					timePrecision: "instant",
 				},
 				dailyDeltaRaw: { value: -0, unit: "cm" },
+				deltaPeriodHours: 24,
 				series: [],
 			},
 			fetchedAt,
@@ -743,6 +921,7 @@ describe("Cross-agency normalization & trend engine", () => {
 					externalRef: "33396",
 					latest: null,
 					dailyDeltaRaw: null,
+					deltaPeriodHours: null,
 					series: [],
 				},
 				fetchedAt,
@@ -781,6 +960,7 @@ describe("Cross-agency normalization & trend engine", () => {
 				timePrecision: "instant",
 			},
 			dailyDeltaRaw: null,
+			deltaPeriodHours: null,
 			series: [
 				{
 					rawValue: 5.8,
@@ -810,6 +990,7 @@ describe("Cross-agency normalization & trend engine", () => {
 				timePrecision: "instant",
 			},
 			dailyDeltaRaw: { value: 4.1, unit: "m" },
+			deltaPeriodHours: 24,
 			series: [
 				{
 					rawValue: 5.8,
@@ -855,6 +1036,7 @@ describe("Cross-agency normalization & trend engine", () => {
 					timePrecision: "day",
 				},
 				dailyDeltaRaw: null,
+				deltaPeriodHours: null,
 				series: [
 					{
 						rawValue: 6.4,

@@ -245,6 +245,7 @@ export function selectHeroStation(
 export interface DailyTrendSummary {
 	deltaMeters: number | null;
 	direction: TrendDirection | null;
+	periodHours: number | null;
 }
 
 export function getDailyTrendSummary(
@@ -252,9 +253,20 @@ export function getDailyTrendSummary(
 ): DailyTrendSummary {
 	const deltaMeters = station.reading?.dailyDeltaMeters ?? null;
 	if (deltaMeters === null || !Number.isFinite(deltaMeters)) {
-		return { deltaMeters: null, direction: null };
+		return { deltaMeters: null, direction: null, periodHours: null };
 	}
-	return { deltaMeters, direction: computeTrendDirection(deltaMeters) };
+	const rawPeriodHours = station.reading?.deltaPeriodHours;
+	const periodHours =
+		typeof rawPeriodHours === "number" &&
+		Number.isInteger(rawPeriodHours) &&
+		rawPeriodHours > 0
+			? rawPeriodHours
+			: 24;
+	return {
+		deltaMeters,
+		direction: computeTrendDirection(deltaMeters),
+		periodHours,
+	};
 }
 
 export function getUpstreamRow(

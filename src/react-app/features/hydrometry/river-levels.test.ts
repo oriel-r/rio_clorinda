@@ -272,22 +272,41 @@ describe("getDailyTrendSummary", () => {
 		expect(getDailyTrendSummary(stationWithDelta(0.33))).toEqual({
 			deltaMeters: 0.33,
 			direction: "rising",
+			periodHours: 24,
 		});
 		expect(getDailyTrendSummary(stationWithDelta(0.04))).toEqual({
 			deltaMeters: 0.04,
 			direction: "steady",
+			periodHours: 24,
 		});
 		expect(getDailyTrendSummary(stationWithDelta(-0.2))).toEqual({
 			deltaMeters: -0.2,
 			direction: "falling",
+			periodHours: 24,
 		});
 		expect(getDailyTrendSummary(stationWithDelta(null))).toEqual({
 			deltaMeters: null,
 			direction: null,
+			periodHours: null,
 		});
 		expect(
 			getDailyTrendSummary(buildStation("ina-puerto-pilcomayo-pna")),
-		).toEqual({ deltaMeters: null, direction: null });
+		).toEqual({ deltaMeters: null, direction: null, periodHours: null });
+	});
+
+	it("keeps a non-24h PNA variation period from the reading", () => {
+		const station = buildStation("ina-puerto-pilcomayo-pna", {
+			reading: {
+				...buildReading(8.12, 0.03)!,
+				deltaPeriodHours: 3,
+			},
+		});
+
+		expect(getDailyTrendSummary(station)).toEqual({
+			deltaMeters: 0.03,
+			direction: "steady",
+			periodHours: 3,
+		});
 	});
 });
 

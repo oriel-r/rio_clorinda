@@ -8,6 +8,7 @@ import {
 	STATION_CATALOG,
 	UPSTREAM_TREND_RANGE_DAYS,
 	type FloodStatus,
+	type HydrometryQualityWarning,
 	type HydrometryReading,
 	type HydrometryStationSnapshot,
 	type HydrometryTrendPoint,
@@ -42,6 +43,10 @@ const MS_PER_DAY = 86_400_000;
 export const PNA_MAX_OBSERVATION_AGE_MS = 12 * MS_PER_HOUR;
 export const INA_MAX_OBSERVATION_AGE_MS = 18 * MS_PER_HOUR;
 export const DMH_MAX_OBSERVATION_AGE_MS = 36 * MS_PER_HOUR;
+export const SUSPICIOUS_JUMP_LOOKBACK_HOURS = 24;
+export const SUSPICIOUS_JUMP_MAX_DELTA_METERS = 3;
+export const SUSPICIOUS_JUMP_MAX_RATE_METERS_PER_HOUR = 0.5;
+const MIN_RATE_COMPARISON_WINDOW_HOURS = 1;
 const PNA_STATION_ID = "ina-puerto-pilcomayo-pna";
 const PNA_FALLBACK_SERIES_ID = "55";
 const PNA_FALLBACK_WINDOW_DAYS = 2;
@@ -184,6 +189,41 @@ function isSampleInFuture(sample: RawObservationSample, nowDate: Date): boolean 
 	return observedAtMs > maxAllowedMs;
 }
 
+export function detectReadingQualityWarning(
+	levelMeters: number,
+	selectedSample: RawObservationSample,
+	series: readonly RawObservationSample[],
+): HydrometryQualityWarning | null {
+	const currentMs = Date.parse(selectedSample.observedAt);
+	if (!Number.isFinite(currentMs)) {
+		return null;
+	}
+	const windowStartMs = currentMs - SUSPICIOUS_JUMP_LOOKBACK_HOURS * MS_PER_HOUR;
+	for (const sample of series) {
+		const sampleMs = Date.parse(sample.observedAt);
+		if (
+			!Number.isFinite(sampleMs) ||
+			sampleMs >= currentMs ||
+			sampleMs < windowStartMs
+		) {
+			continue;
+		}
+		const sampleLevelMeters = convertToMeters(sample.rawValue, sample.rawUnit);
+		const deltaMeters = Math.abs(levelMeters - sampleLevelMeters);
+		if (deltaMeters > SUSPICIOUS_JUMP_MAX_DELTA_METERS) {
+			return "suspicious_jump";
+		}
+		const hoursApart = (currentMs - sampleMs) / MS_PER_HOUR;
+		if (
+			hoursApart >= MIN_RATE_COMPARISON_WINDOW_HOURS &&
+			deltaMeters / hoursApart > SUSPICIOUS_JUMP_MAX_RATE_METERS_PER_HOUR
+		) {
+			return "suspicious_jump";
+		}
+	}
+	return null;
+}
+
 export function normalizeStationReading(
 	entry: ReadonlyStationCatalogEntry,
 	raw: RawAgencyPayload,
@@ -196,6 +236,7 @@ export function normalizeStationReading(
 	const fetchedAtDate = new Date(fetchedAt);
 	let selectedSample: RawObservationSample | null = raw.latest;
 	let selectedDailyDelta = raw.dailyDeltaRaw;
+	let selectedDeltaPeriodHours = raw.deltaPeriodHours;
 
 	if (
 		entry.role === "upstream" &&
@@ -204,6 +245,7 @@ export function normalizeStationReading(
 	) {
 		selectedSample = null;
 		selectedDailyDelta = null;
+		selectedDeltaPeriodHours = null;
 		for (let i = raw.series.length - 1; i >= 0; i -= 1) {
 			if (!isSampleInFuture(raw.series[i], fetchedAtDate)) {
 				selectedSample = raw.series[i];
@@ -229,12 +271,19 @@ export function normalizeStationReading(
 		alertLevelMeters: entry.alertLevelMeters,
 		evacuationLevelMeters: entry.evacuationLevelMeters,
 	};
+	const qualityWarning = detectReadingQualityWarning(
+		levelMeters,
+		selectedSample,
+		raw.series,
+	);
 
 	return hydrometryReadingSchema.parse({
 		levelMeters,
 		rawValue: normalizeZero(selectedSample.rawValue),
 		rawUnit: selectedSample.rawUnit,
 		dailyDeltaMeters,
+		deltaPeriodHours: dailyDeltaMeters !== null ? selectedDeltaPeriodHours : null,
+		qualityWarning,
 		floodStatus: computeFloodStatus(levelMeters, thresholds),
 		alertMarginMeters: computeAlertMarginMeters(
 			levelMeters,

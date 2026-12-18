@@ -1,0 +1,1 @@
+ALTER TABLE `hydrometry_stations` ADD `quality_warning` text;

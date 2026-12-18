@@ -11,6 +11,7 @@ import {
 	AGENCY_IDS,
 	COUNTRY_CODES,
 	FLOOD_STATUSES,
+	HYDROMETRY_QUALITY_WARNINGS,
 	RAW_UNITS,
 	RIVER_IDS,
 	SCALE_SYSTEMS,
@@ -48,6 +49,10 @@ export const hydrometryStations = sqliteTable(
 		rawValue: real("raw_value"),
 		rawUnit: text("raw_unit", { enum: RAW_UNITS }),
 		dailyDeltaMeters: real("daily_delta_meters"),
+		deltaPeriodHours: integer("delta_period_hours"),
+		qualityWarning: text("quality_warning", {
+			enum: HYDROMETRY_QUALITY_WARNINGS,
+		}),
 		floodStatus: text("flood_status", { enum: FLOOD_STATUSES }),
 		alertMarginMeters: real("alert_margin_meters"),
 		alertLevelMeters: real("alert_level_meters"),

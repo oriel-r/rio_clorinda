@@ -2,6 +2,7 @@ import IconClose from "~icons/material-symbols/close-rounded";
 import IconExpandMore from "~icons/material-symbols/expand-more-rounded";
 import IconInfo from "~icons/material-symbols/info-rounded";
 import IconLink from "~icons/material-symbols/link-rounded";
+import IconWarning from "~icons/material-symbols/warning-rounded";
 import { Button } from "@/components/ui/button";
 import {
 	Drawer,
@@ -20,11 +21,13 @@ import {
 	formatRawReading,
 	formatRelativeTime,
 	formatSignedMeters,
+	normalizeDeltaPeriodHours,
 } from "@/features/hydrometry/hydrometry.format";
 import {
 	AGENCY_LABELS,
 	COUNTRY_LABELS,
 	FLOOD_STATUS_META,
+	QUALITY_WARNING_META,
 	RIVER_LABELS,
 	SCALE_SYSTEM_LABELS,
 	SYNC_STATUS_META,
@@ -58,6 +61,11 @@ export function StationDetailDrawer({
 }: StationDetailDrawerProps) {
 	const catalogEntry = station ? getStationCatalogEntry(station.id) : undefined;
 	const reading = station?.reading ?? null;
+	const deltaPeriodHours = normalizeDeltaPeriodHours(reading?.deltaPeriodHours);
+	const qualityWarning = reading?.qualityWarning ?? null;
+	const qualityMeta = qualityWarning
+		? QUALITY_WARNING_META[qualityWarning]
+		: null;
 	const floodStatus = reading?.floodStatus ?? "unknown";
 	const floodMeta = FLOOD_STATUS_META[floodStatus];
 	const syncMeta = station ? SYNC_STATUS_META[station.syncStatus] : null;
@@ -234,6 +242,27 @@ export function StationDetailDrawer({
 								)}
 							</div>
 
+							{qualityMeta && (
+								<div
+									role="note"
+									aria-label={`Advertencia de calidad de dato: ${qualityMeta.label}`}
+									data-testid="station-quality-warning"
+									className="flex gap-2.5 rounded-xl border border-amber-600/40 bg-amber-500/15 p-3 text-xs text-amber-950 dark:border-amber-400/40 dark:bg-amber-500/20 dark:text-amber-50"
+								>
+									<IconWarning
+										className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300"
+										aria-hidden="true"
+									/>
+									<div className="min-w-0 space-y-1">
+										<p className="font-semibold">{qualityMeta.label}</p>
+										<p>
+											{qualityMeta.description} Fuente:{" "}
+											{AGENCY_LABELS[station.agency]}.
+										</p>
+									</div>
+								</div>
+							)}
+
 							<DirectionsButton
 								destination={{
 									lat: station.coordinates[1],
@@ -312,7 +341,9 @@ export function StationDetailDrawer({
 											)}
 											<div>
 												<dt className="text-xs text-muted-foreground">
-													Variación diaria
+													{deltaPeriodHours === 24
+														? "Variación diaria"
+														: `Variación cada ${deltaPeriodHours} h`}
 												</dt>
 												<dd className="font-medium text-foreground">
 													{formatSignedMeters(reading.dailyDeltaMeters)}

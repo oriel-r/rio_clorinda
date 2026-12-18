@@ -69,6 +69,7 @@ describe("PNA HTML fallback adapter", () => {
 		expect(parsed.externalRef).toBe("490");
 		expect(parsed.latest).toBeNull();
 		expect(parsed.dailyDeltaRaw).toBeNull();
+		expect(parsed.deltaPeriodHours).toBeNull();
 		expect(parsed.series).toEqual([]);
 		expect(parsed.sourceThresholds).toEqual({
 			lowWaterLevelMeters: null,
@@ -77,7 +78,7 @@ describe("PNA HTML fallback adapter", () => {
 		});
 	});
 
-	it("omits dailyDeltaRaw when Periodo is not 24 hours (e.g. FORMOSA Periodo=12)", () => {
+	it("keeps the variation and its reported period when Periodo is not 24 hours (e.g. FORMOSA Periodo=12)", () => {
 		const parsed = parsePnaCurrentTable(SAMPLE_PNA_HTML, "FORMOSA");
 
 		expect(parsed.externalRef).toBe("510");
@@ -87,7 +88,38 @@ describe("PNA HTML fallback adapter", () => {
 			observedAt: "2026-12-13T15:00:00.000Z",
 			timePrecision: "instant",
 		});
-		expect(parsed.dailyDeltaRaw).toBeNull();
+		expect(parsed.dailyDeltaRaw).toEqual({ value: 0.08, unit: "m" });
+		expect(parsed.deltaPeriodHours).toBe(12);
+	});
+
+	it("parses PILCOMAYO 3-hour variation and period from the live table shape", () => {
+		const html = `
+		<table>
+			<tbody>
+				<tr>
+					<th data-label="Puerto:">PILCOMAYO</th>
+					<td data-label="Río:">PARAGUAY</td>
+					<td data-label="Ultimo Registro:">8.12</td>
+					<td data-label="Variacion">0.03</td>
+					<td data-label="Periodo">3</td>
+					<td data-label="Fecha Hora:"><b>18/DEC/26 - 0300</b></td>
+					<td data-label="Estado:">CRECE</td>
+					<td></td>
+					<td data-label="Registro Anterior:">8.09</td>
+					<td data-label="Fecha Anterior:">18/DEC/26 - 0000</td>
+					<td data-label="Alerta:">5.35</td>
+					<td data-label="Evacuación:">6.00</td>
+					<td><a href="/alturas/?page=historico&tiempo=7&id=490">Hist</a></td>
+				</tr>
+			</tbody>
+		</table>
+		`;
+
+		const parsed = parsePnaCurrentTable(html, "PILCOMAYO");
+
+		expect(parsed.latest?.rawValue).toBe(8.12);
+		expect(parsed.dailyDeltaRaw).toEqual({ value: 0.03, unit: "m" });
+		expect(parsed.deltaPeriodHours).toBe(3);
 	});
 
 	it("parses comma decimals, Periodo=24 dailyDeltaRaw, and matches by id=490 fallback", () => {
@@ -123,6 +155,7 @@ describe("PNA HTML fallback adapter", () => {
 			timePrecision: "instant",
 		});
 		expect(parsed.dailyDeltaRaw).toEqual({ value: -0.14, unit: "m" });
+		expect(parsed.deltaPeriodHours).toBe(24);
 	});
 
 	it("converts English and Spanish DD/MMM/YY - HHMM timestamps in Buenos Aires time to UTC ISO", () => {

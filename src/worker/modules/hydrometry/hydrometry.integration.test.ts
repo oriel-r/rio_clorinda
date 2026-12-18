@@ -477,6 +477,74 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		}
 	});
 
+	it("persists suspicious jump quality warnings, serves them in the snapshot, and clears them on a normal update", async () => {
+		const mockConfig = buildDefaultMockConfig(BASE_NOW);
+		mockConfig.inaSeries["6950"] = {
+			unit: "m",
+			observations: [
+				{
+					timestart: new Date(
+						BASE_NOW.getTime() - 4 * 3_600_000,
+					).toISOString(),
+					valor: 8.04,
+				},
+				{
+					timestart: BASE_NOW.toISOString(),
+					valor: 1.22,
+				},
+			],
+		};
+		let currentTime = new Date(BASE_NOW.getTime());
+		const hydrometry = createHydrometryModule({
+			db,
+			now: () => currentTime,
+			fetchFn: createMockFetch(mockConfig),
+		});
+
+		await hydrometry.syncLatestData("manual");
+
+		const [jumpRow] = await db
+			.select()
+			.from(hydrometryStations)
+			.where(eq(hydrometryStations.id, "ina-puerto-pilcomayo-sat"));
+		expect(jumpRow?.levelMeters).toBe(1.22);
+		expect(jumpRow?.qualityWarning).toBe("suspicious_jump");
+
+		const jumpSnapshot = await hydrometry.getSnapshot();
+		const jumpStation = jumpSnapshot.stations.find(
+			(station) => station.id === "ina-puerto-pilcomayo-sat",
+		);
+		expect(jumpStation?.reading?.levelMeters).toBe(1.22);
+		expect(jumpStation?.reading?.qualityWarning).toBe("suspicious_jump");
+
+		currentTime = new Date(BASE_NOW.getTime() + 3_600_000);
+		mockConfig.inaSeries["6950"] = {
+			unit: "m",
+			observations: [
+				{
+					timestart: new Date(currentTime.getTime() - 4 * 3_600_000).toISOString(),
+					valor: 1.2,
+				},
+				{
+					timestart: currentTime.toISOString(),
+					valor: 1.22,
+				},
+			],
+		};
+		await hydrometry.syncLatestData("cron");
+
+		const [normalRow] = await db
+			.select()
+			.from(hydrometryStations)
+			.where(eq(hydrometryStations.id, "ina-puerto-pilcomayo-sat"));
+		expect(normalRow?.qualityWarning).toBeNull();
+		const normalSnapshot = await hydrometry.getSnapshot();
+		const normalStation = normalSnapshot.stations.find(
+			(station) => station.id === "ina-puerto-pilcomayo-sat",
+		);
+		expect(normalStation?.reading?.qualityWarning).toBeNull();
+	});
+
 	it("updates cached data idempotently without duplicating trend points and orders same-timestamp runs deterministically", async () => {
 		const mockConfig = buildDefaultMockConfig(BASE_NOW);
 		let currentTime = new Date(BASE_NOW.getTime());

@@ -217,6 +217,7 @@ export function parseInaSeriesPayload(
 		stationName: estacion?.nombre?.trim() || undefined,
 		latest,
 		dailyDeltaRaw,
+		deltaPeriodHours: dailyDeltaRaw !== null ? 24 : null,
 		series,
 		sourceThresholds,
 	};

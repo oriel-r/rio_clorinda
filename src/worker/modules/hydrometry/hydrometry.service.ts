@@ -141,6 +141,8 @@ function toReadingFromRow(row: HydrometryStationRow): HydrometryReading | null {
 		rawValue: row.rawValue,
 		rawUnit: row.rawUnit,
 		dailyDeltaMeters: row.dailyDeltaMeters,
+		deltaPeriodHours: row.deltaPeriodHours,
+		qualityWarning: row.qualityWarning,
 		floodStatus: row.floodStatus,
 		alertMarginMeters: row.alertMarginMeters,
 		alertLevelMeters: row.alertLevelMeters,
