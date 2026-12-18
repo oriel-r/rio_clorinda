@@ -344,7 +344,6 @@ describe("hydrometry.geometry", () => {
 					"ina-puerto-pilcomayo-sat",
 					"ina-puerto-pilcomayo-pna",
 					"dmh-asuncion",
-					"dmh-remanso",
 					"dmh-ita-enramada",
 				]),
 			);
@@ -791,7 +790,7 @@ describe("hydrometry.geometry", () => {
 				}
 			}
 
-			// Portrait mobile 390x844 (b=0, z=11.5..12.5): collapsed HUD fits all 10; expanded HUD fits 9 without overlap
+			// Portrait mobile 390x844 (b=0, z=11.5..12.5): collapsed and expanded HUD fit all 9 without overlap
 			const portrait390 = { width: 390, height: 844 };
 			for (const zoom of [11.5, 12.5]) {
 				const collapsedHud = resolveDefaultTopLeftHudExclusion(
@@ -824,7 +823,7 @@ describe("hydrometry.geometry", () => {
 				assertZeroOverlaps(resExpanded9.outOfBounds, expandedHud, portrait390);
 			}
 
-			// Compact landscape 640x360 & 667x375 (b=0, z=12.5): collapsed HUD fits all 10; expanded HUD fits 8 without overlap & never overlaps HUD for 10
+			// Compact landscape 640x360 & 667x375 (b=0, z=12.5): collapsed HUD fits all 9; expanded HUD fits 8 without overlap & never overlaps HUD for 9
 			for (const compactSize of [
 				{ width: 640, height: 360 },
 				{ width: 667, height: 375 },

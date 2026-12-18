@@ -244,7 +244,7 @@ function buildSampleSnapshot(): HydrometrySnapshotResponse {
 				};
 			}
 
-			if (entry.id === "dmh-remanso" || entry.id === "dmh-asuncion") {
+			if (entry.id === "dmh-asuncion") {
 				return {
 					id: entry.id,
 					name: entry.name,
@@ -548,12 +548,12 @@ describe("HydrometryMapOverlay & App integration", () => {
 		// Custom GeoJSON layer registered in useMapStore
 		expect(useMapStore.getState().layers[HYDROMETRY_LAYER_ID]).toBeDefined();
 
-		// 5 stations inside CLORINDA_MAX_BOUNDS render as in-bounds markers
-		const remansoMarker = screen.getByTestId("station-marker-dmh-remanso");
-		expect(remansoMarker).toHaveAttribute("data-proxied", "true");
-		expect(remansoMarker).toHaveTextContent("Correlación Asunción");
-		expect(remansoMarker.style.left).toMatch(/px$/);
-		expect(remansoMarker.style.top).toMatch(/px$/);
+		// 4 stations inside CLORINDA_MAX_BOUNDS render as in-bounds markers
+		const asuncionMarker = screen.getByTestId("station-marker-dmh-asuncion");
+		expect(asuncionMarker).not.toHaveAttribute("data-proxied");
+		expect(asuncionMarker.style.left).toMatch(/px$/);
+		expect(asuncionMarker.style.top).toMatch(/px$/);
+		expect(screen.queryByTestId("station-marker-dmh-remanso")).not.toBeInTheDocument();
 
 		// 5 outer stations render as edge indicators with inline positioning directly on the <button>
 		const villetaEdge = screen.getByTestId("edge-indicator-dmh-villeta");
@@ -564,7 +564,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(villetaEdge.style.left).not.toContain("NaN");
 		expect(villetaEdge.style.top).not.toContain("NaN");
 
-		// Simulate MapLibre zoom/pan into tight Clorinda center so Puente Remanso moves off-screen
+		// Simulate MapLibre zoom/pan into tight Clorinda center so Asunción moves off-screen
 		act(() => {
 			mapRegistry.zoom = 13.5;
 			mapRegistry.bounds = [-57.75, -25.31, -57.68, -25.26];
@@ -573,24 +573,19 @@ describe("HydrometryMapOverlay & App integration", () => {
 
 		await waitFor(() => {
 			expect(
-				screen.queryByTestId("station-marker-dmh-remanso"),
+				screen.queryByTestId("station-marker-dmh-asuncion"),
 			).not.toBeInTheDocument();
 		});
-		const remansoEdge = screen.getByTestId("edge-indicator-dmh-remanso");
-		expect(remansoEdge).toBeInTheDocument();
-		expect(remansoEdge).toHaveAttribute("data-proxied", "true");
-		expect(remansoEdge).toHaveTextContent("Correlación Asunción");
-		expect(remansoEdge.getAttribute("aria-label")).toContain(
-			"referencia correlacionada con Asunción",
-		);
-		expect(remansoEdge.className).toContain("border-dashed");
+		const asuncionEdge = screen.getByTestId("edge-indicator-dmh-asuncion");
+		expect(asuncionEdge).toBeInTheDocument();
+		expect(asuncionEdge).not.toHaveAttribute("data-proxied");
 	});
 
 	it("hides the MapLibre layer and the DOM station markers when hydrometry visibility is off, and restores them when back on", async () => {
 		renderWithMapConfig("https://example.com/clorinda.pmtiles");
 
 		expect(
-			await screen.findByTestId("station-marker-dmh-remanso"),
+			await screen.findByTestId("station-marker-dmh-asuncion"),
 		).toBeInTheDocument();
 		expect(useMapStore.getState().layers[HYDROMETRY_LAYER_ID]?.visible).not.toBe(
 			false,
@@ -602,7 +597,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 
 		await waitFor(() => {
 			expect(
-				screen.queryByTestId("station-marker-dmh-remanso"),
+				screen.queryByTestId("station-marker-dmh-asuncion"),
 			).not.toBeInTheDocument();
 		});
 		expect(
@@ -617,37 +612,35 @@ describe("HydrometryMapOverlay & App integration", () => {
 		});
 
 		expect(
-			await screen.findByTestId("station-marker-dmh-remanso"),
+			await screen.findByTestId("station-marker-dmh-asuncion"),
 		).toBeInTheDocument();
 		expect(useMapStore.getState().layers[HYDROMETRY_LAYER_ID]?.visible).not.toBe(
 			false,
 		);
 	});
 
-	it("opens StationDetailDrawer via marker click or MapLibre canvas click and shows Remanso proxyNote and stale error", async () => {
+	it("opens StationDetailDrawer via marker click or MapLibre canvas click and shows station details and stale error", async () => {
 		const user = userEvent.setup();
 		renderWithMapConfig("https://example.com/clorinda.pmtiles");
 
-		const remansoMarker = await screen.findByTestId(
-			"station-marker-dmh-remanso",
+		const asuncionMarker = await screen.findByTestId(
+			"station-marker-dmh-asuncion",
 		);
-		await user.click(remansoMarker);
+		await user.click(asuncionMarker);
 
 		const dialog = await screen.findByRole("dialog");
-		expect(
-			within(dialog).getByText("Puente Remanso (Correlated via Asunción)"),
-		).toBeInTheDocument();
+		expect(within(dialog).getByText("Asunción")).toBeInTheDocument();
 		expect(within(dialog).getByText("3.12 m")).toBeInTheDocument();
 		expect(within(dialog).getByText("312 cm")).toBeInTheDocument();
 		expect(within(dialog).getByText(/DMH_ANNP_ZERO/)).toBeInTheDocument();
 		expect(within(dialog).getByText("1.00 m")).toBeInTheDocument();
 		expect(within(dialog).getByText("4.50 m")).toBeInTheDocument();
 		expect(within(dialog).getByText("5.50 m")).toBeInTheDocument();
-
-		const proxyNoteParagraph = within(dialog).getByText(
-			/No independent public hydrometric gauge exists at Puente Remanso/,
-		);
-		expect(proxyNoteParagraph).toHaveAttribute("lang", "en");
+		expect(
+			within(dialog).queryByRole("note", {
+				name: "Nota de estación correlacionada",
+			}),
+		).not.toBeInTheDocument();
 
 		await user.click(
 			within(dialog).getByRole("button", {
@@ -754,12 +747,12 @@ describe("HydrometryMapOverlay & App integration", () => {
 		);
 
 		const seeMoreButton = within(aside).getByRole("button", {
-			name: "Ver más (6)",
+			name: "Ver más (5)",
 		});
 		expect(seeMoreButton).toHaveAttribute("aria-expanded", "false");
 		await user.click(seeMoreButton);
 		expect(seeMoreButton).toHaveAttribute("aria-expanded", "true");
-		expect(await within(aside).findAllByRole("listitem")).toHaveLength(6);
+		expect(await within(aside).findAllByRole("listitem")).toHaveLength(5);
 		const clorindaCard = within(aside).getByTestId(
 			"level-card-ina-puerto-pilcomayo-sat",
 		);
@@ -976,12 +969,12 @@ describe("HydrometryMapOverlay & App integration", () => {
 		).toHaveTextContent("S/D");
 		await user.click(
 			within(aside).getByRole("button", {
-				name: "Ver más (6)",
+				name: "Ver más (5)",
 			}),
 		);
 		expect(
 			await within(paraguayPanel).findAllByText("Sin medición"),
-		).toHaveLength(8);
+		).toHaveLength(7);
 
 		const asuncionMarker = await screen.findByTestId(
 			"station-marker-dmh-asuncion",
@@ -1080,11 +1073,11 @@ describe("HydrometryMapOverlay & App integration", () => {
 					lastError: "Timeout temporal DMH Asunción",
 				};
 			}
-			if (station.id === "dmh-remanso") {
+			if (station.id === "dmh-ita-enramada") {
 				return {
 					...station,
 					syncStatus: "error",
-					lastError: "Error de correlación DMH",
+					lastError: "Error de sincronización DMH Itá Enramada",
 				};
 			}
 			if (station.id === "dmh-villeta") {
@@ -1137,10 +1130,12 @@ describe("HydrometryMapOverlay & App integration", () => {
 			"Desactualizado",
 		);
 
-		const remansoMarker = screen.getByTestId("station-marker-dmh-remanso");
-		expect(remansoMarker).toHaveTextContent("3.12 m");
-		expect(remansoMarker).toHaveTextContent("Error de sincronización");
-		expect(remansoMarker.getAttribute("aria-label")).toContain(
+		const itaEnramadaMarker = screen.getByTestId(
+			"station-marker-dmh-ita-enramada",
+		);
+		expect(itaEnramadaMarker).toHaveTextContent("3.40 m");
+		expect(itaEnramadaMarker).toHaveTextContent("Error de sincronización");
+		expect(itaEnramadaMarker.getAttribute("aria-label")).toContain(
 			"Error de sincronización",
 		);
 
@@ -1192,18 +1187,60 @@ describe("HydrometryMapOverlay & App integration", () => {
 		);
 	});
 
-	it("renders StationDetailDrawer correlated-station attribution when isProxied is true and proxyNote is null or blank", () => {
-		const remanso = buildSampleSnapshot().stations.find(
-			(s) => s.id === "dmh-remanso",
+	it("renders proxied station markers and edge indicators with correlation attribution", async () => {
+		const snapshot = buildSampleSnapshot();
+		snapshot.stations.push({
+			...snapshot.stations.find((s) => s.id === "dmh-asuncion")!,
+			id: "test-proxy-station",
+			name: "Estación correlacionada",
+			isProxied: true,
+			proxySourceStationId: "dmh-asuncion",
+			proxyNote: "Correlated via DMH Asunción (2000086218)",
+		});
+		fetchMock.mockResolvedValueOnce(
+			new Response(JSON.stringify(snapshot), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			}),
 		);
-		expect(remanso).toBeDefined();
-		if (!remanso) {
+
+		renderWithMapConfig("https://example.com/clorinda.pmtiles");
+
+		const proxyMarker = await screen.findByTestId(
+			"station-marker-test-proxy-station",
+		);
+		expect(proxyMarker).toHaveAttribute("data-proxied", "true");
+		expect(proxyMarker).toHaveTextContent("Correlación Asunción");
+		expect(proxyMarker.className).toContain("border-dashed");
+
+		await userEvent.setup().click(proxyMarker);
+		const dialog = await screen.findByRole("dialog");
+		expect(
+			within(dialog).getByText(
+				"Estación correlacionada (fuente: Asunción)",
+			),
+		).toBeInTheDocument();
+	});
+
+	it("renders StationDetailDrawer correlated-station attribution when isProxied is true and proxyNote is null or blank", () => {
+		const asuncion = buildSampleSnapshot().stations.find(
+			(s) => s.id === "dmh-asuncion",
+		);
+		expect(asuncion).toBeDefined();
+		if (!asuncion) {
 			return;
 		}
+		const proxyStation = {
+			...asuncion,
+			id: "test-proxy-station",
+			name: "Estación correlacionada",
+			isProxied: true,
+			proxySourceStationId: "dmh-asuncion",
+		};
 
 		const { rerender } = render(
 			<StationDetailDrawer
-				station={{ ...remanso, proxyNote: null }}
+				station={{ ...proxyStation, proxyNote: null }}
 				proxySourceStationName="Asunción"
 				onClose={vi.fn()}
 			/>,
@@ -1217,7 +1254,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 
 		rerender(
 			<StationDetailDrawer
-				station={{ ...remanso, proxyNote: "   " }}
+				station={{ ...proxyStation, proxyNote: "   " }}
 				proxySourceStationName={null}
 				onClose={vi.fn()}
 			/>,
@@ -1319,18 +1356,16 @@ describe("HydrometryMapOverlay & App integration", () => {
 		});
 		expect(levelsTab).toHaveAttribute("aria-pressed", "false");
 
-		const remansoMarker = await screen.findByTestId(
-			"station-marker-dmh-remanso",
+		const asuncionMarker = await screen.findByTestId(
+			"station-marker-dmh-asuncion",
 		);
-		expect(remansoMarker.textContent?.trim()).toBe("3.12 m");
-		expect(remansoMarker).not.toHaveTextContent("Puente Remanso");
-		expect(remansoMarker.getAttribute("aria-label")).toContain(
-			"Puente Remanso",
-		);
-		expect(remansoMarker.className).toContain("rounded-full");
-		expect(remansoMarker.className).toContain("min-h-11");
-		expect(remansoMarker.className).toContain("w-max");
-		expect(within(remansoMarker).getByText("3.12 m")).toHaveClass(
+		expect(asuncionMarker.textContent?.trim()).toBe("3.12 m");
+		expect(asuncionMarker).not.toHaveTextContent("Asunción");
+		expect(asuncionMarker.getAttribute("aria-label")).toContain("Asunción");
+		expect(asuncionMarker.className).toContain("rounded-full");
+		expect(asuncionMarker.className).toContain("min-h-11");
+		expect(asuncionMarker.className).toContain("w-max");
+		expect(within(asuncionMarker).getByText("3.12 m")).toHaveClass(
 			"whitespace-nowrap",
 		);
 		expect(
@@ -1489,7 +1524,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		});
 
-		await user.click(remansoMarker);
+		await user.click(asuncionMarker);
 		const dialog = await screen.findByRole("dialog");
 		expect(
 			document.querySelector('[data-slot="drawer-popup"]'),
@@ -1499,8 +1534,8 @@ describe("HydrometryMapOverlay & App integration", () => {
 			within(dialog).queryByText("Referencia correlacionada"),
 		).not.toBeInTheDocument();
 		expect(
-			within(dialog).getByText(/Estación correlacionada \(fuente:/),
-		).toBeInTheDocument();
+			within(dialog).queryByText(/Estación correlacionada \(fuente:/),
+		).not.toBeInTheDocument();
 
 		const details = dialog.querySelector("details");
 		expect(details).not.toBeNull();
@@ -1530,7 +1565,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 
 		await waitFor(() => {
 			expect(
-				screen.queryByTestId("edge-indicator-dmh-remanso"),
+				screen.queryByTestId("edge-indicator-dmh-asuncion"),
 			).not.toBeInTheDocument();
 		});
 		expect(

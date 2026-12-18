@@ -8,7 +8,7 @@ export const CLORINDA_MIN_ZOOM = 11.5;
 export const CLORINDA_PMTILES_MAX_ZOOM = 14;
 export const CLORINDA_MAX_ZOOM = 16;
 
-// Focused border region: Clorinda, Puerto Pilcomayo, Nanawa, José Falcón, and Puente Remanso (excludes Villa Hayes).
+// Focused border region: Clorinda, Puerto Pilcomayo, Nanawa, José Falcón, and Asunción (excludes Villa Hayes).
 export const CLORINDA_MAX_BOUNDS: readonly [
 	readonly [number, number],
 	readonly [number, number],

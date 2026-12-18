@@ -447,12 +447,11 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		expect(snapshot.lastSuccessfulSyncAt).toBe(BASE_NOW.toISOString());
 
 		const asuncion = snapshot.stations.find((s) => s.id === "dmh-asuncion");
-		const remanso = snapshot.stations.find((s) => s.id === "dmh-remanso");
 		const guemes = snapshot.stations.find((s) => s.id === "ina-villa-guemes");
 		expect(asuncion?.reading?.levelMeters).toBe(3.42);
-		expect(remanso?.isProxied).toBe(true);
-		expect(remanso?.proxySourceStationId).toBe("dmh-asuncion");
-		expect(remanso?.reading?.levelMeters).toBe(3.42);
+		expect(
+			snapshot.stations.find((s) => s.id === "dmh-remanso"),
+		).toBeUndefined();
 		expect(guemes?.reading?.rawUnit).toBe("cm");
 		expect(guemes?.reading?.levelMeters).toBe(2.1);
 
@@ -711,7 +710,7 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 
 		const firstRun = await hydrometry.syncLatestData("manual");
 		expect(firstRun.status).toBe("partial");
-		expect(firstRun.succeededCount).toBe(9);
+		expect(firstRun.succeededCount).toBe(8);
 		expect(firstRun.failedCount).toBe(1);
 
 		const firstSnapshot = await hydrometry.getSnapshot();
@@ -722,7 +721,7 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		expect(villetaFirst?.reading).toBeNull();
 		expect(villetaFirst?.lastError).toBeTruthy();
 
-		// Case 2: Full success populates all 10 stations including Villeta and both upstream trends
+		// Case 2: Full success populates all 9 stations including Villeta and both upstream trends
 		currentTime = new Date(BASE_NOW.getTime() + 3_600_000);
 		const fullSuccessConfig = buildDefaultMockConfig(currentTime);
 		const successModule = createHydrometryModule({
@@ -734,7 +733,7 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		expect(secondRun.status).toBe("ok");
 		const lastSuccessTime = currentTime.toISOString();
 
-		// Case 3: Partial upstream outage on Asunción (affecting Remanso) and Misión La Paz preserves cached reading + trend points as "stale"
+		// Case 3: Partial upstream outage on Asunción and Misión La Paz preserves cached reading + trend points as "stale"
 		currentTime = new Date(BASE_NOW.getTime() + 2 * 3_600_000);
 		const partialOutageConfig = buildDefaultMockConfig(currentTime);
 		removeDmhIndexEntry(partialOutageConfig, "2000086218");
@@ -749,14 +748,11 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		const thirdRun = await partialModule.syncLatestData("cron");
 		expect(thirdRun.status).toBe("partial");
 		expect(thirdRun.succeededCount).toBe(7);
-		expect(thirdRun.failedCount).toBe(3);
+		expect(thirdRun.failedCount).toBe(2);
 
 		const partialSnapshot = await partialModule.getSnapshot();
 		const asuncionStale = partialSnapshot.stations.find(
 			(s) => s.id === "dmh-asuncion",
-		);
-		const remansoStale = partialSnapshot.stations.find(
-			(s) => s.id === "dmh-remanso",
 		);
 		const mlpStale = partialSnapshot.stations.find(
 			(s) => s.id === "ina-mision-la-paz",
@@ -764,8 +760,9 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		expect(asuncionStale?.syncStatus).toBe("stale");
 		expect(asuncionStale?.reading?.levelMeters).toBe(3.42);
 		expect(asuncionStale?.lastError).toBeTruthy();
-		expect(remansoStale?.syncStatus).toBe("stale");
-		expect(remansoStale?.reading?.levelMeters).toBe(3.42);
+		expect(
+			partialSnapshot.stations.find((s) => s.id === "dmh-remanso"),
+		).toBeUndefined();
 		expect(mlpStale?.syncStatus).toBe("stale");
 		expect(mlpStale?.reading).not.toBeNull();
 
@@ -809,7 +806,7 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		const fourthRun = await outageModule.syncLatestData("cron");
 		expect(fourthRun.status).toBe("error");
 		expect(fourthRun.succeededCount).toBe(0);
-		expect(fourthRun.failedCount).toBe(10);
+		expect(fourthRun.failedCount).toBe(9);
 
 		const outageSnapshot = await outageModule.getSnapshot();
 		expect(outageSnapshot.lastSyncAt).toBe(currentTime.toISOString());
@@ -987,7 +984,7 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		currentTime = new Date(BASE_NOW.getTime() + 10 * 60_000);
 		const dmhIndexRun = await hydrometry.runScheduledSync();
 		expect(dmhIndexRun?.sourceIds).toEqual(["ina-recent", "dmh-index"]);
-		expect(dmhIndexRun?.totalStations).toBe(8);
+		expect(dmhIndexRun?.totalStations).toBe(7);
 
 		// Fail PNA at +15m and verify exponential backoff pushes its next attempt out
 		currentTime = new Date(BASE_NOW.getTime() + 15 * 60_000);
@@ -1555,7 +1552,7 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 		});
 		const syncResult = await boundaryModule.syncLatestData("cron");
 		expect(syncResult.status).toBe("partial");
-		expect(syncResult.succeededCount).toBe(8);
+		expect(syncResult.succeededCount).toBe(7);
 		expect(syncResult.failedCount).toBe(2);
 
 		const remainingTrendRows = await db

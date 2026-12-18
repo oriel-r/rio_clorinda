@@ -30,7 +30,7 @@ describe("map.config", () => {
 		expect(extMaxLat).toBeGreaterThan(maxLat);
 	});
 
-	it("includes Puerto Pilcomayo and Puente Remanso while excluding Villa Hayes", () => {
+	it("includes Puerto Pilcomayo and Asunción while excluding Villa Hayes", () => {
 		const [[minLon, minLat], [maxLon, maxLat]] = CLORINDA_MAX_BOUNDS;
 		const [extMinLon, extMinLat, extMaxLon, extMaxLat] =
 			CLORINDA_PMTILES_EXTRACT_BBOX.split(",").map(Number);
@@ -41,11 +41,11 @@ describe("map.config", () => {
 		) => lon > bounds[0] && lat > bounds[1] && lon < bounds[2] && lat < bounds[3];
 
 		const puertoPilcomayo: readonly [number, number] = [-57.6508, -25.3731];
-		const puenteRemanso: readonly [number, number] = [-57.5462, -25.1845];
+		const asuncion: readonly [number, number] = [-57.64869, -25.27207];
 		const villaHayes: readonly [number, number] = [-57.5273, -25.093];
 
 		expect(isInside(puertoPilcomayo, [minLon, minLat, maxLon, maxLat])).toBe(true);
-		expect(isInside(puenteRemanso, [minLon, minLat, maxLon, maxLat])).toBe(true);
+		expect(isInside(asuncion, [minLon, minLat, maxLon, maxLat])).toBe(true);
 		expect(
 			isInside(villaHayes, [extMinLon, extMinLat, extMaxLon, extMaxLat]),
 		).toBe(false);

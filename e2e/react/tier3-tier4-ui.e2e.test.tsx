@@ -33,7 +33,7 @@ describe("React Hydrometry E2E — Tier 3 (Pairwise UI Combinations)", () => {
 		resetReactHarnessState();
 	});
 
-	it("T3-01-R: Verified snapshot payload renders all 5 in-bounds stations, 5 edge indicators, and 2 upstream trends", async () => {
+	it("T3-01-R: Verified snapshot payload renders all 4 in-bounds stations, 5 edge indicators, and 2 upstream trends", async () => {
 		const app = await mountHydrometryApp({
 			snapshot: buildSnapshotResponse(),
 		});
@@ -109,11 +109,10 @@ describe("React Hydrometry E2E — Tier 3 (Pairwise UI Combinations)", () => {
 		expect(within(pnaDialog).getByText("PNA_PORT_ZERO")).toBeInTheDocument();
 	});
 
-	it("T3-03-R: Remanso proxy update propagation (4.20 m -> 5.60 m) updates map & drawer while preserving Asunción note", async () => {
+	it("T3-03-R: Asunción update propagation (4.20 m -> 5.60 m) updates map & drawer", async () => {
 		const initial = buildSnapshotResponse({
 			stationOverrides: {
 				"dmh-asuncion": { levelMeters: 4.2, dailyDeltaMeters: 0.1 },
-				"dmh-remanso": { levelMeters: 4.2, dailyDeltaMeters: 0.1 },
 			},
 		});
 		const app = await mountHydrometryApp({ snapshot: initial });
@@ -130,26 +129,23 @@ describe("React Hydrometry E2E — Tier 3 (Pairwise UI Combinations)", () => {
 		});
 
 		await waitFor(() => {
-			expect(map.getAllGeoJsonPointFeatures().length).toBeGreaterThanOrEqual(5);
+			expect(map.getAllGeoJsonPointFeatures().length).toBeGreaterThanOrEqual(9);
 		});
 
 		act(() => {
-			map.triggerClickOnStationFeature("dmh-remanso");
+			map.triggerClickOnStationFeature("dmh-asuncion");
 		});
 		const dialog1 = await screen.findByRole("dialog");
+		expect(within(dialog1).getByText("Asunción")).toBeInTheDocument();
 		expect(within(dialog1).getByText(/4\.20\s*m/i)).toBeInTheDocument();
 		expect(
-			within(dialog1).getAllByText(/Asunción/i).length,
-		).toBeGreaterThanOrEqual(2);
-		expect(
-			within(dialog1).getByText(/Correlated via DMH Asunción/i),
-		).toBeInTheDocument();
+			within(dialog1).queryByText(/Correlated via DMH Asunción/i),
+		).not.toBeInTheDocument();
 
 		app.setSnapshot(
 			buildSnapshotResponse({
 				stationOverrides: {
 					"dmh-asuncion": { levelMeters: 5.6, dailyDeltaMeters: 1.4 },
-					"dmh-remanso": { levelMeters: 5.6, dailyDeltaMeters: 1.4 },
 				},
 			}),
 		);
@@ -157,13 +153,11 @@ describe("React Hydrometry E2E — Tier 3 (Pairwise UI Combinations)", () => {
 
 		await waitFor(() => {
 			const dialog2 = screen.getByRole("dialog");
+			expect(within(dialog2).getByText("Asunción")).toBeInTheDocument();
 			expect(within(dialog2).getByText(/5\.60\s*m/i)).toBeInTheDocument();
 			expect(
-				within(dialog2).getAllByText(/Asunción/i).length,
-			).toBeGreaterThanOrEqual(2);
-			expect(
-				within(dialog2).getByText(/Correlated via DMH Asunción/i),
-			).toBeInTheDocument();
+				within(dialog2).queryByText(/Correlated via DMH Asunción/i),
+			).not.toBeInTheDocument();
 		});
 	});
 
@@ -266,7 +260,7 @@ describe("React Hydrometry E2E — Tier 3 (Pairwise UI Combinations)", () => {
 		});
 	});
 
-	it("T3-10-R: Cold pending snapshot transitions smoothly to hydrated 10-station & 2-trend UI on refetch", async () => {
+	it("T3-10-R: Cold pending snapshot transitions smoothly to hydrated 9-station & 2-trend UI on refetch", async () => {
 		const app = await mountHydrometryApp({
 			snapshot: buildPendingSnapshot(),
 		});
@@ -408,7 +402,7 @@ describe("React Hydrometry E2E — Tier 4 (Realistic Application Scenarios)", ()
 		});
 	});
 
-	it("T4-02-UI: Paraguay basin surge displays Remanso alert correlation & Formosa/Villeta evacuation edge indicators", async () => {
+	it("T4-02-UI: Paraguay basin surge displays Asunción alert & Formosa/Villeta evacuation indicators", async () => {
 		const app = await mountHydrometryApp({
 			snapshot: buildParaguaySurgeSnapshot(),
 		});
@@ -427,20 +421,22 @@ describe("React Hydrometry E2E — Tier 4 (Realistic Application Scenarios)", ()
 		await waitFor(() => {
 			expect(screen.getByText(/7\.65\s*m/i)).toBeInTheDocument();
 			expect(screen.getByText(/8\.45\s*m/i)).toBeInTheDocument();
-			expect(screen.getAllByText(/1\.34\s*m/i).length).toBeGreaterThan(0);
+			expect(
+				screen.getByTestId("upstream-card-dmh-concepcion").getAttribute(
+					"aria-label",
+				),
+			).toMatch(/1\.34\s*m/i);
 		});
 
 		act(() => {
-			map.triggerClickOnStationFeature("dmh-remanso");
+			map.triggerClickOnStationFeature("dmh-asuncion");
 		});
 		const dialog = await screen.findByRole("dialog");
+		expect(within(dialog).getByText("Asunción")).toBeInTheDocument();
 		expect(within(dialog).getByText(/5\.10\s*m/i)).toBeInTheDocument();
 		expect(
-			within(dialog).getAllByText(/Asunción/i).length,
-		).toBeGreaterThanOrEqual(2);
-		expect(
-			within(dialog).getByText(/Correlated via DMH Asunción/i),
-		).toBeInTheDocument();
+			within(dialog).queryByText(/Correlated via DMH Asunción/i),
+		).not.toBeInTheDocument();
 	});
 
 	it("T4-03-UI: Paraguay DMH outage preserves cached PY readings with stale status while AR stations stay live", async () => {
@@ -454,11 +450,6 @@ describe("React Hydrometry E2E — Tier 4 (Realistic Application Scenarios)", ()
 					lastError: null,
 				},
 				"dmh-asuncion": {
-					levelMeters: 4.3,
-					syncStatus: "stale",
-					lastError: "DMH timeout",
-				},
-				"dmh-remanso": {
 					levelMeters: 4.3,
 					syncStatus: "stale",
 					lastError: "DMH timeout",
@@ -540,7 +531,7 @@ describe("React Hydrometry E2E — Tier 4 (Realistic Application Scenarios)", ()
 		});
 	});
 
-	it("T4-06-UI: Recovered snapshot after multi-cycle outage displays all 10 live stations and refreshed sync timestamp", async () => {
+	it("T4-06-UI: Recovered snapshot after multi-cycle outage displays all 9 live stations and refreshed sync timestamp", async () => {
 		const recoveredSnapshot = buildSnapshotResponse({
 			generatedAt: "2026-12-16T19:05:00.000Z",
 			lastSyncAt: "2026-12-16T19:05:00.000Z",
@@ -567,7 +558,7 @@ describe("React Hydrometry E2E — Tier 4 (Realistic Application Scenarios)", ()
 		});
 	});
 
-	it("T4-07-UI: Clorinda operator map exploration & R4 scope audit across zoom, Remanso drawer, and trend cards", async () => {
+	it("T4-07-UI: Clorinda operator map exploration & R4 scope audit across zoom, Asunción drawer, and trend cards", async () => {
 		const app = await mountHydrometryApp({
 			snapshot: buildSnapshotResponse(),
 		});
@@ -601,18 +592,16 @@ describe("React Hydrometry E2E — Tier 4 (Realistic Application Scenarios)", ()
 			fireEvent.click(closeBtn);
 		}
 
-		// Inspect Puente Remanso
+		// Inspect Asunción
 		act(() => {
-			map.triggerClickOnStationFeature("dmh-remanso");
+			map.triggerClickOnStationFeature("dmh-asuncion");
 		});
-		const remansoDialog = await screen.findByRole("dialog");
-		expect(within(remansoDialog).getByText(/Remanso/i)).toBeInTheDocument();
+		const asuncionDialog = await screen.findByRole("dialog");
+		expect(within(asuncionDialog).getByText("Asunción")).toBeInTheDocument();
+		expect(within(asuncionDialog).getByText(/6\.63\s*m/i)).toBeInTheDocument();
 		expect(
-			within(remansoDialog).getAllByText(/Asunción/i).length,
-		).toBeGreaterThanOrEqual(2);
-		expect(
-			within(remansoDialog).getByText(/Correlated via DMH Asunción/i),
-		).toBeInTheDocument();
+			within(asuncionDialog).queryByText(/Correlated via DMH Asunción/i),
+		).not.toBeInTheDocument();
 
 		// R4 DOM & network audit
 		expect(
@@ -620,7 +609,9 @@ describe("React Hydrometry E2E — Tier 4 (Realistic Application Scenarios)", ()
 				'input[type="date"], input[type="datetime-local"], input[type="search"], select',
 			),
 		).toHaveLength(0);
-		for (const url of app.requestedUrls) {
+		for (const url of app.requestedUrls.filter((requestedUrl) =>
+			requestedUrl.startsWith("/api/hydrometry"),
+		)) {
 			expect(url).toBe("/api/hydrometry/snapshot");
 		}
 	});

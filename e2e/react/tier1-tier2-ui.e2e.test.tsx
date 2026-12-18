@@ -53,7 +53,7 @@ describe("React Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 			expect(app.requestedUrls).toContain("/api/hydrometry/snapshot");
 		});
 
-		it("T1-FA6-02: renders all 5 in-bounds reference stations at exact catalog [lng, lat] coordinates", async () => {
+		it("T1-FA6-02: renders all 4 in-bounds reference stations at exact catalog [lng, lat] coordinates", async () => {
 			const app = await mountHydrometryApp({
 				snapshot: buildSnapshotResponse(),
 			});
@@ -72,6 +72,7 @@ describe("React Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 			const inBoundsSpecs = EXPECTED_STATION_CATALOG.filter(
 				(s) => s.inMaxBounds,
 			);
+			expect(inBoundsSpecs).toHaveLength(4);
 			await waitFor(() => {
 				const features = map.getAllGeoJsonPointFeatures();
 				for (const spec of inBoundsSpecs) {
@@ -114,13 +115,13 @@ describe("React Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 			});
 		});
 
-		it("T1-FA6-04: transitions dmh-remanso to an East edge indicator when panning west and restores it when recentered", async () => {
+		it("T1-FA6-04: transitions dmh-asuncion to an East edge indicator when panning west and restores it when recentered", async () => {
 			const app = await mountHydrometryApp({
 				snapshot: buildSnapshotResponse(),
 			});
 			const map = app.getLatestMap();
 
-			// First cover CLORINDA_MAX_BOUNDS so Remanso is in-bounds
+			// First cover CLORINDA_MAX_BOUNDS so Asunción is in-bounds
 			act(() => {
 				map.setTestBounds(
 					[
@@ -133,11 +134,11 @@ describe("React Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 
 			await waitFor(() => {
 				expect(map.getAllGeoJsonPointFeatures().length).toBeGreaterThanOrEqual(
-					5,
+					9,
 				);
 			});
 
-			// Pan west of Remanso (-57.54618) so Remanso is East out-of-bounds
+			// Pan west of Asunción (-57.64869) so Asunción is East out-of-bounds
 			act(() => {
 				map.setTestBounds(
 					[
@@ -149,10 +150,10 @@ describe("React Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 			});
 
 			await waitFor(() => {
-				const remansoIndicators = getEdgeIndicatorButtons(/Remanso/i);
-				expect(remansoIndicators.length).toBeGreaterThan(0);
+				const asuncionIndicators = getEdgeIndicatorButtons(/Asunción/i);
+				expect(asuncionIndicators.length).toBeGreaterThan(0);
 				const pos = extractInlineOverlayPosition(
-					remansoIndicators[0],
+					asuncionIndicators[0],
 					1280,
 					720,
 				);
@@ -173,8 +174,8 @@ describe("React Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 			});
 
 			await waitFor(() => {
-				const remansoButtons = getEdgeIndicatorButtons(/Remanso/i);
-				expect(remansoButtons).toHaveLength(0);
+				const asuncionButtons = getEdgeIndicatorButtons(/Asunción/i);
+				expect(asuncionButtons).toHaveLength(0);
 			});
 		});
 
@@ -290,7 +291,7 @@ describe("React Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 			expect(within(dialog).getByText(/7\.11/)).toBeInTheDocument();
 		});
 
-		it("T1-FA7-04: opening Puente Remanso drawer displays explicit correlation note referencing Asunción", async () => {
+		it("T1-FA7-04: opening Asunción drawer displays official station metadata without correlation note", async () => {
 			const app = await mountHydrometryApp({
 				snapshot: buildSnapshotResponse(),
 			});
@@ -308,23 +309,22 @@ describe("React Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 
 			await waitFor(() => {
 				expect(map.getAllGeoJsonPointFeatures().length).toBeGreaterThanOrEqual(
-					5,
+					9,
 				);
 			});
 
 			act(() => {
-				const clicked = map.triggerClickOnStationFeature("dmh-remanso");
+				const clicked = map.triggerClickOnStationFeature("dmh-asuncion");
 				expect(clicked).toBe(true);
 			});
 
 			const dialog = await screen.findByRole("dialog");
-			expect(within(dialog).getByText(/Remanso/i)).toBeInTheDocument();
-			const asuncionMatches = within(dialog).getAllByText(/Asunción/i);
-			expect(asuncionMatches.length).toBeGreaterThanOrEqual(2);
-			expect(
-				within(dialog).getByText(/Correlated via DMH Asunción/i),
-			).toBeInTheDocument();
+			expect(within(dialog).getByText(/Asunción/i)).toBeInTheDocument();
 			expect(within(dialog).getByText(/6\.63\s*m/i)).toBeInTheDocument();
+			expect(within(dialog).getByText("DMH_ANNP_ZERO")).toBeInTheDocument();
+			expect(
+				within(dialog).queryByText(/Correlated via DMH Asunción/i),
+			).not.toBeInTheDocument();
 		});
 
 		it("T1-FA7-05: clicking an out-of-bounds edge indicator opens station details without exceeding CLORINDA_MAX_BOUNDS", async () => {
