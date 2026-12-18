@@ -29,6 +29,7 @@ export interface RawAgencyPayload {
 	stationName?: string;
 	latest: RawObservationSample | null;
 	dailyDeltaRaw: { value: number; unit: RawUnit } | null;
+	deltaPeriodHours: number | null;
 	series: RawObservationSample[];
 	sourceThresholds?: {
 		lowWaterLevelMeters: number | null;

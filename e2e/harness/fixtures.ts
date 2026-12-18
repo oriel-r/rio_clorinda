@@ -3,6 +3,7 @@ import {
 	computeExpectedAlertMargin,
 	computeExpectedTrendDirection,
 	EXPECTED_STATION_CATALOG,
+	type HydrometryQualityWarning,
 	type HydrometryReading,
 	type HydrometrySnapshotResponse,
 	hydrometrySnapshotResponseSchema,
@@ -604,6 +605,7 @@ export function buildPnaAlturasHtml(
 export interface StationSnapshotOverride {
 	levelMeters?: number;
 	dailyDeltaMeters?: number | null;
+	qualityWarning?: HydrometryQualityWarning | null;
 	observedAt?: string;
 	fetchedAt?: string;
 	syncStatus?: StationSyncStatus;
@@ -774,6 +776,7 @@ export function buildSnapshotResponse(
 							rawValue: levelMeters,
 							rawUnit: "m",
 							dailyDeltaMeters,
+							qualityWarning: override?.qualityWarning ?? null,
 							floodStatus: classifyExpectedFloodStatus(levelMeters, spec),
 							alertMarginMeters: computeExpectedAlertMargin(
 								levelMeters,

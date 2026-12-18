@@ -1,0 +1,1 @@
+ALTER TABLE `hydrometry_stations` ADD `delta_period_hours` integer;

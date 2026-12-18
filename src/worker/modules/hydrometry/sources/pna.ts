@@ -363,6 +363,7 @@ export function parsePnaCurrentTable(
 			stationName,
 			latest: null,
 			dailyDeltaRaw: null,
+			deltaPeriodHours: null,
 			series: [],
 			sourceThresholds,
 		};
@@ -375,10 +376,12 @@ export function parsePnaCurrentTable(
 		timePrecision: "instant",
 	};
 
-	const dailyDeltaRaw =
-		periodHours === 24 && variationValue !== null
-			? { value: variationValue, unit: "m" as const }
-			: null;
+	let dailyDeltaRaw: { value: number; unit: "m" } | null = null;
+	let deltaPeriodHours: number | null = null;
+	if (periodHours !== null && periodHours > 0 && variationValue !== null) {
+		dailyDeltaRaw = { value: variationValue, unit: "m" };
+		deltaPeriodHours = periodHours;
+	}
 
 	return {
 		sourceAgency: "pna",
@@ -386,6 +389,7 @@ export function parsePnaCurrentTable(
 		stationName,
 		latest,
 		dailyDeltaRaw,
+		deltaPeriodHours,
 		series: [latest],
 		sourceThresholds,
 	};

@@ -53,6 +53,7 @@ export function createDmhPayloadFromIndexEntry(
 			stationName: entry.stationName || undefined,
 			latest: null,
 			dailyDeltaRaw: null,
+			deltaPeriodHours: null,
 			series: [],
 		};
 	}
@@ -73,6 +74,7 @@ export function createDmhPayloadFromIndexEntry(
 			entry.dailyDeltaCm !== null
 				? { value: entry.dailyDeltaCm, unit: "cm" }
 				: null,
+		deltaPeriodHours: entry.dailyDeltaCm !== null ? 24 : null,
 		series: [latest],
 	};
 }
@@ -1591,6 +1593,7 @@ export function parseDmhVermasHtml(
 		stationName: stationName ?? (summary?.stationName || undefined),
 		latest,
 		dailyDeltaRaw,
+		deltaPeriodHours: dailyDeltaRaw !== null ? 24 : null,
 		series,
 	};
 }

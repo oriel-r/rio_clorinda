@@ -966,6 +966,24 @@ describe("Suite 3 — hydrometrySnapshotResponseSchema positive & negative valid
 				evacuationLevelMeters: 6.5,
 			}).success,
 		).toBe(true);
+		expect(
+			hydrometryReadingSchema.safeParse({
+				...baseReading,
+				qualityWarning: "suspicious_jump",
+			}).success,
+		).toBe(true);
+		expect(
+			hydrometryReadingSchema.safeParse({
+				...baseReading,
+				qualityWarning: null,
+			}).success,
+		).toBe(true);
+		expect(
+			hydrometryReadingSchema.safeParse({
+				...baseReading,
+				qualityWarning: "unknown_warning",
+			}).success,
+		).toBe(false);
 	});
 });
 

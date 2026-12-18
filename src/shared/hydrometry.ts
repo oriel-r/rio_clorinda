@@ -46,6 +46,14 @@ export const TIME_PRECISIONS = ["instant", "day"] as const;
 export const timePrecisionSchema = z.enum(TIME_PRECISIONS);
 export type TimePrecision = z.infer<typeof timePrecisionSchema>;
 
+export const HYDROMETRY_QUALITY_WARNINGS = ["suspicious_jump"] as const;
+export const hydrometryQualityWarningSchema = z.enum(
+	HYDROMETRY_QUALITY_WARNINGS,
+);
+export type HydrometryQualityWarning = z.infer<
+	typeof hydrometryQualityWarningSchema
+>;
+
 export const STATION_SYNC_STATUSES = [
 	"ok",
 	"stale",
@@ -542,6 +550,8 @@ export const hydrometryReadingSchema = z
 		rawValue: z.number().finite(),
 		rawUnit: rawUnitSchema,
 		dailyDeltaMeters: z.number().finite().nullable(),
+		deltaPeriodHours: z.number().int().positive().nullable().optional(),
+		qualityWarning: hydrometryQualityWarningSchema.nullable().optional(),
 		floodStatus: floodStatusSchema,
 		alertMarginMeters: z.number().finite().nullable(),
 		alertLevelMeters: z.number().finite().nullable(),

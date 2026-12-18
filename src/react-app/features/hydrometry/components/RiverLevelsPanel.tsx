@@ -16,6 +16,8 @@ import IconTrendingUp from "~icons/material-symbols/trending-up-rounded";
 import IconWarning from "~icons/material-symbols/warning-rounded";
 import { FloodStatusIcon } from "@/features/hydrometry/components/FloodStatusIcon";
 import {
+	formatDeltaPeriodPrefix,
+	formatDeltaPeriodSuffix,
 	formatMeters,
 	formatObservationShort,
 	formatObservationTime,
@@ -26,6 +28,7 @@ import type { HudExclusionRect } from "@/features/hydrometry/hydrometry.geometry
 import {
 	COUNTRY_LABELS,
 	FLOOD_STATUS_META,
+	QUALITY_WARNING_META,
 	RIVER_LABELS,
 	SYNC_STATUS_META,
 	TREND_DIRECTION_LABELS,
@@ -132,11 +135,12 @@ function getLevelCardSummary(row: RiverLevelRow): LevelCardSummary {
 	const latestText = hasOutOfWindowReading
 		? formatMeters(reading.levelMeters, "S/D")
 		: formatMeters(trend?.latestLevelMeters ?? reading?.levelMeters, "S/D");
+	const dailyTrend = getDailyTrendSummary(station);
 	const comparisonText =
 		trend?.deltaMeters != null
 			? `En la semana: ${formatSignedMeters(trend.deltaMeters, "—")}`
-			: reading?.dailyDeltaMeters != null
-				? `Desde ayer: ${formatSignedMeters(reading.dailyDeltaMeters, "—")}`
+			: dailyTrend.deltaMeters !== null
+				? `${formatDeltaPeriodPrefix(dailyTrend.periodHours)}: ${formatSignedMeters(dailyTrend.deltaMeters, "—")}`
 				: null;
 	const observedText = row.observedAt
 		? formatObservationShort(
@@ -169,6 +173,10 @@ function RiverLevelCard({
 		syncStatus === "stale" || syncStatus === "error"
 			? SYNC_STATUS_META[syncStatus]
 			: null;
+	const qualityWarning = reading?.qualityWarning ?? null;
+	const qualityMeta = qualityWarning
+		? QUALITY_WARNING_META[qualityWarning]
+		: null;
 	const floodStatus = reading?.floodStatus ?? null;
 	const floodMeta = floodStatus ? FLOOD_STATUS_META[floodStatus] : null;
 	const visibilityLabel =
@@ -190,6 +198,9 @@ function RiverLevelCard({
 		row.zoneLabel,
 		visibilityLabel,
 		floodMeta?.label,
+		qualityMeta
+			? `${qualityMeta.label}: ${qualityMeta.description}`
+			: null,
 		trend?.floodRiseApproaching ? "Ojo: viene la crecida" : null,
 		syncMeta?.label,
 	]
@@ -220,6 +231,15 @@ function RiverLevelCard({
 						)}
 						<span className="tabular-nums">{observedText}</span>
 					</span>
+					{qualityMeta && (
+						<span className="flex items-center gap-1 text-xs leading-tight font-medium text-amber-700 dark:text-amber-300">
+							<IconWarning
+								className="size-3.5 shrink-0"
+								aria-hidden="true"
+							/>
+							{qualityMeta.label}
+						</span>
+					)}
 				</span>
 				{syncMeta && (
 					<span
@@ -314,16 +334,21 @@ function HeroLevelCard({
 	const dailyDirectionLabel = dailyTrend.direction
 		? TREND_DIRECTION_LABELS[dailyTrend.direction]
 		: null;
+	const dailyDeltaSuffix = formatDeltaPeriodSuffix(dailyTrend.periodHours);
 	const dailyText =
 		dailyTrend.deltaMeters !== null && dailyDirectionLabel
-			? `${dailyDirectionLabel} · ${formatSignedMeters(dailyTrend.deltaMeters, "—")} en 24 h`
-			: "Variación en 24 h: S/D";
+			? `${dailyDirectionLabel} · ${formatSignedMeters(dailyTrend.deltaMeters, "—")} ${dailyDeltaSuffix}`
+			: "Variación: S/D";
 	const dailyDeltaText =
 		dailyTrend.deltaMeters !== null
-			? `${formatSignedMeters(dailyTrend.deltaMeters, "—")} en 24 h`
-			: "Variación en 24 h: S/D";
+			? `${formatSignedMeters(dailyTrend.deltaMeters, "—")} ${dailyDeltaSuffix}`
+			: "Variación: S/D";
 	const floodMeta = reading?.floodStatus
 		? FLOOD_STATUS_META[reading.floodStatus]
+		: null;
+	const qualityWarning = reading?.qualityWarning ?? null;
+	const qualityMeta = qualityWarning
+		? QUALITY_WARNING_META[qualityWarning]
 		: null;
 	const syncMeta =
 		station.syncStatus === "stale" || station.syncStatus === "error"
@@ -354,6 +379,9 @@ function HeroLevelCard({
 		`nivel ${latestText}`,
 		observedFullText,
 		dailyText,
+		qualityMeta
+			? `${qualityMeta.label}: ${qualityMeta.description}`
+			: null,
 		floodMeta?.label,
 		isFallback ? "PNA sin dato, mostrando escala SAT" : null,
 		syncMeta?.label,
@@ -423,6 +451,21 @@ function HeroLevelCard({
 						{observedText}
 					</span>
 				</span>
+				{qualityMeta && (
+					<span
+						data-testid={`quality-warning-${station.id}`}
+						className="flex items-center gap-1.5 rounded-xl bg-amber-500/20 px-2 py-1 text-xs leading-tight text-amber-950 dark:bg-amber-500/25 dark:text-amber-50"
+					>
+						<IconWarning
+							className="size-4 shrink-0 text-amber-600 dark:text-amber-300"
+							aria-hidden="true"
+						/>
+						<span>
+							<span className="font-semibold">{qualityMeta.label}</span>
+							<span> · {qualityMeta.description}</span>
+						</span>
+					</span>
+				)}
 			</button>
 			{referenceMarks.length > 0 && selectedMark && (
 				<div
@@ -496,6 +539,10 @@ function UpstreamLevelCard({
 	const reading = station.reading ?? null;
 	const { latestText, directionLabel, comparisonText, observedText } =
 		getLevelCardSummary(row);
+	const qualityWarning = reading?.qualityWarning ?? null;
+	const qualityMeta = qualityWarning
+		? QUALITY_WARNING_META[qualityWarning]
+		: null;
 	const floodStatus = reading?.floodStatus ?? null;
 	const floodMeta = floodStatus ? FLOOD_STATUS_META[floodStatus] : null;
 	const syncMeta =
@@ -514,6 +561,9 @@ function UpstreamLevelCard({
 		observedFullText,
 		directionLabel,
 		comparisonText,
+		qualityMeta
+			? `${qualityMeta.label}: ${qualityMeta.description}`
+			: null,
 		trend?.floodRiseApproaching ? "Ojo: viene la crecida" : null,
 		floodMeta?.label,
 		syncMeta?.label,
@@ -570,6 +620,12 @@ function UpstreamLevelCard({
 					{observedText}
 				</span>
 			</span>
+			{qualityMeta && (
+				<span className="flex items-center gap-1 text-xs leading-tight font-medium text-amber-700 dark:text-amber-300">
+					<IconWarning className="size-3.5 shrink-0" aria-hidden="true" />
+					{qualityMeta.label}
+				</span>
+			)}
 		</button>
 	);
 }

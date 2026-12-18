@@ -103,6 +103,7 @@ describe("DMH Paraguay adapter & timezone helper", () => {
 			timePrecision: "day",
 		});
 		expect(parsed.dailyDeltaRaw).toEqual({ value: -16, unit: "cm" });
+		expect(parsed.deltaPeriodHours).toBe(24);
 	});
 
 	it("falls back to #theDataTable reversed to ascending when php_vars is missing", () => {
@@ -146,6 +147,7 @@ describe("DMH Paraguay adapter & timezone helper", () => {
 
 		expect(parsed.latest?.rawValue).toBe(3.25);
 		expect(parsed.dailyDeltaRaw).toBeNull();
+		expect(parsed.deltaPeriodHours).toBeNull();
 	});
 
 	it("throws DmhSourceError on empty php_vars or mismatched lengths, and handles HTTP failure", async () => {
@@ -617,6 +619,7 @@ var php_vars = {"nombre":"InsideTemplateCode","categories":["01-12-2026"],"data"
 		});
 		expect(payload.series).toEqual([payload.latest]);
 		expect(payload.dailyDeltaRaw).toEqual({ value: 25, unit: "cm" });
+		expect(payload.deltaPeriodHours).toBe(24);
 
 		const villeta = summary.get("2000086211");
 		expect(villeta?.levelMeters).toBeNull();
@@ -624,6 +627,7 @@ var php_vars = {"nombre":"InsideTemplateCode","categories":["01-12-2026"],"data"
 		expect(maintenancePayload.latest).toBeNull();
 		expect(maintenancePayload.series).toEqual([]);
 		expect(maintenancePayload.dailyDeltaRaw).toBeNull();
+		expect(maintenancePayload.deltaPeriodHours).toBeNull();
 	});
 
 	it("uses a 25s default timeout above the generic source timeout while respecting explicit overrides", async () => {

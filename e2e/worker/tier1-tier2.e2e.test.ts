@@ -149,6 +149,8 @@ describe("Worker Hydrometry E2E — Tier 1 (Feature Coverage)", () => {
 			expect(pnaStation).toBeDefined();
 			expect(pnaStation!.syncStatus).toBe("ok");
 			expect(pnaStation!.reading?.levelMeters).toBeCloseTo(6.91, 2);
+			expect(pnaStation!.reading?.dailyDeltaMeters).toBeCloseTo(0.05, 2);
+			expect(pnaStation!.reading?.deltaPeriodHours).toBe(3);
 			expect(pnaStation!.reading?.observedAt).toBe("2026-12-13T21:00:00.000Z");
 		});
 

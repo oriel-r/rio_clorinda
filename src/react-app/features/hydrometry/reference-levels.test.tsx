@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import {
 	STATION_CATALOG,
+	type HydrometryQualityWarning,
 	type HydrometryReferenceLevel,
 	type HydrometryStationSnapshot,
 } from "../../../shared/api";
@@ -74,6 +75,8 @@ function buildStation(
 function buildPnaStation(
 	levelMeters: number | null,
 	dailyDeltaMeters = 0,
+	deltaPeriodHours: number | null = 24,
+	qualityWarning: HydrometryQualityWarning | null = null,
 ): HydrometryStationSnapshot {
 	return buildStation("ina-puerto-pilcomayo-pna", {
 		syncStatus: levelMeters === null ? "pending" : "ok",
@@ -85,6 +88,8 @@ function buildPnaStation(
 						rawValue: levelMeters,
 						rawUnit: "m",
 						dailyDeltaMeters,
+						deltaPeriodHours,
+						qualityWarning,
 						floodStatus: "normal",
 						alertMarginMeters: levelMeters - 5.35,
 						alertLevelMeters: 5.35,
@@ -99,6 +104,7 @@ function buildPnaStation(
 
 function buildSatStation(
 	levelMeters: number,
+	qualityWarning: HydrometryQualityWarning | null = null,
 ): HydrometryStationSnapshot {
 	return buildStation("ina-puerto-pilcomayo-sat", {
 		syncStatus: "ok",
@@ -107,6 +113,7 @@ function buildSatStation(
 			rawValue: levelMeters,
 			rawUnit: "m",
 			dailyDeltaMeters: 0.1,
+			qualityWarning,
 			floodStatus: "alert",
 			alertMarginMeters: levelMeters - 7.11,
 			alertLevelMeters: 7.11,
@@ -134,9 +141,13 @@ function renderPanelWithStations(stations: HydrometryStationSnapshot[]) {
 	);
 }
 
-function renderPanel(levelMeters: number | null, dailyDeltaMeters = 0) {
+function renderPanel(
+	levelMeters: number | null,
+	dailyDeltaMeters = 0,
+	deltaPeriodHours: number | null = 24,
+) {
 	return renderPanelWithStations([
-		buildPnaStation(levelMeters, dailyDeltaMeters),
+		buildPnaStation(levelMeters, dailyDeltaMeters, deltaPeriodHours),
 		buildStation("ina-mision-la-paz"),
 	]);
 }
@@ -178,6 +189,48 @@ describe("RiverLevelsPanel reference comparator", () => {
 		expect(hero).toHaveTextContent("+0.33 m en 24 h");
 		expect(hero).not.toHaveTextContent("Viene subiendo");
 		expect(hero.getAttribute("aria-label")).toContain("Viene subiendo");
+	});
+
+	it("shows PNA's 3 h variation and period next to the hero level", () => {
+		renderPanel(8.12, 0.03, 3);
+
+		const hero = screen.getByTestId("hero-level-card-ina-puerto-pilcomayo-pna");
+		expect(hero).toHaveTextContent("8.12 m");
+		expect(hero).toHaveTextContent("+0.03 m cada 3 h");
+		expect(hero).not.toHaveTextContent("24 h");
+		expect(hero.getAttribute("aria-label")).toContain("+0.03 m cada 3 h");
+	});
+
+	it("marks an anomalous jump in the hero while keeping the value visible", () => {
+		renderPanelWithStations([
+			buildPnaStation(7.6, 0.1, 24, "suspicious_jump"),
+			buildStation("ina-mision-la-paz"),
+		]);
+
+		const hero = screen.getByTestId("hero-level-card-ina-puerto-pilcomayo-pna");
+		expect(hero).toHaveTextContent("7.60 m");
+		expect(hero).toHaveTextContent("Posible dato erróneo");
+		expect(hero).toHaveTextContent(
+			"La variación reciente es inusual; este dato puede estar errado.",
+		);
+		expect(hero.getAttribute("aria-label")).toContain("Posible dato erróneo");
+	});
+
+	it("marks an anomalous jump in station cards without hiding the level", async () => {
+		const user = userEvent.setup();
+		renderPanelWithStations([
+			buildPnaStation(7.6),
+			buildSatStation(1.22, "suspicious_jump"),
+			buildStation("ina-mision-la-paz"),
+		]);
+
+		await user.click(
+			screen.getByTestId("toggle-all-measurements-paraguay"),
+		);
+		const card = screen.getByTestId("level-card-ina-puerto-pilcomayo-sat");
+		expect(card).toHaveTextContent("1.22 m");
+		expect(card).toHaveTextContent("Posible dato erróneo");
+		expect(card.getAttribute("aria-label")).toContain("Posible dato erróneo");
 	});
 
 	it("hides the hero and comparator on the Pilcomayo river tab", async () => {
@@ -242,9 +295,44 @@ describe("StationDetailDrawer historical floods", () => {
 		);
 
 		expect(screen.getByText("Crecidas históricas")).toBeInTheDocument();
+		expect(screen.getByText("Variación diaria")).toBeInTheDocument();
 		for (const delta of ["-1.12 m", "-0.70 m", "+0.25 m", "+0.07 m"]) {
 			expect(screen.getByText(delta)).toBeInTheDocument();
 		}
+	});
+
+	it("labels a 3 h PNA variation with its real period in the drawer", () => {
+		render(
+			<StationDetailDrawer
+				station={buildPnaStation(8.12, 0.03, 3)}
+				referenceLevels={REFERENCE_LEVELS}
+				onClose={vi.fn()}
+			/>,
+		);
+
+		expect(screen.getByText("Variación cada 3 h")).toBeInTheDocument();
+		expect(screen.queryByText("Variación diaria")).not.toBeInTheDocument();
+	});
+
+	it("shows a prominent quality warning in the drawer while keeping the reading", () => {
+		render(
+			<StationDetailDrawer
+				station={buildSatStation(1.22, "suspicious_jump")}
+				referenceLevels={REFERENCE_LEVELS}
+				onClose={vi.fn()}
+			/>,
+		);
+
+		expect(screen.getByTestId("station-quality-warning")).toHaveTextContent(
+			"Posible dato erróneo",
+		);
+		expect(screen.getByTestId("station-quality-warning")).toHaveTextContent(
+			"La variación reciente es inusual; este dato puede estar errado.",
+		);
+		expect(screen.getByTestId("station-quality-warning")).toHaveTextContent(
+			"Fuente: INA Alerta5.",
+		);
+		expect(screen.getByText("1.22 m")).toBeInTheDocument();
 	});
 
 	it("omits historical floods for other stations sharing the same port", () => {

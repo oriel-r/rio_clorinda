@@ -2,6 +2,7 @@ import type {
 	AgencyId,
 	CountryCode,
 	FloodStatus,
+	HydrometryQualityWarning,
 	RiverId,
 	ScaleSystem,
 	StationSyncStatus,
@@ -92,6 +93,24 @@ export const FLOOD_STATUS_META: Record<FloodStatus, FloodStatusMeta> = {
 		colorHex: "#71717a",
 		badgeClass: "border-border bg-muted text-muted-foreground",
 		markerClass: "border-border bg-background/95 text-foreground",
+	},
+};
+
+export interface QualityWarningMeta {
+	label: string;
+	description: string;
+	badgeClass: string;
+}
+
+export const QUALITY_WARNING_META: Record<
+	HydrometryQualityWarning,
+	QualityWarningMeta
+> = {
+	suspicious_jump: {
+		label: "Posible dato erróneo",
+		description: "La variación reciente es inusual; este dato puede estar errado.",
+		badgeClass:
+			"border-amber-600/50 bg-amber-500/15 text-amber-950 dark:border-amber-400/50 dark:bg-amber-500/20 dark:text-amber-100",
 	},
 };
 

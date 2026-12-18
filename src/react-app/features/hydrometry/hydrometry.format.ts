@@ -75,6 +75,33 @@ export function formatSignedMeters(
 	return `${sign}${METERS_FORMATTER.format(Math.abs(normalized))} m`;
 }
 
+export function normalizeDeltaPeriodHours(
+	periodHours: number | null | undefined,
+): number {
+	if (
+		typeof periodHours === "number" &&
+		Number.isInteger(periodHours) &&
+		periodHours > 0
+	) {
+		return periodHours;
+	}
+	return 24;
+}
+
+export function formatDeltaPeriodSuffix(
+	periodHours: number | null | undefined,
+): string {
+	const hours = normalizeDeltaPeriodHours(periodHours);
+	return hours === 24 ? "en 24 h" : `cada ${hours} h`;
+}
+
+export function formatDeltaPeriodPrefix(
+	periodHours: number | null | undefined,
+): string {
+	const hours = normalizeDeltaPeriodHours(periodHours);
+	return hours === 24 ? "Desde ayer" : `En las últimas ${hours} h`;
+}
+
 export function formatRawReading(rawValue: number, rawUnit: RawUnit): string {
 	if (!Number.isFinite(rawValue)) {
 		return "S/D";

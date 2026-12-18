@@ -74,6 +74,7 @@ describe("INA Alerta5 adapter", () => {
 			timePrecision: "instant",
 		});
 		expect(parsed.dailyDeltaRaw).toEqual({ value: 0.25, unit: "m" });
+		expect(parsed.deltaPeriodHours).toBe(24);
 		expect(parsed.sourceThresholds).toEqual({
 			lowWaterLevelMeters: 4.16,
 			alertLevelMeters: 7.11,
