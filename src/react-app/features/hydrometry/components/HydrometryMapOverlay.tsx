@@ -1,10 +1,4 @@
-import {
-	type CSSProperties,
-	useCallback,
-	useEffect,
-	useMemo,
-	useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import IconClose from "~icons/material-symbols/close-rounded";
 import IconPhoneInTalk from "~icons/material-symbols/phone-in-talk-rounded";
 import { Button } from "@/components/ui/button";
@@ -21,6 +15,10 @@ import {
 	type MobileTab,
 	MobileBottomBar,
 } from "@/components/layout/MobileBottomBar";
+import {
+	MOBILE_DRAWER_CONTENT_CLASS,
+	MOBILE_DRAWER_CONTENT_STYLE,
+} from "@/components/layout/mobile-drawer";
 import { EdgeIndicatorsOverlay } from "@/features/hydrometry/components/EdgeIndicatorsOverlay";
 import { StationDetailDrawer } from "@/features/hydrometry/components/StationDetailDrawer";
 import { StationMarkersOverlay } from "@/features/hydrometry/components/StationMarkersOverlay";
@@ -60,13 +58,6 @@ import type {
 	HydrometryStationSnapshot,
 	RiverId,
 } from "../../../../shared/api";
-
-const MOBILE_DRAWER_CONTENT_CLASS =
-	"flex max-w-none flex-col gap-0 after:hidden";
-const MOBILE_DRAWER_CONTENT_STYLE = {
-	bottom: "var(--mobile-drawer-bottom-offset)",
-	height: "var(--mobile-drawer-height)",
-} satisfies CSSProperties;
 
 export function HydrometryMapOverlay() {
 	const { data: snapshot, isLoading, isError, error } = useHydrometrySnapshot();

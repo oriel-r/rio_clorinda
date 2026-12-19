@@ -1,10 +1,18 @@
-import { useId, useRef, useState } from "react";
+import { type CSSProperties, useId, useRef, useState } from "react";
 import IconCheck from "~icons/material-symbols/check-rounded";
 import IconClose from "~icons/material-symbols/close-rounded";
-import IconMyLocation from "~icons/material-symbols/my-location-rounded";
 import IconPhotoCamera from "~icons/material-symbols/photo-camera-rounded";
 import IconPhotoLibrary from "~icons/material-symbols/photo-library";
 import { Button } from "@/components/ui/button";
+import {
+	Drawer,
+	DrawerClose,
+	DrawerContent,
+	DrawerDescription,
+	DrawerHeader,
+	DrawerTitle,
+} from "@/components/ui/drawer";
+import { MOBILE_DRAWER_CONTENT_CLASS } from "@/components/layout/mobile-drawer";
 import { TurnstileWidget } from "@/features/markers/components/TurnstileWidget";
 import { cn } from "@/lib/utils";
 import {
@@ -24,11 +32,25 @@ import {
 	type CreatableMarkerType,
 } from "../../../../shared/markers";
 
+const COMPACT_SHEET_STYLE = {
+	bottom: "var(--mobile-drawer-bottom-offset)",
+	maxHeight: "min(72dvh, 38rem)",
+} satisfies CSSProperties;
+
+const FLOATING_SHEET_STYLE = {
+	bottom: "1rem",
+	left: "1rem",
+	right: "auto",
+	width: "min(22rem, calc(100vw - 2rem))",
+	maxHeight: "calc(100dvh - 2rem)",
+	borderRadius: "calc(var(--radius) * 1.8)",
+	border: "1px solid var(--border)",
+} satisfies CSSProperties;
+
 export interface MarkerCreateSheetProps {
 	isPlacing: boolean;
 	draft: MarkerDraft | null;
 	isLocatingUserLocation: boolean;
-	locationError: string | null;
 	isSaving: boolean;
 	saveError: string | null;
 	needsHumanVerification?: boolean;
@@ -38,7 +60,6 @@ export interface MarkerCreateSheetProps {
 	compact: boolean;
 	onSelectType: (type: CreatableMarkerType) => void;
 	onBackToTypePicker: () => void;
-	onLocateAgain: () => void;
 	onCancel: () => void;
 	onSave: (description: string, photos: File[]) => void;
 	onHumanToken?: (token: string) => void;
@@ -91,7 +112,6 @@ export function MarkerCreateSheet({
 	isPlacing,
 	draft,
 	isLocatingUserLocation,
-	locationError,
 	isSaving,
 	saveError,
 	needsHumanVerification = false,
@@ -101,7 +121,6 @@ export function MarkerCreateSheet({
 	compact,
 	onSelectType,
 	onBackToTypePicker,
-	onLocateAgain,
 	onCancel,
 	onSave,
 	onHumanToken,
@@ -112,20 +131,33 @@ export function MarkerCreateSheet({
 	const [photoError, setPhotoError] = useState<string | null>(null);
 	const cameraInputRef = useRef<HTMLInputElement>(null);
 	const galleryInputRef = useRef<HTMLInputElement>(null);
-	const titleId = useId();
 	const descriptionId = useId();
 	const counterId = useId();
+
+	const [lastOpenDraft, setLastOpenDraft] = useState<MarkerDraft | null>(draft);
+	if (isPlacing && draft !== lastOpenDraft) {
+		setLastOpenDraft(draft);
+	}
+
+	const clearForm = () => {
+		setDescription("");
+		setPhotoError(null);
+		setPhotos((current) => {
+			if (current.length === 0) {
+				return current;
+			}
+			for (const photo of current) {
+				URL.revokeObjectURL(photo.previewUrl);
+			}
+			return [];
+		});
+	};
 
 	const [prevIsPlacing, setPrevIsPlacing] = useState(isPlacing);
 	if (prevIsPlacing !== isPlacing) {
 		setPrevIsPlacing(isPlacing);
-		if (!isPlacing) {
-			setDescription("");
-			for (const photo of photos) {
-				URL.revokeObjectURL(photo.previewUrl);
-			}
-			setPhotos([]);
-			setPhotoError(null);
+		if (isPlacing) {
+			clearForm();
 		}
 	}
 
@@ -200,13 +232,14 @@ export function MarkerCreateSheet({
 	const readyPhotos = photos
 		.map((photo) => photo.file)
 		.filter((file): file is File => file !== null);
+	const photoActionsDisabled =
+		needsHumanVerification ||
+		isSaving ||
+		photos.length >= MAX_MARKER_IMAGES;
 
-	if (!isPlacing) {
-		return null;
-	}
-
-	const draftMeta = draft ? getMarkerTypeMeta(draft.type) : null;
-	const hasPosition = draft?.position != null;
+	const shownDraft = isPlacing ? draft : lastOpenDraft;
+	const draftMeta = shownDraft ? getMarkerTypeMeta(shownDraft.type) : null;
+	const hasPosition = shownDraft?.position != null;
 	const confirmStatus = isLocatingUserLocation
 		? "Obteniendo tu ubicación…"
 		: hasPosition
@@ -214,99 +247,117 @@ export function MarkerCreateSheet({
 			: "Tocá el mapa para ubicar el punto";
 
 	return (
-		<section
-			role="dialog"
-			aria-modal="false"
-			aria-labelledby={titleId}
-			className={cn(
-				"fixed z-30 overflow-y-auto overscroll-contain rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl",
-				compact
-					? "inset-x-3 bottom-[calc(var(--mobile-bottom-bar-height,3.75rem)+env(safe-area-inset-bottom,0px)+0.75rem)] max-h-[min(72dvh,38rem)]"
-					: "bottom-4 left-4 max-h-[calc(100dvh-2rem)] w-[min(22rem,calc(100vw-2rem))]",
-			)}
+		<Drawer
+			open={isPlacing}
+			onOpenChange={(open) => {
+				if (!open) {
+					onCancel();
+				}
+			}}
+			onOpenChangeComplete={(open) => {
+				if (!open) {
+					clearForm();
+				}
+			}}
+			swipeDirection="down"
+			showSwipeHandle={compact}
+			modal={false}
+			disablePointerDismissal
 		>
+			<DrawerContent
+				className={cn(
+					MOBILE_DRAWER_CONTENT_CLASS,
+					"shadow-xl",
+				)}
+				style={compact ? COMPACT_SHEET_STYLE : FLOATING_SHEET_STYLE}
+			>
 			{!draftMeta ? (
-				<div className="p-4">
-					<div className="flex items-start justify-between gap-3">
-						<div className="min-w-0 flex-1">
-							<h2 id={titleId} className="text-base font-semibold text-balance">
+				<>
+					<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 px-4 pt-3 pb-1.5 text-left">
+						<div className="min-w-0 flex-1 space-y-0.5 text-left">
+							<DrawerTitle className="text-base font-semibold text-balance text-foreground">
 								¿Qué querés marcar?
-							</h2>
-							<p className="mt-0.5 text-sm text-muted-foreground">
+							</DrawerTitle>
+							<DrawerDescription className="text-xs text-muted-foreground">
 								Elegí un tipo. La ubicación la podés ajustar antes de guardar.
-							</p>
+							</DrawerDescription>
 						</div>
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon"
-							aria-label="Cerrar"
-							onClick={onCancel}
-							className="size-11 shrink-0 touch-manipulation rounded-xl"
+						<DrawerClose
+							render={
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon"
+									aria-label="Cerrar"
+									className="size-11 shrink-0 touch-manipulation rounded-xl"
+								/>
+							}
 						>
 							<IconClose className="size-5" aria-hidden="true" />
-						</Button>
-					</div>
+						</DrawerClose>
+					</DrawerHeader>
 
-					<h3 className="mt-4 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-						{MARKER_GROUP_LABELS.hazard}
-					</h3>
-					<div className="mt-2 grid grid-cols-3 gap-2" role="radiogroup" aria-label={MARKER_GROUP_LABELS.hazard}>
-						{HAZARD_TYPES.map((meta) => (
-							<button
-								key={meta.id}
-								type="button"
-								role="radio"
-								aria-checked={false}
-								aria-label={`${meta.label}. ${meta.hint}`}
-								onClick={() => onSelectType(meta.id as CreatableMarkerType)}
-								className="flex min-h-28 touch-manipulation flex-col items-center justify-center gap-2 rounded-2xl bg-surface-tint p-2 text-center text-surface-tint-foreground transition-[transform,background-color] hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-95 active:bg-foreground/10"
-							>
-								<TypeIcon meta={meta} sizeClass="size-12" />
-								<span className="text-sm leading-tight font-semibold">
-									{meta.label}
-								</span>
-								<span className="sr-only">{meta.hint}</span>
-							</button>
-						))}
-					</div>
-
-					<h3 className="mt-4 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-						{MARKER_GROUP_LABELS.aid}
-					</h3>
-					<div className="mt-2 flex flex-col gap-2" role="radiogroup" aria-label={MARKER_GROUP_LABELS.aid}>
-						{AID_TYPES.map((meta) => (
-							<button
-								key={meta.id}
-								type="button"
-								role="radio"
-								aria-checked={false}
-								aria-label={`${meta.label}. ${meta.hint}`}
-								onClick={() => onSelectType(meta.id as CreatableMarkerType)}
-								className="flex min-h-16 touch-manipulation items-center gap-3 rounded-2xl bg-surface-tint p-3 text-left text-surface-tint-foreground transition-[transform,background-color] hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-[0.98] active:bg-foreground/10"
-							>
-								<TypeIcon meta={meta} sizeClass="size-12" />
-								<span className="min-w-0">
-									<span className="block text-sm font-semibold">{meta.label}</span>
-									<span className="block text-sm text-muted-foreground">
-										{meta.hint}
+					<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-4">
+						<h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+							{MARKER_GROUP_LABELS.hazard}
+						</h3>
+						<div className="mt-2 grid grid-cols-3 gap-2" role="radiogroup" aria-label={MARKER_GROUP_LABELS.hazard}>
+							{HAZARD_TYPES.map((meta) => (
+								<button
+									key={meta.id}
+									type="button"
+									role="radio"
+									aria-checked={false}
+									aria-label={`${meta.label}. ${meta.hint}`}
+									onClick={() => onSelectType(meta.id as CreatableMarkerType)}
+									className="flex min-h-28 touch-manipulation flex-col items-center justify-center gap-2 rounded-2xl bg-surface-tint p-2 text-center text-surface-tint-foreground transition-[transform,background-color] hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-95 active:bg-foreground/10"
+								>
+									<TypeIcon meta={meta} sizeClass="size-12" />
+									<span className="text-sm leading-tight font-semibold">
+										{meta.label}
 									</span>
-								</span>
-							</button>
-						))}
+									<span className="sr-only">{meta.hint}</span>
+								</button>
+							))}
+						</div>
+
+						<h3 className="mt-4 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+							{MARKER_GROUP_LABELS.aid}
+						</h3>
+						<div className="mt-2 flex flex-col gap-2" role="radiogroup" aria-label={MARKER_GROUP_LABELS.aid}>
+							{AID_TYPES.map((meta) => (
+								<button
+									key={meta.id}
+									type="button"
+									role="radio"
+									aria-checked={false}
+									aria-label={`${meta.label}. ${meta.hint}`}
+									onClick={() => onSelectType(meta.id as CreatableMarkerType)}
+									className="flex min-h-16 touch-manipulation items-center gap-3 rounded-2xl bg-surface-tint p-3 text-left text-surface-tint-foreground transition-[transform,background-color] hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-[0.98] active:bg-foreground/10"
+								>
+									<TypeIcon meta={meta} sizeClass="size-12" />
+									<span className="min-w-0">
+										<span className="block text-sm font-semibold">{meta.label}</span>
+										<span className="block text-sm text-muted-foreground">
+											{meta.hint}
+										</span>
+									</span>
+								</button>
+							))}
+						</div>
 					</div>
-				</div>
+				</>
 			) : (
-				<div className="p-4">
-					<div className="flex items-start gap-3">
+				<>
+					<DrawerHeader className="flex shrink-0 flex-row items-start gap-3 px-4 pt-3 pb-1.5 text-left">
 						<TypeIcon meta={draftMeta} sizeClass="size-11" />
-						<div className="min-w-0 flex-1">
-							<h2 id={titleId} className="text-base font-semibold text-balance">
+						<div className="min-w-0 flex-1 space-y-0.5 text-left">
+							<DrawerTitle className="text-base font-semibold text-balance text-foreground">
 								{draftMeta.label}
-							</h2>
-							<p role="status" className="mt-0.5 text-sm text-muted-foreground">
+							</DrawerTitle>
+							<DrawerDescription role="status" className="text-xs text-muted-foreground">
 								{confirmStatus}
-							</p>
+							</DrawerDescription>
 						</div>
 						<Button
 							type="button"
@@ -317,221 +368,214 @@ export function MarkerCreateSheet({
 						>
 							Cambiar
 						</Button>
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon"
-							aria-label="Cerrar"
-							onClick={onCancel}
-							className="size-11 shrink-0 touch-manipulation rounded-xl"
+						<DrawerClose
+							render={
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon"
+									aria-label="Cerrar"
+									className="size-11 shrink-0 touch-manipulation rounded-xl"
+								/>
+							}
 						>
 							<IconClose className="size-5" aria-hidden="true" />
-						</Button>
-					</div>
+						</DrawerClose>
+					</DrawerHeader>
 
-					{locationError && !hasPosition && (
-						<div className="mt-3">
-							<p role="alert" className="text-sm text-destructive">
-								{locationError}
-							</p>
-							<Button
-								type="button"
-								variant="outline"
-								onClick={onLocateAgain}
-								disabled={isLocatingUserLocation}
-								className="mt-2 min-h-11 w-full touch-manipulation text-base"
-							>
-								<IconMyLocation className="size-5" aria-hidden="true" />
-								Usar mi ubicación
-							</Button>
-						</div>
-					)}
-
-					<div className="mt-3">
-						<div className="flex items-baseline justify-between gap-2">
-							<label htmlFor={descriptionId} className="text-sm font-medium">
-								Descripción breve{" "}
-								<span className="font-normal text-muted-foreground">(opcional)</span>
-							</label>
-							<span
-								id={counterId}
-								className="shrink-0 text-xs text-muted-foreground tabular-nums"
-								aria-hidden="true"
-							>
-								{description.length}/{MAX_MARKER_DESCRIPTION_LENGTH}
-							</span>
-						</div>
-						<textarea
-							id={descriptionId}
-							value={description}
-							onChange={(event) => setDescription(event.target.value)}
-							disabled={needsHumanVerification || isSaving}
-							placeholder={draftMeta.descriptionPlaceholder}
-							rows={2}
-							maxLength={MAX_MARKER_DESCRIPTION_LENGTH}
-							aria-describedby={counterId}
-							autoComplete="off"
-							className="mt-1.5 w-full resize-none rounded-xl border border-input bg-background px-3 py-2.5 text-base text-foreground placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-						/>
-					</div>
-
-					<div className="mt-4">
-						<div className="flex items-baseline justify-between gap-2">
-							<span className="text-sm font-medium">
-								Fotos{" "}
-								<span className="font-normal text-muted-foreground">
-									(opcional)
+					<div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-2 pb-4">
+						<div>
+							<div className="flex items-baseline justify-between gap-2">
+								<span className="text-sm font-medium">
+									Fotos{" "}
+									<span className="font-normal text-muted-foreground">
+										(opcional)
+									</span>
 								</span>
-							</span>
-							<span className="shrink-0 text-xs text-muted-foreground tabular-nums" aria-hidden="true">
-								{photos.length}/{MAX_MARKER_IMAGES}
-							</span>
+								<span className="shrink-0 text-xs text-muted-foreground tabular-nums" aria-hidden="true">
+									{photos.length}/{MAX_MARKER_IMAGES}
+								</span>
+							</div>
+
+							<input
+								ref={cameraInputRef}
+								type="file"
+								accept="image/*"
+								capture="environment"
+								disabled={needsHumanVerification || isSaving}
+								className="sr-only"
+								tabIndex={-1}
+								aria-hidden="true"
+								onChange={(event) => {
+									const files = Array.from(event.target.files ?? []);
+									event.target.value = "";
+									void handlePhotoFiles(files);
+								}}
+							/>
+							<input
+								ref={galleryInputRef}
+								type="file"
+								accept="image/*"
+								multiple
+								disabled={needsHumanVerification || isSaving}
+								className="sr-only"
+								tabIndex={-1}
+								aria-hidden="true"
+								onChange={(event) => {
+									const files = Array.from(event.target.files ?? []);
+									event.target.value = "";
+									void handlePhotoFiles(files);
+								}}
+							/>
+
+							<div className="mt-2 grid grid-cols-2 gap-2">
+								<button
+									type="button"
+									aria-label="Tomar foto"
+									onClick={() => cameraInputRef.current?.click()}
+									disabled={photoActionsDisabled}
+									className="flex min-h-28 touch-manipulation flex-col items-center justify-center gap-1.5 rounded-2xl bg-primary px-2 py-3 text-center text-primary-foreground transition-[transform,background-color] hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-95 active:bg-primary/80 disabled:pointer-events-none disabled:opacity-50"
+								>
+									<span className="inline-flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary-foreground/15">
+										<IconPhotoCamera className="size-6" aria-hidden="true" />
+									</span>
+									<span className="text-sm leading-tight font-semibold">
+										Tomar foto
+									</span>
+									<span className="text-xs leading-tight text-primary-foreground/80">
+										Usá la cámara
+									</span>
+								</button>
+								<button
+									type="button"
+									aria-label="Elegir de la galería"
+									onClick={() => galleryInputRef.current?.click()}
+									disabled={photoActionsDisabled}
+									className="flex min-h-28 touch-manipulation flex-col items-center justify-center gap-1.5 rounded-2xl bg-surface-tint px-2 py-3 text-center text-surface-tint-foreground transition-[transform,background-color] hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-95 active:bg-foreground/10 disabled:pointer-events-none disabled:opacity-50"
+								>
+									<span className="inline-flex size-12 shrink-0 items-center justify-center rounded-2xl bg-background/70 text-primary">
+										<IconPhotoLibrary className="size-6" aria-hidden="true" />
+									</span>
+									<span className="text-sm leading-tight font-semibold text-foreground">
+										Elegir de la galería
+									</span>
+									<span className="text-xs leading-tight text-muted-foreground">
+										Hasta {MAX_MARKER_IMAGES} fotos
+									</span>
+								</button>
+							</div>
+
+							{photos.length > 0 && (
+								<ul className="mt-3 grid grid-cols-3 gap-2">
+									{photos.map((photo) => (
+										<li key={photo.id} className="min-w-0">
+											<div className="relative">
+												<img
+													src={photo.previewUrl}
+													alt="Foto agregada al marcador"
+													className="aspect-square w-full rounded-xl object-cover"
+												/>
+												<Button
+													type="button"
+													variant="outline"
+													size="icon"
+													aria-label="Quitar foto"
+													onClick={() => handleRemovePhoto(photo.id)}
+													disabled={needsHumanVerification || isSaving}
+													className="absolute top-1 right-1 size-11 touch-manipulation rounded-full bg-background/90"
+												>
+													<IconClose className="size-4" aria-hidden="true" />
+												</Button>
+											</div>
+											{photo.status === "processing" && (
+												<p className="mt-1 text-xs text-muted-foreground">
+													Procesando…
+												</p>
+											)}
+											{photo.status === "ready" && photo.file && (
+												<p className="mt-1 text-xs text-muted-foreground tabular-nums">
+													{formatPhotoSize(photo.file.size)}
+												</p>
+											)}
+											{photo.status === "error" && (
+												<p className="mt-1 text-xs text-destructive">
+													{photo.error}
+												</p>
+											)}
+										</li>
+									))}
+								</ul>
+							)}
+
+							{photoError && (
+								<p role="alert" className="mt-2 text-sm text-destructive">
+									{photoError}
+								</p>
+							)}
 						</div>
 
-						<input
-							ref={cameraInputRef}
-							type="file"
-							accept="image/*"
-							capture="environment"
-							disabled={needsHumanVerification || isSaving}
-							className="sr-only"
-							tabIndex={-1}
-							aria-hidden="true"
-							onChange={(event) => {
-								const files = Array.from(event.target.files ?? []);
-								event.target.value = "";
-								void handlePhotoFiles(files);
-							}}
-						/>
-						<input
-							ref={galleryInputRef}
-							type="file"
-							accept="image/*"
-							multiple
-							disabled={needsHumanVerification || isSaving}
-							className="sr-only"
-							tabIndex={-1}
-							aria-hidden="true"
-							onChange={(event) => {
-								const files = Array.from(event.target.files ?? []);
-								event.target.value = "";
-								void handlePhotoFiles(files);
-							}}
-						/>
-
-						<div className="mt-2 flex gap-2">
-							<Button
-								type="button"
-								variant="outline"
-								onClick={() => cameraInputRef.current?.click()}
-								disabled={
-									needsHumanVerification ||
-									isSaving ||
-									photos.length >= MAX_MARKER_IMAGES
-								}
-								className="min-h-11 flex-1 touch-manipulation text-base"
-							>
-								<IconPhotoCamera className="size-5" aria-hidden="true" />
-								Tomar foto
-							</Button>
-							<Button
-								type="button"
-								variant="outline"
-								onClick={() => galleryInputRef.current?.click()}
-								disabled={
-									needsHumanVerification ||
-									isSaving ||
-									photos.length >= MAX_MARKER_IMAGES
-								}
-								className="min-h-11 flex-1 touch-manipulation text-base"
-							>
-								<IconPhotoLibrary className="size-5" aria-hidden="true" />
-								Elegir de la galería
-							</Button>
+						<div>
+							<div className="flex items-baseline justify-between gap-2">
+								<label htmlFor={descriptionId} className="text-sm font-medium">
+									Descripción breve{" "}
+									<span className="font-normal text-muted-foreground">(opcional)</span>
+								</label>
+								<span
+									id={counterId}
+									className="shrink-0 text-xs text-muted-foreground tabular-nums"
+									aria-hidden="true"
+								>
+									{description.length}/{MAX_MARKER_DESCRIPTION_LENGTH}
+								</span>
+							</div>
+							<textarea
+								id={descriptionId}
+								value={description}
+								onChange={(event) => setDescription(event.target.value)}
+								disabled={needsHumanVerification || isSaving}
+								placeholder={draftMeta.descriptionPlaceholder}
+								rows={2}
+								maxLength={MAX_MARKER_DESCRIPTION_LENGTH}
+								aria-describedby={counterId}
+								autoComplete="off"
+								className="mt-1.5 w-full resize-none rounded-xl border border-input bg-background px-3 py-2.5 text-base text-foreground placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+							/>
 						</div>
 
-						{photos.length > 0 && (
-							<ul className="mt-3 grid grid-cols-3 gap-2">
-								{photos.map((photo) => (
-									<li key={photo.id} className="min-w-0">
-										<div className="relative">
-											<img
-												src={photo.previewUrl}
-												alt="Foto agregada al marcador"
-												className="aspect-square w-full rounded-xl object-cover"
-											/>
-											<Button
-												type="button"
-												variant="outline"
-												size="icon"
-												aria-label="Quitar foto"
-												onClick={() => handleRemovePhoto(photo.id)}
-												disabled={needsHumanVerification || isSaving}
-												className="absolute top-1 right-1 size-11 touch-manipulation rounded-full bg-background/90"
-											>
-												<IconClose className="size-4" aria-hidden="true" />
-											</Button>
-										</div>
-										{photo.status === "processing" && (
-											<p className="mt-1 text-xs text-muted-foreground">
-												Procesando…
-											</p>
-										)}
-										{photo.status === "ready" && photo.file && (
-											<p className="mt-1 text-xs text-muted-foreground tabular-nums">
-												{formatPhotoSize(photo.file.size)}
-											</p>
-										)}
-										{photo.status === "error" && (
-											<p className="mt-1 text-xs text-destructive">
-												{photo.error}
-											</p>
-										)}
-									</li>
-								))}
-							</ul>
+						{needsHumanVerification && (
+							<div>
+								<p className="text-sm text-muted-foreground">
+									Verificá que sos una persona para continuar.
+								</p>
+								<div className="mt-2">
+									<TurnstileWidget
+										siteKey={TURNSTILE_SITE_KEY}
+										attemptKey={turnstileAttempt}
+										onToken={(token) => onHumanToken?.(token)}
+										onFailure={() => onHumanVerificationFailure?.()}
+									/>
+								</div>
+								{isVerifyingHuman && (
+									<p role="status" className="mt-1 text-xs text-muted-foreground">
+										Verificando…
+									</p>
+								)}
+								{humanVerificationError && (
+									<p role="alert" className="mt-1 text-sm text-destructive">
+										{humanVerificationError}
+									</p>
+								)}
+							</div>
 						)}
 
-						{photoError && (
-							<p role="alert" className="mt-2 text-sm text-destructive">
-								{photoError}
+						{saveError && (
+							<p role="alert" className="text-sm text-destructive">
+								{saveError}
 							</p>
 						)}
 					</div>
 
-					{needsHumanVerification && (
-						<div className="mt-4">
-							<p className="text-sm text-muted-foreground">
-								Verificá que sos una persona para continuar.
-							</p>
-							<div className="mt-2">
-								<TurnstileWidget
-									siteKey={TURNSTILE_SITE_KEY}
-									attemptKey={turnstileAttempt}
-									onToken={(token) => onHumanToken?.(token)}
-									onFailure={() => onHumanVerificationFailure?.()}
-								/>
-							</div>
-							{isVerifyingHuman && (
-								<p role="status" className="mt-1 text-xs text-muted-foreground">
-									Verificando…
-								</p>
-							)}
-							{humanVerificationError && (
-								<p role="alert" className="mt-1 text-sm text-destructive">
-									{humanVerificationError}
-								</p>
-							)}
-						</div>
-					)}
-
-					{saveError && (
-						<p role="alert" className="mt-3 text-sm text-destructive">
-							{saveError}
-						</p>
-					)}
-
-					<div className="mt-3 flex gap-2 pb-[env(safe-area-inset-bottom,0px)]">
+					<div className="flex shrink-0 gap-2 border-t border-border px-4 pt-3 pb-4">
 						<Button
 							type="button"
 							variant="outline"
@@ -545,7 +589,6 @@ export function MarkerCreateSheet({
 							type="button"
 							onClick={() => onSave(description, readyPhotos)}
 							disabled={
-								!hasPosition ||
 								isSaving ||
 								hasPhotoIssues ||
 								needsHumanVerification ||
@@ -563,8 +606,9 @@ export function MarkerCreateSheet({
 										: "Guardar punto"}
 						</Button>
 					</div>
-				</div>
+				</>
 			)}
-		</section>
+			</DrawerContent>
+		</Drawer>
 	);
 }
