@@ -55,6 +55,11 @@ export function MarkersMapOverlay() {
 	>(null);
 	const [turnstileAttempt, setTurnstileAttempt] = useState(0);
 	const [moderationNotice, setModerationNotice] = useState<string | null>(null);
+	const [saveAttemptNotice, setSaveAttemptNotice] = useState<{
+		id: number;
+		message: string;
+	} | null>(null);
+	const saveAttemptNoticeIdRef = useRef(0);
 	const pendingSaveRef = useRef<{
 		description: string;
 		photos: File[];
@@ -80,9 +85,6 @@ export function MarkersMapOverlay() {
 	);
 	const setDraftPosition = useMarkerPlacementStore(
 		(state) => state.setDraftPosition,
-	);
-	const requestLocation = useMarkerPlacementStore(
-		(state) => state.requestLocation,
 	);
 	const clearDraft = useMarkerPlacementStore((state) => state.clearDraft);
 	const setLocatingUserLocation = useMarkerPlacementStore(
@@ -204,6 +206,14 @@ export function MarkersMapOverlay() {
 	}, [moderationNotice]);
 
 	useEffect(() => {
+		if (!saveAttemptNotice) {
+			return;
+		}
+		const timer = setTimeout(() => setSaveAttemptNotice(null), 6_000);
+		return () => clearTimeout(timer);
+	}, [saveAttemptNotice]);
+
+	useEffect(() => {
 		if (!isPlacing) {
 			return;
 		}
@@ -268,7 +278,15 @@ export function MarkersMapOverlay() {
 			photos: File[],
 			options: { humanVerified?: boolean } = {},
 		) => {
-			if (!draft?.type || !draft.position) {
+			if (!draft?.type) {
+				return;
+			}
+			if (!draft.position) {
+				saveAttemptNoticeIdRef.current += 1;
+				setSaveAttemptNotice({
+					id: saveAttemptNoticeIdRef.current,
+					message: locationError ?? "Tocá el mapa para ubicar el punto",
+				});
 				return;
 			}
 			const position = draft.position;
@@ -286,6 +304,7 @@ export function MarkersMapOverlay() {
 				{
 					onSuccess: (created) => {
 						pendingSaveRef.current = null;
+						setSaveAttemptNotice(null);
 						setNeedsHumanVerification(false);
 						setHumanVerificationError(null);
 						setTurnstileAttempt(0);
@@ -318,6 +337,7 @@ export function MarkersMapOverlay() {
 			clearDraft,
 			createMutation,
 			draft,
+			locationError,
 			setMarkerTypeVisible,
 			setSelectedFeature,
 		],
@@ -352,11 +372,25 @@ export function MarkersMapOverlay() {
 
 	const handleCancelPlacing = useCallback(() => {
 		pendingSaveRef.current = null;
+		setSaveAttemptNotice(null);
 		setNeedsHumanVerification(false);
 		setHumanVerificationError(null);
 		setTurnstileAttempt(0);
 		clearDraft();
 	}, [clearDraft]);
+
+	const handleSelectType = useCallback(
+		(type: Parameters<typeof selectDraftType>[0]) => {
+			setSaveAttemptNotice(null);
+			selectDraftType(type);
+		},
+		[selectDraftType],
+	);
+
+	const handleBackToTypePicker = useCallback(() => {
+		setSaveAttemptNotice(null);
+		backToTypePicker();
+	}, [backToTypePicker]);
 
 	const selectedMarker: MarkerResponse | null = useMemo(() => {
 		if (selectedFeature?.layerId !== MARKERS_LAYER_ID) {
@@ -439,24 +473,35 @@ export function MarkersMapOverlay() {
 
 	return (
 		<>
-			{moderationNotice && (
-				<div className="pointer-events-none absolute inset-x-3 top-3 z-40 flex justify-center">
-					<div
-						role="status"
-						className="pointer-events-auto flex w-full max-w-md items-start gap-2 rounded-2xl border border-border bg-popover p-3 text-sm text-popover-foreground shadow-xl"
-					>
-						<p className="min-w-0 flex-1">{moderationNotice}</p>
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon"
-							aria-label="Cerrar aviso"
-							onClick={() => setModerationNotice(null)}
-							className="size-9 shrink-0 touch-manipulation rounded-lg"
+			{((saveAttemptNotice && !hasDraftPosition) || moderationNotice) && (
+				<div className="pointer-events-none absolute inset-x-3 top-3 z-[60] flex flex-col items-center gap-2">
+					{saveAttemptNotice && !hasDraftPosition && (
+						<div
+							role="alert"
+							data-testid="marker-save-attempt-notice"
+							className="max-w-md rounded-2xl border border-border bg-popover/95 px-4 py-2.5 text-center text-sm font-medium text-foreground shadow-xl"
 						>
-							<IconClose className="size-4" aria-hidden="true" />
-						</Button>
-					</div>
+							{saveAttemptNotice.message}
+						</div>
+					)}
+					{moderationNotice && (
+						<div
+							role="status"
+							className="pointer-events-auto flex w-full max-w-md items-start gap-2 rounded-2xl border border-border bg-popover p-3 text-sm text-popover-foreground shadow-xl"
+						>
+							<p className="min-w-0 flex-1">{moderationNotice}</p>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon"
+								aria-label="Cerrar aviso"
+								onClick={() => setModerationNotice(null)}
+								className="size-9 shrink-0 touch-manipulation rounded-lg"
+							>
+								<IconClose className="size-4" aria-hidden="true" />
+							</Button>
+						</div>
+					)}
 				</div>
 			)}
 			{!isCompact && !isPlacing && (
@@ -476,7 +521,6 @@ export function MarkersMapOverlay() {
 				isPlacing={isPlacing}
 				draft={draft}
 				isLocatingUserLocation={isLocatingUserLocation}
-				locationError={locationError}
 				isSaving={createMutation.isPending}
 				saveError={
 					createMutation.isError &&
@@ -489,9 +533,8 @@ export function MarkersMapOverlay() {
 				humanVerificationError={humanVerificationError}
 				turnstileAttempt={turnstileAttempt}
 				compact={isCompact}
-				onSelectType={selectDraftType}
-				onBackToTypePicker={backToTypePicker}
-				onLocateAgain={requestLocation}
+				onSelectType={handleSelectType}
+				onBackToTypePicker={handleBackToTypePicker}
 				onCancel={handleCancelPlacing}
 				onSave={(description, photos) => handleSave(description, photos)}
 				onHumanToken={handleHumanToken}

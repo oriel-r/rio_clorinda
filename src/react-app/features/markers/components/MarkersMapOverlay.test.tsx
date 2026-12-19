@@ -419,14 +419,32 @@ describe("MarkersMapOverlay typed draft creation", () => {
 		renderOverlay();
 		const user = await startPlacingAndPickType(/Árbol caído/);
 
+		await waitFor(() => {
+			expect(useMarkerPlacementStore.getState().locationError).toMatch(
+				/Permiso de ubicación denegado/,
+			);
+		});
 		expect(
-			await screen.findByText(/Permiso de ubicación denegado/),
-		).toBeInTheDocument();
+			screen.queryByTestId("marker-save-attempt-notice"),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Usar mi ubicación" }),
+		).not.toBeInTheDocument();
 		expect(createMarker).not.toHaveBeenCalled();
 		expect(useMarkerPlacementStore.getState().isPlacing).toBe(true);
-		expect(
-			screen.getByRole("button", { name: "Guardar punto" }),
-		).toBeDisabled();
+
+		const save = screen.getByRole("button", { name: "Guardar punto" });
+		expect(save).toBeEnabled();
+		await user.click(save);
+
+		const notice = await screen.findByTestId("marker-save-attempt-notice");
+		expect(notice).toHaveAttribute("role", "alert");
+		expect(notice).toHaveTextContent(
+			"Permiso de ubicación denegado. Tocá el mapa para ubicar el marcador.",
+		);
+		expect(notice.closest('[role="dialog"]')).toBeNull();
+		expect(notice.parentElement).toHaveClass("top-3", "items-center");
+		expect(createMarker).not.toHaveBeenCalled();
 
 		tapMapAt(TAP_POSITION);
 
@@ -436,6 +454,11 @@ describe("MarkersMapOverlay typed draft creation", () => {
 				position: { lng: TAP_POSITION[0], lat: TAP_POSITION[1] },
 				positionSource: "map",
 			});
+		});
+		await waitFor(() => {
+			expect(
+				screen.queryByTestId("marker-save-attempt-notice"),
+			).not.toBeInTheDocument();
 		});
 		expect(createMarker).not.toHaveBeenCalled();
 
@@ -454,16 +477,27 @@ describe("MarkersMapOverlay typed draft creation", () => {
 	it("falls back to tapping the map when the user is outside the marker bounds", async () => {
 		mockGeolocationSuccess({ lng: 0, lat: 0 });
 		renderOverlay();
-		await startPlacingAndPickType(/Poste caído/);
+		const user = await startPlacingAndPickType(/Poste caído/);
 
+		await waitFor(() => {
+			expect(useMarkerPlacementStore.getState().locationError).toMatch(
+				/fuera de la zona del mapa/,
+			);
+		});
 		expect(
-			await screen.findByText(/fuera de la zona del mapa/),
-		).toBeInTheDocument();
+			screen.queryByTestId("marker-save-attempt-notice"),
+		).not.toBeInTheDocument();
 		expect(createMarker).not.toHaveBeenCalled();
 		expect(useMarkerPlacementStore.getState().isPlacing).toBe(true);
-		expect(
+
+		await user.click(
 			screen.getByRole("button", { name: "Guardar punto" }),
-		).toBeDisabled();
+		);
+
+		expect(
+			await screen.findByTestId("marker-save-attempt-notice"),
+		).toHaveTextContent(/fuera de la zona del mapa/);
+		expect(createMarker).not.toHaveBeenCalled();
 	});
 
 	it("ignores a late GPS fix after the map was tapped, keeping the tapped draft", async () => {
@@ -562,7 +596,7 @@ describe("MarkersMapOverlay typed draft creation", () => {
 
 	it("uploads a gallery photo before creating the marker with its pending key", async () => {
 		mockGeolocationSuccess(USER_POSITION);
-		const { container } = renderOverlay();
+		renderOverlay();
 		const user = await startPlacingAndPickType(/Calle inundada/);
 
 		await waitFor(() => {
@@ -570,7 +604,7 @@ describe("MarkersMapOverlay typed draft creation", () => {
 				USER_POSITION,
 			);
 		});
-		const galleryInput = container.querySelectorAll<HTMLInputElement>(
+		const galleryInput = document.querySelectorAll<HTMLInputElement>(
 			'input[type="file"]',
 		)[1];
 		await user.upload(
@@ -852,14 +886,14 @@ describe("MarkersMapOverlay human verification and write limits", () => {
 			action: "limit",
 			retryAfterSeconds: 120,
 		});
-		const { container } = renderOverlay();
+		renderOverlay();
 		const user = await startPlacingAndPickType(/Calle inundada/);
 		await waitFor(() => {
 			expect(useMarkerPlacementStore.getState().draft?.position).toEqual(
 				USER_POSITION,
 			);
 		});
-		const galleryInput = container.querySelectorAll<HTMLInputElement>(
+		const galleryInput = document.querySelectorAll<HTMLInputElement>(
 			'input[type="file"]',
 		)[1];
 		await user.upload(

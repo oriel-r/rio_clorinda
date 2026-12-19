@@ -33,13 +33,11 @@ function renderSheet(overrides: Partial<MarkerCreateSheetProps> = {}) {
 		isPlacing: true,
 		draft: null,
 		isLocatingUserLocation: false,
-		locationError: null,
 		isSaving: false,
 		saveError: null,
 		compact: true,
 		onSelectType: vi.fn(),
 		onBackToTypePicker: vi.fn(),
-		onLocateAgain: vi.fn(),
 		onCancel: vi.fn(),
 		onSave: vi.fn(),
 		...overrides,
@@ -106,17 +104,19 @@ describe("MarkerCreateSheet", () => {
 		).toBeDisabled();
 	});
 
-	it("disables save until there is a position", () => {
-		renderSheet({
+	it("allows attempting save without a position so the overlay can explain it", async () => {
+		const user = userEvent.setup();
+		const { props } = renderSheet({
 			draft: { type: "calle-inundada", position: null, positionSource: null },
 			isLocatingUserLocation: true,
 		});
 		expect(screen.getByRole("status")).toHaveTextContent(
 			"Obteniendo tu ubicación…",
 		);
-		expect(
-			screen.getByRole("button", { name: "Guardar punto" }),
-		).toBeDisabled();
+		const save = screen.getByRole("button", { name: "Guardar punto" });
+		expect(save).toBeEnabled();
+		await user.click(save);
+		expect(props.onSave).toHaveBeenCalledWith("", []);
 	});
 
 	it("saves with the trimmed slot for an optional description", async () => {
@@ -131,7 +131,7 @@ describe("MarkerCreateSheet", () => {
 		const textarea = screen.getByLabelText(/Descripción breve/);
 		expect(textarea).toHaveAttribute(
 			"placeholder",
-			"Ej.: reciben ropa y alimentos de 9 a 18 h",
+			"Ej.: ropa y alimentos",
 		);
 		await user.type(textarea, "Ropa de 9 a 18");
 		expect(screen.getByText("14/140")).toBeInTheDocument();
@@ -152,19 +152,13 @@ describe("MarkerCreateSheet", () => {
 		expect(props.onSave).toHaveBeenCalledWith("", []);
 	});
 
-	it("offers locating again when the location failed", async () => {
-		const user = userEvent.setup();
-		const { props } = renderSheet({
+	it("does not render location retry controls inside the sheet", () => {
+		renderSheet({
 			draft: { type: "poste-caido", position: null, positionSource: null },
-			locationError: "Permiso de ubicación denegado.",
 		});
-		expect(screen.getByRole("alert")).toHaveTextContent(
-			"Permiso de ubicación denegado.",
-		);
-		await user.click(
-			screen.getByRole("button", { name: "Usar mi ubicación" }),
-		);
-		expect(props.onLocateAgain).toHaveBeenCalledTimes(1);
+		expect(
+			screen.queryByRole("button", { name: "Usar mi ubicación" }),
+		).not.toBeInTheDocument();
 	});
 
 	it("shows save errors without losing the draft controls", () => {
@@ -188,10 +182,49 @@ describe("MarkerCreateSheet", () => {
 		positionSource: "gps" as const,
 	};
 
+	it("keeps type selection as the first step before showing photo and description fields", () => {
+		renderSheet();
+		expect(
+			screen.getByRole("heading", { name: "¿Qué querés marcar?" }),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Tomar foto" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Elegir de la galería" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByLabelText(/Descripción breve/),
+		).not.toBeInTheDocument();
+	});
+
+	it("shows the photo actions before the description in the details step", () => {
+		renderSheet({ draft: DRAFT_WITH_POSITION });
+		const cameraButton = screen.getByRole("button", { name: "Tomar foto" });
+		const galleryButton = screen.getByRole("button", {
+			name: "Elegir de la galería",
+		});
+		const description = screen.getByLabelText(/Descripción breve/);
+
+		expect(
+			cameraButton.compareDocumentPosition(description) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		expect(
+			galleryButton.compareDocumentPosition(description) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		const photoCounter = screen.getByText(`0/3`);
+		expect(
+			photoCounter.compareDocumentPosition(cameraButton) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
+
 	it("offers direct camera capture and gallery selection inputs", () => {
-		const { container } = renderSheet({ draft: DRAFT_WITH_POSITION });
+		renderSheet({ draft: DRAFT_WITH_POSITION });
 		const [cameraInput, galleryInput] = Array.from(
-			container.querySelectorAll<HTMLInputElement>('input[type="file"]'),
+			document.querySelectorAll<HTMLInputElement>('input[type="file"]'),
 		);
 
 		expect(screen.getByRole("button", { name: "Tomar foto" })).toBeInTheDocument();
@@ -208,8 +241,8 @@ describe("MarkerCreateSheet", () => {
 
 	it("processes a gallery photo and passes the processed file on save", async () => {
 		const user = userEvent.setup();
-		const { container, props } = renderSheet({ draft: DRAFT_WITH_POSITION });
-		const galleryInput = container.querySelectorAll<HTMLInputElement>(
+		const { props } = renderSheet({ draft: DRAFT_WITH_POSITION });
+		const galleryInput = document.querySelectorAll<HTMLInputElement>(
 			'input[type="file"]',
 		)[1];
 
@@ -232,8 +265,8 @@ describe("MarkerCreateSheet", () => {
 
 	it("removes an added photo before saving", async () => {
 		const user = userEvent.setup();
-		const { container } = renderSheet({ draft: DRAFT_WITH_POSITION });
-		const galleryInput = container.querySelectorAll<HTMLInputElement>(
+		renderSheet({ draft: DRAFT_WITH_POSITION });
+		const galleryInput = document.querySelectorAll<HTMLInputElement>(
 			'input[type="file"]',
 		)[1];
 
@@ -251,8 +284,8 @@ describe("MarkerCreateSheet", () => {
 
 	it("caps the total photos at three across selections", async () => {
 		const user = userEvent.setup();
-		const { container } = renderSheet({ draft: DRAFT_WITH_POSITION });
-		const galleryInput = container.querySelectorAll<HTMLInputElement>(
+		renderSheet({ draft: DRAFT_WITH_POSITION });
+		const galleryInput = document.querySelectorAll<HTMLInputElement>(
 			'input[type="file"]',
 		)[1];
 		const files = Array.from({ length: 4 }, (_, index) =>
@@ -280,8 +313,8 @@ describe("MarkerCreateSheet", () => {
 	it("blocks saving while a photo could not be processed", async () => {
 		processImageFileMock.mockRejectedValueOnce(new Error("boom"));
 		const user = userEvent.setup();
-		const { container } = renderSheet({ draft: DRAFT_WITH_POSITION });
-		const galleryInput = container.querySelectorAll<HTMLInputElement>(
+		renderSheet({ draft: DRAFT_WITH_POSITION });
+		const galleryInput = document.querySelectorAll<HTMLInputElement>(
 			'input[type="file"]',
 		)[1];
 
@@ -300,12 +333,41 @@ describe("MarkerCreateSheet", () => {
 		).toBeDisabled();
 	});
 
+	it("keeps the map clear and interactive without an overlay or shared drawer height", () => {
+		renderSheet({ draft: DRAFT_WITH_POSITION });
+		const dialog = screen.getByRole("dialog");
+
+		expect(
+			document.querySelector('[data-slot="drawer-overlay"]'),
+		).not.toBeInTheDocument();
+		expect(
+			dialog.closest('[data-slot="drawer-viewport"]'),
+		).toHaveAttribute("data-modal", "false");
+		expect(dialog).toHaveAttribute("data-swipe-direction", "down");
+		expect(dialog.getAttribute("style") ?? "").not.toContain(
+			"mobile-drawer-height",
+		);
+		expect(dialog.style.height).toBe("");
+		expect(
+			document.querySelector('[data-slot="drawer-swipe-handle"]'),
+		).toBeInTheDocument();
+	});
+
+	it("cancels placement when closing the drawer", async () => {
+		const user = userEvent.setup();
+		const { props } = renderSheet({ draft: DRAFT_WITH_POSITION });
+
+		await user.click(screen.getByRole("button", { name: "Cerrar" }));
+
+		expect(props.onCancel).toHaveBeenCalledTimes(1);
+	});
+
 	it("clears photos when the sheet is closed and reopened", async () => {
 		const user = userEvent.setup();
-		const { container, props, rerender } = renderSheet({
+		const { props, rerender } = renderSheet({
 			draft: DRAFT_WITH_POSITION,
 		});
-		const galleryInput = container.querySelectorAll<HTMLInputElement>(
+		const galleryInput = document.querySelectorAll<HTMLInputElement>(
 			'input[type="file"]',
 		)[1];
 
