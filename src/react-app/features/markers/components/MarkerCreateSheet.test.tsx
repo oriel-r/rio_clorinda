@@ -32,7 +32,6 @@ function renderSheet(overrides: Partial<MarkerCreateSheetProps> = {}) {
 	const props: MarkerCreateSheetProps = {
 		isPlacing: true,
 		draft: null,
-		isLocatingUserLocation: false,
 		isSaving: false,
 		saveError: null,
 		compact: true,
@@ -108,11 +107,10 @@ describe("MarkerCreateSheet", () => {
 		const user = userEvent.setup();
 		const { props } = renderSheet({
 			draft: { type: "calle-inundada", position: null, positionSource: null },
-			isLocatingUserLocation: true,
 		});
-		expect(screen.getByRole("status")).toHaveTextContent(
-			"Obteniendo tu ubicación…",
-		);
+		expect(
+			screen.queryByText("Tocá el mapa para ubicar el punto"),
+		).not.toBeInTheDocument();
 		const save = screen.getByRole("button", { name: "Guardar punto" });
 		expect(save).toBeEnabled();
 		await user.click(save);
@@ -263,6 +261,60 @@ describe("MarkerCreateSheet", () => {
 		);
 	});
 
+	it("compacts photo thumbnails and photo actions once photos are added", async () => {
+		const user = userEvent.setup();
+		renderSheet({ draft: DRAFT_WITH_POSITION });
+		const galleryInput = document.querySelectorAll<HTMLInputElement>(
+			'input[type="file"]',
+		)[1];
+		const files = Array.from({ length: 3 }, (_, index) =>
+			new File([`jpeg-${index}`], `foto-${index}.jpg`, {
+				type: "image/jpeg",
+			}),
+		);
+
+		expect(screen.getByText("Usá la cámara")).toBeInTheDocument();
+		expect(screen.getByText("Hasta 3 fotos")).toBeInTheDocument();
+		const cameraButton = screen.getByRole("button", { name: "Tomar foto" });
+		const galleryButton = screen.getByRole("button", {
+			name: "Elegir de la galería",
+		});
+		expect(cameraButton).toHaveClass("aspect-square");
+		expect(galleryButton).toHaveClass("aspect-square");
+		expect(cameraButton.parentElement).toHaveClass("gap-4");
+		expect(cameraButton.parentElement).not.toHaveClass("max-w-[17.5rem]");
+
+		await user.upload(galleryInput, files);
+		const thumbnails = await screen.findAllByAltText(
+			"Foto agregada al marcador",
+		);
+
+		expect(thumbnails).toHaveLength(3);
+		expect(screen.queryByText("Usá la cámara")).not.toBeInTheDocument();
+		expect(screen.queryByText("Hasta 3 fotos")).not.toBeInTheDocument();
+		expect(cameraButton).not.toHaveClass("aspect-square");
+		expect(cameraButton).toHaveClass("min-h-16");
+		expect(galleryButton).not.toHaveClass("aspect-square");
+		expect(thumbnails[0]).toHaveClass("size-10");
+		expect(thumbnails[0].closest("ul")).toHaveClass(
+			"flex",
+			"items-center",
+		);
+	});
+
+	it("aligns and compacts the details header icon with the type label", () => {
+		renderSheet({ draft: DRAFT_WITH_POSITION });
+		const header = screen
+			.getByRole("heading", { name: "Calle inundada" })
+			.closest('[data-slot="drawer-header"]');
+		const icon = header?.querySelector("span");
+
+		expect(header).toHaveClass("items-center");
+		expect(header).not.toHaveClass("items-start");
+		expect(icon).toHaveClass("size-8");
+		expect(icon?.querySelector("svg")).toHaveClass("size-5");
+	});
+
 	it("removes an added photo before saving", async () => {
 		const user = userEvent.setup();
 		renderSheet({ draft: DRAFT_WITH_POSITION });
@@ -333,24 +385,67 @@ describe("MarkerCreateSheet", () => {
 		).toBeDisabled();
 	});
 
-	it("keeps the map clear and interactive without an overlay or shared drawer height", () => {
-		renderSheet({ draft: DRAFT_WITH_POSITION });
-		const dialog = screen.getByRole("dialog");
+	it("keeps the map clear and interactive with the same fixed height on both steps", () => {
+		const { props, rerender } = renderSheet();
+		const pickerDialog = screen.getByRole("dialog");
+		const sheetHeight = pickerDialog.style.height;
 
 		expect(
 			document.querySelector('[data-slot="drawer-overlay"]'),
 		).not.toBeInTheDocument();
 		expect(
-			dialog.closest('[data-slot="drawer-viewport"]'),
+			pickerDialog.closest('[data-slot="drawer-viewport"]'),
 		).toHaveAttribute("data-modal", "false");
-		expect(dialog).toHaveAttribute("data-swipe-direction", "down");
-		expect(dialog.getAttribute("style") ?? "").not.toContain(
+		expect(pickerDialog).toHaveAttribute("data-swipe-direction", "down");
+		expect(sheetHeight).not.toBe("");
+		expect(pickerDialog.getAttribute("style") ?? "").not.toContain(
 			"mobile-drawer-height",
 		);
-		expect(dialog.style.height).toBe("");
 		expect(
 			document.querySelector('[data-slot="drawer-swipe-handle"]'),
 		).toBeInTheDocument();
+
+		rerender(<MarkerCreateSheet {...props} draft={DRAFT_WITH_POSITION} />);
+		expect(screen.getByRole("dialog").style.height).toBe(sheetHeight);
+	});
+
+	it("slides between the type picker and the details step", async () => {
+		const user = userEvent.setup();
+		const { props, rerender } = renderSheet();
+		const stepWrapper = () => document.querySelector("[data-step]");
+		const typePanel = () =>
+			document.querySelector('[data-step-panel="type"]');
+		const detailsPanel = () =>
+			document.querySelector('[data-step-panel="details"]');
+
+		expect(stepWrapper()).toHaveAttribute("data-step", "type");
+		expect(typePanel()).toHaveClass("translate-x-0");
+		expect(detailsPanel()).toHaveClass(
+			"pointer-events-none",
+			"translate-x-full",
+		);
+		expect(detailsPanel()).toHaveAttribute("aria-hidden", "true");
+
+		rerender(<MarkerCreateSheet {...props} draft={DRAFT_WITH_POSITION} />);
+		expect(stepWrapper()).toHaveAttribute("data-step", "details");
+		expect(detailsPanel()).toHaveClass("translate-x-0");
+		expect(detailsPanel()).not.toHaveAttribute("aria-hidden", "true");
+		expect(typePanel()).toHaveClass(
+			"pointer-events-none",
+			"-translate-x-full",
+		);
+		expect(typePanel()).toHaveAttribute("aria-hidden", "true");
+
+		await user.click(screen.getByRole("button", { name: "Cambiar" }));
+		expect(props.onBackToTypePicker).toHaveBeenCalledTimes(1);
+
+		rerender(<MarkerCreateSheet {...props} draft={null} />);
+		expect(stepWrapper()).toHaveAttribute("data-step", "type");
+		expect(typePanel()).toHaveClass("translate-x-0");
+		expect(detailsPanel()).toHaveClass(
+			"pointer-events-none",
+			"translate-x-full",
+		);
 	});
 
 	it("cancels placement when closing the drawer", async () => {
