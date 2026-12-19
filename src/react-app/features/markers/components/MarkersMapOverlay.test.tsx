@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useMapLayerVisibilityStore, useMapStore } from "@/features/map";
 import { useMarkerPlacementStore } from "@/features/markers/marker-placement.store";
 import { MARKERS_LAYER_ID } from "@/features/markers/markers.layers";
@@ -180,6 +180,10 @@ async function startPlacingAndPickType(typeName: RegExp) {
 	return user;
 }
 
+afterEach(() => {
+	vi.useRealTimers();
+});
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	processImageFileMock.mockReset();
@@ -319,6 +323,54 @@ describe("MarkersMapOverlay typed draft creation", () => {
 		expect(getCurrentPosition).not.toHaveBeenCalled();
 		expect(createMarker).not.toHaveBeenCalled();
 		expect(useMarkerPlacementStore.getState().draft).toBeNull();
+	});
+
+	it("shows the location hint as a top toast and hides it after 10 seconds", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		mockGeolocationSuccess(USER_POSITION);
+		renderOverlay();
+
+		fireEvent.click(screen.getByRole("button", { name: "Agregar punto" }));
+		fireEvent.click(screen.getByRole("radio", { name: /Calle inundada/ }));
+		await act(async () => {});
+
+		const toast = screen.getByTestId("marker-placement-toast");
+		expect(toast).toHaveTextContent(
+			"Ubicación lista · tocá el mapa para mover el punto",
+		);
+		expect(toast).toHaveAttribute("role", "status");
+		expect(toast.closest('[role="dialog"]')).toBeNull();
+		expect(toast.parentElement).toHaveClass("top-3", "items-center");
+
+		act(() => {
+			vi.advanceTimersByTime(9_999);
+		});
+		expect(screen.getByTestId("marker-placement-toast")).toBeInTheDocument();
+
+		act(() => {
+			vi.advanceTimersByTime(1);
+		});
+		expect(
+			screen.queryByTestId("marker-placement-toast"),
+		).not.toBeInTheDocument();
+	});
+
+	it("announces location errors in the top toast and clears it when going back", async () => {
+		mockGeolocationError(1);
+		renderOverlay();
+		const user = await startPlacingAndPickType(/Árbol caído/);
+
+		const toast = await screen.findByTestId("marker-placement-toast");
+		expect(toast).toHaveAttribute("role", "alert");
+		expect(toast).toHaveTextContent(/Permiso de ubicación denegado/);
+		expect(
+			screen.queryByTestId("marker-save-attempt-notice"),
+		).not.toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Cambiar" }));
+		expect(
+			screen.queryByTestId("marker-placement-toast"),
+		).not.toBeInTheDocument();
 	});
 
 	it("creates at the GPS draft only after saving, with trimmed description", async () => {

@@ -59,6 +59,9 @@ export function MarkersMapOverlay() {
 		id: number;
 		message: string;
 	} | null>(null);
+	const [dismissedPlacementToastKey, setDismissedPlacementToastKey] = useState<
+		string | null
+	>(null);
 	const saveAttemptNoticeIdRef = useRef(0);
 	const pendingSaveRef = useRef<{
 		description: string;
@@ -227,6 +230,48 @@ export function MarkersMapOverlay() {
 
 	const draftType = draft?.type ?? null;
 	const hasDraftPosition = draft?.position != null;
+	const placementToastContent =
+		!isPlacing || !draftType
+			? null
+			: isLocatingUserLocation
+				? {
+						key: `locating:${locateNonce}`,
+						message: "Obteniendo tu ubicación…",
+						tone: "status" as const,
+					}
+				: locationError
+					? {
+							key: `error:${locateNonce}:${locationError}`,
+							message: locationError,
+							tone: "alert" as const,
+						}
+					: hasDraftPosition
+						? {
+								key: `ready:${locateNonce}`,
+								message: "Ubicación lista · tocá el mapa para mover el punto",
+								tone: "status" as const,
+							}
+						: {
+								key: `place:${locateNonce}`,
+								message: "Tocá el mapa para ubicar el punto",
+								tone: "status" as const,
+							};
+	const placementToastKey = placementToastContent?.key ?? null;
+	const activePlacementToast =
+		placementToastContent &&
+		placementToastContent.key !== dismissedPlacementToastKey
+			? placementToastContent
+			: null;
+
+	useEffect(() => {
+		if (!placementToastKey || placementToastKey.startsWith("locating:")) {
+			return;
+		}
+		const timer = setTimeout(() => {
+			setDismissedPlacementToastKey(placementToastKey);
+		}, 10_000);
+		return () => clearTimeout(timer);
+	}, [placementToastKey]);
 
 	useEffect(() => {
 		if (!isPlacing || !draftType || hasDraftPosition) {
@@ -471,17 +516,32 @@ export function MarkersMapOverlay() {
 		[setSelectedFeature],
 	);
 
+	const hasSaveAttemptNotice = Boolean(saveAttemptNotice && !hasDraftPosition);
+	const hasTopNotices =
+		hasSaveAttemptNotice ||
+		Boolean(moderationNotice) ||
+		activePlacementToast !== null;
+
 	return (
 		<>
-			{((saveAttemptNotice && !hasDraftPosition) || moderationNotice) && (
+			{hasTopNotices && (
 				<div className="pointer-events-none absolute inset-x-3 top-3 z-[60] flex flex-col items-center gap-2">
-					{saveAttemptNotice && !hasDraftPosition && (
+					{hasSaveAttemptNotice && saveAttemptNotice && (
 						<div
 							role="alert"
 							data-testid="marker-save-attempt-notice"
 							className="max-w-md rounded-2xl border border-border bg-popover/95 px-4 py-2.5 text-center text-sm font-medium text-foreground shadow-xl"
 						>
 							{saveAttemptNotice.message}
+						</div>
+					)}
+					{activePlacementToast && (
+						<div
+							role={activePlacementToast.tone}
+							data-testid="marker-placement-toast"
+							className="max-w-md rounded-2xl border border-border bg-popover/95 px-4 py-2.5 text-center text-sm font-medium text-foreground shadow-xl"
+						>
+							{activePlacementToast.message}
 						</div>
 					)}
 					{moderationNotice && (
@@ -520,7 +580,6 @@ export function MarkersMapOverlay() {
 			<MarkerCreateSheet
 				isPlacing={isPlacing}
 				draft={draft}
-				isLocatingUserLocation={isLocatingUserLocation}
 				isSaving={createMutation.isPending}
 				saveError={
 					createMutation.isError &&
