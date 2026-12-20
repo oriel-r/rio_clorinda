@@ -4,6 +4,7 @@ import type { MarkersModule } from "../../modules/markers/markers.module";
 import type { MediaModule } from "../../modules/media/media.module";
 import type { PumpingStationsModule } from "../../modules/pumping-stations/pumping-stations.module";
 import type { EvacuationCentersModule } from "../../modules/evacuation-centers/evacuation-centers.module";
+import type { NotificationsModule } from "../../modules/notifications/notifications.module";
 import type { RealtimeModule } from "../../modules/realtime/realtime.module";
 import type { SystemModule } from "../../modules/system/system.module";
 
@@ -25,10 +26,17 @@ export interface ModerationBindings {
 	GOOGLE_VISION_API_KEY?: string;
 }
 
+export interface NotificationBindings {
+	VAPID_PUBLIC_KEY?: string;
+	VAPID_PRIVATE_KEY?: string;
+	VAPID_SUBJECT?: string;
+}
+
 export type WorkerBindings = Env &
 	MediaBindings &
 	ActorBindings &
-	ModerationBindings;
+	ModerationBindings &
+	NotificationBindings;
 
 /** Anonymous returning-visitor identity derived from the signed cookie. Hashes only; never raw IP. */
 export interface ActorContext {
@@ -45,6 +53,7 @@ export interface AppServices {
 	readonly pumpingStations: PumpingStationsModule;
 	readonly evacuationCenters: EvacuationCentersModule;
 	readonly media: MediaModule;
+	readonly notifications: NotificationsModule;
 	readonly realtime: RealtimeModule;
 }
 

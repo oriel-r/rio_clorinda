@@ -10,10 +10,16 @@ import {
 	type MarkersModule,
 } from "./modules/markers/markers.module";
 import { isMarkerModerationMessage } from "./modules/markers/markers.moderation";
+import {
+	createNotificationsModule,
+	type NotificationsModule,
+} from "./modules/notifications/notifications.module";
+import { isPushBatchQueueMessage } from "./modules/notifications/notifications.queue";
 import { createRealtimeModule } from "./modules/realtime/realtime.module";
 import { createDb, type Database } from "./platform/cloudflare/db";
 import { createLogger } from "./platform/cloudflare/logger";
 import { createR2MediaStorage } from "./platform/cloudflare/r2-storage";
+import { getVapidConfig } from "./platform/cloudflare/web-push";
 
 const app = new Hono<AppEnv>();
 
@@ -23,9 +29,30 @@ registerErrorHandlers(app);
 
 const cronLogger = createLogger(["hydrometry", "cron"]);
 const moderationLogger = createLogger(["markers", "moderation"]);
+const notificationsLogger = createLogger(["notifications", "worker"]);
 
 export type { AppType } from "./core/setup/app.router";
 export { RealtimeHub } from "./modules/realtime/realtime.hub";
+
+function createWorkerNotificationsModule(
+	env: WorkerBindings,
+	db: Database,
+): NotificationsModule {
+	return createNotificationsModule({
+		db,
+		vapid: getVapidConfig(env),
+		queue: env.PUSH_NOTIFICATIONS_QUEUE
+			? {
+					send: async (message) => {
+						await env.PUSH_NOTIFICATIONS_QUEUE.send(message);
+					},
+					sendBatch: async (messages) => {
+						await env.PUSH_NOTIFICATIONS_QUEUE.sendBatch(messages);
+					},
+				}
+			: null,
+	});
+}
 
 function createModerationModule(
 	env: WorkerBindings,
@@ -54,6 +81,7 @@ const worker = {
 	): Promise<void> {
 		const db = createDb(env.DB);
 		const hydrometry = createHydrometryModule({ db });
+		const notifications = createWorkerNotificationsModule(env, db);
 		const realtime = createRealtimeModule({
 			namespace: env.REALTIME,
 			waitUntil: (promise) => ctx.waitUntil(promise),
@@ -80,7 +108,7 @@ const worker = {
 			});
 		const syncPromise = hydrometry
 			.runScheduledSync()
-			.then((result) => {
+			.then(async (result) => {
 				if (result === null) {
 					cronLogger.info("Scheduled hydrometry sync skipped; no sources due", {
 						cron: controller.cron,
@@ -89,6 +117,14 @@ const worker = {
 					return;
 				}
 				realtime.publish("hydrometry");
+				try {
+					const snapshot = await hydrometry.getSnapshot();
+					await notifications.dispatchHydrometrySnapshot(snapshot);
+				} catch (error) {
+					notificationsLogger.error("Scheduled hydrometry push dispatch failed", {
+						error: error instanceof Error ? error.message : String(error),
+					});
+				}
 				cronLogger.info("Scheduled hydrometry sync completed", {
 					cron: controller.cron,
 					scheduledTime: new Date(controller.scheduledTime).toISOString(),
@@ -119,19 +155,40 @@ const worker = {
 		env: Env,
 		ctx: ExecutionContext,
 	): Promise<void> {
-		const moderation = createModerationModule(env, createDb(env.DB));
+		const db = createDb(env.DB);
+		let moderation: MarkersModule | null = null;
+		let notifications: NotificationsModule | null = null;
 		const realtime = createRealtimeModule({
 			namespace: env.REALTIME,
 			waitUntil: (promise) => ctx.waitUntil(promise),
 		});
 		let failed = 0;
 		for (const message of batch.messages) {
+			if (isPushBatchQueueMessage(message.body)) {
+				notifications ??= createWorkerNotificationsModule(env, db);
+				try {
+					const result = await notifications.processPushBatch(message.body);
+					if (result.outcome === "retry_all") {
+						message.retry();
+					} else {
+						message.ack();
+					}
+				} catch (error) {
+					notificationsLogger.error("Push notification batch processing failed", {
+						attempts: message.attempts,
+						error: error instanceof Error ? error.message : String(error),
+					});
+					message.retry();
+				}
+				continue;
+			}
 			if (!isMarkerModerationMessage(message.body)) {
-				moderationLogger.warn("Skipping unknown marker moderation message", {
+				moderationLogger.warn("Skipping unknown queue message", {
 					messageId: message.id,
 				});
 				continue;
 			}
+			moderation ??= createModerationModule(env, db);
 			try {
 				const outcome = await moderation.moderatePendingMarker(
 					message.body.markerId,
