@@ -83,7 +83,11 @@ export function getVapidConfig(bindings: VapidEnvBindings): VapidConfig | null {
 	if (!isValidVapidSubject(subject)) {
 		return null;
 	}
-	return { publicKey, privateKey, subject };
+	return {
+		publicKey: encodeBase64Url(publicBytes),
+		privateKey: encodeBase64Url(privateBytes),
+		subject,
+	};
 }
 
 function concatBytes(...chunks: Uint8Array[]): Uint8Array<ArrayBuffer> {

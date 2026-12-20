@@ -225,6 +225,40 @@ describe("getVapidConfig", () => {
 			}),
 		).toBeNull();
 	});
+
+	it("normalizes padded base64url VAPID keys and signs a verifiable ES256 JWT", async () => {
+		const valid = await generateVapidPair();
+		const normalized = getVapidConfig({
+			VAPID_PUBLIC_KEY: `${valid.publicKey}=`,
+			VAPID_PRIVATE_KEY: `${valid.privateKey}=`,
+			VAPID_SUBJECT: valid.subject,
+		});
+		expect(normalized).toEqual(valid);
+		expect(normalized?.publicKey.includes("=")).toBe(false);
+		expect(normalized?.privateKey.includes("=")).toBe(false);
+
+		const header = await createVapidAuthorizationHeader(
+			"https://web.push.apple.com/QABCD12345",
+			normalized!,
+		);
+		expect(header).toContain(`, k=${valid.publicKey}`);
+		const token = header.slice("vapid t=".length, header.indexOf(", k="));
+		const [hB64, pB64, sB64] = token.split(".");
+		const verifyKey = await crypto.subtle.importKey(
+			"raw",
+			new Uint8Array(decodeBase64Url(valid.publicKey)!).buffer,
+			{ name: "ECDSA", namedCurve: "P-256" },
+			false,
+			["verify"],
+		);
+		const verified = await crypto.subtle.verify(
+			{ name: "ECDSA", hash: "SHA-256" },
+			verifyKey,
+			new Uint8Array(decodeBase64Url(sB64)!).buffer,
+			textEncoder.encode(`${hB64}.${pB64}`),
+		);
+		expect(verified).toBe(true);
+	});
 });
 
 describe("VAPID JWT & RFC 8291 encryption", () => {
