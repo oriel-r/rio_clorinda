@@ -53,13 +53,19 @@ describe("markers layers", () => {
 		expect(collection.features[0]?.id).toBe(marker.id);
 	});
 
-	it("excludes resolved markers from the map features", () => {
+	it("keeps pending_review markers visible and excludes resolved markers from the map features", () => {
 		const collection = markersToFeatureCollection([
 			marker,
+			{
+				...marker,
+				id: "pending-review-id",
+				status: "pending_review" as const,
+			},
 			{ ...marker, id: "resolved-id", status: "resolved" as const },
 		]);
-		expect(collection.features).toHaveLength(1);
+		expect(collection.features).toHaveLength(2);
 		expect(collection.features[0]?.id).toBe(marker.id);
+		expect(collection.features[1]?.id).toBe("pending-review-id");
 	});
 
 	it("defines an interactive, toggleable layer", () => {

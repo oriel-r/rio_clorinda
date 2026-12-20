@@ -63,3 +63,28 @@ export const markerImages = sqliteTable(
 
 export type MarkerImage = typeof markerImages.$inferSelect;
 export type NewMarkerImage = typeof markerImages.$inferInsert;
+
+export const markerResolutionReviews = sqliteTable(
+	"marker_resolution_reviews",
+	{
+		id: text("id").primaryKey(),
+		markerId: text("marker_id")
+			.notNull()
+			.references(() => markers.id, { onDelete: "cascade" }),
+		imageKey: text("image_key").notNull().unique(),
+		contentType: text("content_type", {
+			enum: ALLOWED_IMAGE_CONTENT_TYPES,
+		}).notNull(),
+		sizeBytes: integer("size_bytes").notNull(),
+		submittedBySessionHash: text("submitted_by_session_hash"),
+		createdAt: text("created_at").notNull(),
+	},
+	(table) => [
+		index("marker_resolution_reviews_marker_id_idx").on(table.markerId),
+	],
+);
+
+export type MarkerResolutionReview =
+	typeof markerResolutionReviews.$inferSelect;
+export type NewMarkerResolutionReview =
+	typeof markerResolutionReviews.$inferInsert;

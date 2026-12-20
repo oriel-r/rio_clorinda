@@ -36,7 +36,11 @@ export const creatableMarkerTypeSchema = z.enum(CREATABLE_MARKER_TYPES);
 export type MarkerType = z.infer<typeof markerTypeSchema>;
 export type CreatableMarkerType = z.infer<typeof creatableMarkerTypeSchema>;
 
-export const MARKER_STATUSES = ["active", "resolved"] as const;
+export const MARKER_STATUSES = [
+	"active",
+	"pending_review",
+	"resolved",
+] as const;
 
 export const markerStatusSchema = z.enum(MARKER_STATUSES);
 
@@ -92,32 +96,17 @@ export const createMarkerBodySchema = markerPositionSchema.extend({
 		.optional()
 		.transform((value) => (value && value.length > 0 ? value : undefined)),
 });
-export const updateMarkerBodySchema = z
-	.object({
-		lng: markerPositionSchema.shape.lng.optional(),
-		lat: markerPositionSchema.shape.lat.optional(),
-		status: markerStatusSchema.optional(),
-	})
-	.superRefine((value, ctx) => {
-		const hasLng = value.lng !== undefined;
-		const hasLat = value.lat !== undefined;
-		if (hasLng !== hasLat) {
-			ctx.addIssue({
-				code: "custom",
-				message: "lng and lat must be provided together",
-				path: [hasLng ? "lat" : "lng"],
-			});
-		}
-		if (!hasLng && !hasLat && value.status === undefined) {
-			ctx.addIssue({
-				code: "custom",
-				message: "At least one of position or status must be provided",
-			});
-		}
-	});
+export const updateMarkerBodySchema = markerPositionSchema;
+
+export const submitMarkerResolutionBodySchema = z.object({
+	image: markerImageInputSchema,
+});
 
 export type CreateMarkerBody = z.infer<typeof createMarkerBodySchema>;
 export type UpdateMarkerBody = z.infer<typeof updateMarkerBodySchema>;
+export type SubmitMarkerResolutionBody = z.infer<
+	typeof submitMarkerResolutionBodySchema
+>;
 
 export const markerResponseSchema = z.object({
 	id: z.uuid(),

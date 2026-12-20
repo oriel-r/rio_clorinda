@@ -4,6 +4,7 @@ import {
 	MAX_IMAGE_SIZE_BYTES,
 	MAX_MARKER_IMAGES,
 	type AllowedImageContentType,
+	type MarkerImageInput,
 	type MarkerImageResponse,
 } from "../../../shared/media";
 import {
@@ -12,6 +13,7 @@ import {
 	MAX_ACTIVE_MARKERS,
 	type MarkerListResponse,
 	type MarkerResponse,
+	type SubmitMarkerResolutionBody,
 	type UpdateMarkerBody,
 } from "../../../shared/markers";
 import type {
@@ -46,6 +48,13 @@ export class MarkerNotOwnedError extends Error {
 	constructor(message = "Only the marker creator can perform this action") {
 		super(message);
 		this.name = "MarkerNotOwnedError";
+	}
+}
+
+export class MarkerInReviewError extends Error {
+	constructor(message = "Este punto ya está en revisión.") {
+		super(message);
+		this.name = "MarkerInReviewError";
 	}
 }
 
@@ -122,6 +131,39 @@ export function createMarkersService(
 	const generateId = options.generateId ?? (() => crypto.randomUUID());
 	const publicMediaBaseUrl = options.publicMediaBaseUrl;
 
+	async function validatePendingImage(
+		pending: MarkerImageInput,
+	): Promise<{ extension: string; sizeBytes: number }> {
+		const extension = IMAGE_CONTENT_TYPE_EXTENSIONS[pending.contentType];
+		if (!pending.key.endsWith(`.${extension}`)) {
+			throw new InvalidMarkerImageError(
+				"Marker image key extension must match its content type",
+			);
+		}
+		const head = await storage.head(pending.key);
+		if (!head) {
+			throw new InvalidMarkerImageError("Marker image not found");
+		}
+		if (head.size <= 0 || head.size > MAX_IMAGE_SIZE_BYTES) {
+			throw new InvalidMarkerImageError("Marker image size is not allowed");
+		}
+		const storedContentType = head.contentType
+			?.split(";")[0]
+			?.trim()
+			.toLowerCase();
+		// The presigned PUT bound Content-Type, so only a present mismatched value is suspicious.
+		if (
+			storedContentType !== undefined &&
+			(!isAllowedContentType(storedContentType) ||
+				storedContentType !== pending.contentType)
+		) {
+			throw new InvalidMarkerImageError(
+				"Marker image content type is not allowed",
+			);
+		}
+		return { extension, sizeBytes: head.size };
+	}
+
 	async function prepareImages(
 		markerId: string,
 		input: CreateMarkerBody,
@@ -148,39 +190,13 @@ export function createMarkersService(
 
 		const prepared = [];
 		for (const [sortOrder, pending] of pendingImages.entries()) {
-			const extension = IMAGE_CONTENT_TYPE_EXTENSIONS[pending.contentType];
-			if (!pending.key.endsWith(`.${extension}`)) {
-				throw new InvalidMarkerImageError(
-					"Marker image key extension must match its content type",
-				);
-			}
-			const head = await storage.head(pending.key);
-			if (!head) {
-				throw new InvalidMarkerImageError("Marker image not found");
-			}
-			if (head.size <= 0 || head.size > MAX_IMAGE_SIZE_BYTES) {
-				throw new InvalidMarkerImageError("Marker image size is not allowed");
-			}
-			const storedContentType = head.contentType
-				?.split(";")[0]
-				?.trim()
-				.toLowerCase();
-			// The presigned PUT bound Content-Type, so only a present mismatched value is suspicious.
-			if (
-				storedContentType !== undefined &&
-				(!isAllowedContentType(storedContentType) ||
-					storedContentType !== pending.contentType)
-			) {
-				throw new InvalidMarkerImageError(
-					"Marker image content type is not allowed",
-				);
-			}
+			const { extension, sizeBytes } = await validatePendingImage(pending);
 			const imageId = generateId();
 			prepared.push({
 				id: imageId,
 				key: `markers/${markerId}/${imageId}.${extension}`,
 				contentType: pending.contentType,
-				sizeBytes: head.size,
+				sizeBytes,
 				sortOrder,
 				pendingKey: pending.key,
 			});
@@ -277,25 +293,73 @@ export function createMarkersService(
 			actorSessionHash: string,
 		): Promise<MarkerResponse | null> {
 			const existing = await repository.findActiveById(id);
-			if (!existing) {
+			if (!existing || existing.moderationStatus !== "approved") {
 				return null;
 			}
-			const movesMarker = patch.lng !== undefined || patch.lat !== undefined;
-			if (
-				movesMarker &&
-				existing.createdBySessionHash !== actorSessionHash
-			) {
+			if (existing.createdBySessionHash !== actorSessionHash) {
 				throw new MarkerNotOwnedError();
 			}
-			if (patch.status !== undefined && !isHazardMarkerType(existing.type)) {
-				throw new InvalidMarkerStatusError(
-					"Only hazard markers can change status",
+			if (existing.status !== "active") {
+				throw new MarkerInReviewError(
+					"No se puede mover un punto que está en revisión.",
 				);
 			}
 			const updated = await repository.updateMarker(id, patch);
 			if (!updated) {
+				throw new MarkerInReviewError(
+					"No se puede mover un punto que está en revisión.",
+				);
+			}
+			const images = await repository.listImagesForMarkers([updated.id]);
+			return toResponse(updated, images, publicMediaBaseUrl);
+		},
+		async submitResolution(
+			id: string,
+			input: SubmitMarkerResolutionBody,
+			actorSessionHash: string,
+		): Promise<MarkerResponse | null> {
+			const existing = await repository.findActiveById(id);
+			if (!existing || existing.moderationStatus !== "approved") {
 				return null;
 			}
+			if (!isHazardMarkerType(existing.type)) {
+				throw new InvalidMarkerStatusError(
+					"Only hazard markers can be marked as resolved",
+				);
+			}
+			if (existing.status !== "active") {
+				throw new MarkerInReviewError(
+					existing.status === "resolved"
+						? "Este punto ya fue solucionado."
+						: "Este punto ya está en revisión.",
+				);
+			}
+			const { extension, sizeBytes } = await validatePendingImage(input.image);
+			const reviewId = generateId();
+			const imageKey = `resolution-reviews/${id}/${reviewId}.${extension}`;
+			const object: StoredObject | null = await storage.get(input.image.key);
+			if (!object) {
+				throw new InvalidMarkerImageError("Marker image not found");
+			}
+			if (object.size > MAX_IMAGE_SIZE_BYTES) {
+				throw new InvalidMarkerImageError("Marker image size is not allowed");
+			}
+			await storage.put(imageKey, object.body, input.image.contentType);
+			const updated = await repository.submitResolutionReview(
+				id,
+				{
+					id: reviewId,
+					imageKey,
+					contentType: input.image.contentType,
+					sizeBytes,
+				},
+				actorSessionHash,
+			);
+			if (!updated) {
+				await storage.delete(imageKey).catch(() => undefined);
+				throw new MarkerInReviewError();
+			}
+			await storage.delete(input.image.key).catch(() => undefined);
 			const images = await repository.listImagesForMarkers([updated.id]);
 			return toResponse(updated, images, publicMediaBaseUrl);
 		},
@@ -307,7 +371,18 @@ export function createMarkersService(
 			if (existing.createdBySessionHash !== actorSessionHash) {
 				throw new MarkerNotOwnedError();
 			}
-			return repository.softDelete(id);
+			if (existing.status !== "active") {
+				throw new MarkerInReviewError(
+					"No se puede eliminar un punto que está en revisión.",
+				);
+			}
+			const deleted = await repository.softDelete(id);
+			if (!deleted) {
+				throw new MarkerInReviewError(
+					"No se puede eliminar un punto que está en revisión.",
+				);
+			}
+			return true;
 		},
 		async getImageContent(
 			markerId: string,

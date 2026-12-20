@@ -1,8 +1,29 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MarkerDetailDrawer } from "./MarkerDetailDrawer";
 import type { MarkerResponse } from "../../../../shared/markers";
+
+const processImageFileMock = vi.hoisted(() => vi.fn());
+
+vi.mock("@/features/media/process-image", () => ({
+	processImageFile: processImageFileMock,
+	ImageProcessingError: class ImageProcessingError extends Error {},
+}));
+
+vi.mock("@/features/markers/components/TurnstileWidget", () => ({
+	TurnstileWidget: (props: {
+		siteKey: string;
+		attemptKey?: number;
+		onToken: (token: string) => void;
+	}) => (
+		<div data-testid="turnstile-widget">
+			<button type="button" onClick={() => props.onToken("resolution-token")}>
+				Resolver verificación
+			</button>
+		</div>
+	),
+}));
 
 const marker: MarkerResponse = {
 	id: "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60",
@@ -29,6 +50,22 @@ function image(id: string, sortOrder: number) {
 }
 
 describe("MarkerDetailDrawer", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		processImageFileMock.mockImplementation(
+			async () =>
+				new File(["webp-bytes"], "solucion.webp", { type: "image/webp" }),
+		);
+		Object.defineProperty(URL, "createObjectURL", {
+			configurable: true,
+			value: vi.fn(() => "blob:resolution-preview"),
+		});
+		Object.defineProperty(URL, "revokeObjectURL", {
+			configurable: true,
+			value: vi.fn(() => {}),
+		});
+	});
+
 	it("shows the type as a pill, group, description and coordinates", () => {
 		render(
 			<MarkerDetailDrawer marker={marker} onClose={vi.fn()} onDelete={vi.fn()} />,
@@ -109,82 +146,167 @@ describe("MarkerDetailDrawer", () => {
 		expect(screen.queryByTestId("marker-images")).not.toBeInTheDocument();
 	});
 
-	it("shows both status buttons for hazard markers and reports changes", async () => {
-		const onStatusChange = vi.fn();
+	it("requires a photo before submitting a hazard resolution", async () => {
+		const onSubmitResolution = vi.fn();
 		const user = userEvent.setup();
 		render(
 			<MarkerDetailDrawer
 				marker={marker}
 				onClose={vi.fn()}
 				onDelete={vi.fn()}
-				onStatusChange={onStatusChange}
+				onSubmitResolution={onSubmitResolution}
 			/>,
 		);
-		const stillSame = screen.getByRole("button", { name: "Sigue igual" });
-		const solved = screen.getByRole("button", { name: "Se solucionó" });
-		expect(stillSame).toHaveAttribute("aria-pressed", "true");
-		expect(solved).toHaveAttribute("aria-pressed", "false");
-
-		await user.click(solved);
-		expect(onStatusChange).toHaveBeenCalledWith(marker.id, "resolved");
-		await user.click(stillSame);
-		expect(onStatusChange).toHaveBeenCalledWith(marker.id, "active");
-	});
-
-	it("marks the resolved status as pressed and shows the Solucionado pill", () => {
-		render(
-			<MarkerDetailDrawer
-				marker={{ ...marker, status: "resolved" }}
-				onClose={vi.fn()}
-				onDelete={vi.fn()}
-				onStatusChange={vi.fn()}
-			/>,
-		);
-		expect(screen.getByText("Solucionado")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Se solucionó" })).toHaveAttribute(
-			"aria-pressed",
-			"true",
-		);
-		expect(screen.getByRole("button", { name: "Sigue igual" })).toHaveAttribute(
-			"aria-pressed",
-			"false",
-		);
-	});
-
-	it("hides the status buttons for donation points", () => {
-		render(
-			<MarkerDetailDrawer
-				marker={{ ...marker, type: "punto-de-donaciones" }}
-				onClose={vi.fn()}
-				onDelete={vi.fn()}
-				onStatusChange={vi.fn()}
-			/>,
-		);
-		expect(screen.queryByText("Ayuda")).toBeInTheDocument();
-		expect(
-			screen.queryByRole("button", { name: "Se solucionó" }),
-		).not.toBeInTheDocument();
 		expect(
 			screen.queryByRole("button", { name: "Sigue igual" }),
 		).not.toBeInTheDocument();
+
+		await user.click(
+			screen.getByRole("button", { name: "Marcar como solucionado" }),
+		);
+		expect(
+			screen.queryByRole("button", { name: "Cómo llegar a Calle inundada" }),
+		).not.toBeInTheDocument();
+		const sendButton = screen.getByRole("button", {
+			name: "Enviar a revisión",
+		});
+		expect(sendButton).toBeDisabled();
+
+		const galleryInput = document.querySelectorAll<HTMLInputElement>(
+			'input[type="file"]',
+		)[1];
+		await user.upload(
+			galleryInput,
+			new File(["jpeg-bytes"], "listo.jpg", { type: "image/jpeg" }),
+		);
+		await screen.findByAltText("Foto de solución");
+		expect(sendButton).toBeEnabled();
+
+		await user.click(sendButton);
+		expect(onSubmitResolution).toHaveBeenCalledTimes(1);
+		expect(onSubmitResolution).toHaveBeenCalledWith(
+			marker.id,
+			expect.objectContaining({
+				name: "solucion.webp",
+				type: "image/webp",
+			}),
+		);
 	});
 
-	it("disables the status buttons while updating and shows the error", () => {
+	it("cancels the resolution flow and clears the selected photo", async () => {
+		const onResolutionFlowReset = vi.fn();
+		const user = userEvent.setup();
 		render(
 			<MarkerDetailDrawer
 				marker={marker}
 				onClose={vi.fn()}
 				onDelete={vi.fn()}
-				onStatusChange={vi.fn()}
-				isUpdatingStatus
-				statusError="No se pudo actualizar el estado"
+				onSubmitResolution={vi.fn()}
+				onResolutionFlowReset={onResolutionFlowReset}
 			/>,
 		);
-		expect(screen.getByRole("alert")).toHaveTextContent(
-			"No se pudo actualizar el estado",
+
+		await user.click(
+			screen.getByRole("button", { name: "Marcar como solucionado" }),
 		);
-		expect(screen.getByRole("button", { name: "Se solucionó" })).toBeDisabled();
-		expect(screen.getByRole("button", { name: "Sigue igual" })).toBeDisabled();
+		const galleryInput = document.querySelectorAll<HTMLInputElement>(
+			'input[type="file"]',
+		)[1];
+		await user.upload(
+			galleryInput,
+			new File(["jpeg-bytes"], "listo.jpg", { type: "image/jpeg" }),
+		);
+		await screen.findByAltText("Foto de solución");
+
+		await user.click(screen.getByRole("button", { name: "Cancelar" }));
+		expect(onResolutionFlowReset).toHaveBeenCalled();
+		expect(
+			screen.getByRole("button", { name: "Marcar como solucionado" }),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Cómo llegar a Calle inundada" }),
+		).toBeInTheDocument();
+	});
+
+	it("shows the En revisión badge and hides resolution and delete controls for pending_review markers", () => {
+		render(
+			<MarkerDetailDrawer
+				marker={{ ...marker, status: "pending_review" }}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				onSubmitResolution={vi.fn()}
+			/>,
+		);
+		expect(screen.getByText("En revisión")).toBeInTheDocument();
+		expect(screen.getByRole("status")).toHaveTextContent(
+			"Se envió una foto de solución · En revisión",
+		);
+		expect(
+			screen.queryByRole("button", { name: "Marcar como solucionado" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Eliminar" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("shows the Solucionado pill and hides resolution and delete controls for resolved markers", () => {
+		render(
+			<MarkerDetailDrawer
+				marker={{ ...marker, status: "resolved" }}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				onSubmitResolution={vi.fn()}
+			/>,
+		);
+		expect(screen.getByText("Solucionado")).toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Marcar como solucionado" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Eliminar" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("hides the resolution button for donation points", () => {
+		render(
+			<MarkerDetailDrawer
+				marker={{ ...marker, type: "punto-de-donaciones" }}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				onSubmitResolution={vi.fn()}
+			/>,
+		);
+		expect(screen.queryByText("Ayuda")).toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Marcar como solucionado" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("shows resolution errors and Turnstile verification inside the resolution flow", async () => {
+		const onResolutionHumanToken = vi.fn();
+		const user = userEvent.setup();
+		render(
+			<MarkerDetailDrawer
+				marker={marker}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				onSubmitResolution={vi.fn()}
+				resolutionError="No se pudo enviar la foto"
+				needsResolutionVerification
+				onResolutionHumanToken={onResolutionHumanToken}
+			/>,
+		);
+		await user.click(
+			screen.getByRole("button", { name: "Marcar como solucionado" }),
+		);
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			"No se pudo enviar la foto",
+		);
+		expect(screen.getByTestId("turnstile-widget")).toBeInTheDocument();
+		await user.click(
+			screen.getByRole("button", { name: "Resolver verificación" }),
+		);
+		expect(onResolutionHumanToken).toHaveBeenCalledWith("resolution-token");
 	});
 
 	it("deletes through the trash icon only after confirmation", async () => {

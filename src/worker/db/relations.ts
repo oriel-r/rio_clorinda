@@ -20,10 +20,21 @@ export const relations = defineRelations(schema, (r) => ({
 			from: r.markers.id,
 			to: r.markerImages.markerId,
 		}),
+		resolutionReviews: r.many.markerResolutionReviews({
+			from: r.markers.id,
+			to: r.markerResolutionReviews.markerId,
+		}),
 	},
 	markerImages: {
 		marker: r.one.markers({
 			from: r.markerImages.markerId,
+			to: r.markers.id,
+			optional: false,
+		}),
+	},
+	markerResolutionReviews: {
+		marker: r.one.markers({
+			from: r.markerResolutionReviews.markerId,
 			to: r.markers.id,
 			optional: false,
 		}),

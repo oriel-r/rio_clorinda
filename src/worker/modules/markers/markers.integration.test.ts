@@ -66,6 +66,7 @@ describe("markers API", () => {
 		cookie = "";
 		await env.DB.prepare("DELETE FROM actor_activity").run();
 		await env.DB.prepare("DELETE FROM actor_sessions").run();
+		await env.DB.prepare("DELETE FROM marker_resolution_reviews").run();
 		await env.DB.prepare("DELETE FROM marker_images").run();
 		await env.DB.prepare("DELETE FROM markers").run();
 	});
@@ -139,30 +140,125 @@ describe("markers API", () => {
 		});
 	});
 
-	it("resolves and reactivates a hazard marker through PATCH status", async () => {
+	it("rejects direct status updates through PATCH", async () => {
 		const created = await (await post(IN_BOUNDS)).json<MarkerResponse>();
-
 		const resolved = await patch(created.id, { status: "resolved" });
-		expect(resolved.status).toBe(200);
-		expect(await resolved.json<MarkerResponse>()).toMatchObject({
-			id: created.id,
-			status: "resolved",
-		});
-		expect(await list()).toMatchObject([{ id: created.id, status: "resolved" }]);
-
-		const reactivated = await patch(created.id, { status: "active" });
-		expect(reactivated.status).toBe(200);
-		expect(await reactivated.json<MarkerResponse>()).toMatchObject({
-			id: created.id,
-			status: "active",
-		});
+		expect(resolved.status).toBe(400);
+		expect(await list()).toMatchObject([{ id: created.id, status: "active" }]);
 	});
 
-	it("rejects status changes for non-hazard markers", async () => {
+	it("submits a resolution photo for each hazard type, stores it privately, and locks the marker in pending_review", async () => {
+		for (const type of [
+			"calle-inundada",
+			"arbol-caido",
+			"poste-caido",
+		] as const) {
+			cookie = "";
+			const created = await (
+				await post({ ...IN_BOUNDS, type })
+			).json<MarkerResponse>();
+			const ownerCookie = cookie;
+
+			cookie = "";
+			const pendingKey = await putPendingObject({
+				contentType: "image/webp",
+				body: "proof-webp-bytes",
+			});
+			const response = await call(`${BASE}/${created.id}/resolution`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					image: { key: pendingKey, contentType: "image/webp" },
+				}),
+			});
+			expect(response.status).toBe(200);
+			const updated = await response.json<MarkerResponse>();
+			expect(updated).toMatchObject({
+				id: created.id,
+				type,
+				status: "pending_review",
+				images: [],
+			});
+			expect(await list()).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						id: created.id,
+						status: "pending_review",
+						images: [],
+					}),
+				]),
+			);
+			expect(await env.MEDIA.head(pendingKey)).toBeNull();
+
+			const reviewRow = await env.DB.prepare(
+				"SELECT id, marker_id, image_key, content_type, size_bytes, submitted_by_session_hash FROM marker_resolution_reviews WHERE marker_id = ?",
+			)
+				.bind(created.id)
+				.first<{
+					id: string;
+					marker_id: string;
+					image_key: string;
+					content_type: string;
+					size_bytes: number;
+					submitted_by_session_hash: string | null;
+				}>();
+			expect(reviewRow).not.toBeNull();
+			expect(reviewRow?.image_key).toMatch(
+				new RegExp(`^resolution-reviews/${created.id}/[0-9a-f-]+\\.webp$`),
+			);
+			expect(reviewRow?.content_type).toBe("image/webp");
+			expect(reviewRow?.size_bytes).toBe("proof-webp-bytes".length);
+			expect(reviewRow?.submitted_by_session_hash).toEqual(expect.any(String));
+			expect(await env.MEDIA.head(reviewRow!.image_key)).not.toBeNull();
+
+			const duplicateKey = await putPendingObject({
+				contentType: "image/webp",
+				body: "duplicate-proof",
+			});
+			const duplicate = await call(`${BASE}/${created.id}/resolution`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					image: { key: duplicateKey, contentType: "image/webp" },
+				}),
+			});
+			expect(duplicate.status).toBe(409);
+			expect((await duplicate.json<ApiErrorResponse>()).code).toBe(
+				"marker_in_review",
+			);
+
+			cookie = ownerCookie;
+			const moveBlocked = await patch(created.id, {
+				lng: -57.6,
+				lat: -25.3,
+			});
+			expect(moveBlocked.status).toBe(409);
+			expect((await moveBlocked.json<ApiErrorResponse>()).code).toBe(
+				"marker_in_review",
+			);
+
+			const deleteBlocked = await call(`${BASE}/${created.id}`, {
+				method: "DELETE",
+			});
+			expect(deleteBlocked.status).toBe(409);
+			expect((await deleteBlocked.json<ApiErrorResponse>()).code).toBe(
+				"marker_in_review",
+			);
+		}
+	});
+
+	it("rejects resolution submissions for non-hazard markers", async () => {
 		const donation = await (
 			await post({ ...IN_BOUNDS, type: "punto-de-donaciones" })
 		).json<MarkerResponse>();
-		const response = await patch(donation.id, { status: "resolved" });
+		const pendingKey = await putPendingObject({ contentType: "image/webp" });
+		const response = await call(`${BASE}/${donation.id}/resolution`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				image: { key: pendingKey, contentType: "image/webp" },
+			}),
+		});
 		expect(response.status).toBe(400);
 		expect(await response.json<ApiErrorResponse>()).toMatchObject({
 			error: "Invalid marker status",
@@ -175,12 +271,139 @@ describe("markers API", () => {
 		)
 			.bind(legacyId, "sin-clasificar", IN_BOUNDS.lng, IN_BOUNDS.lat, now, now)
 			.run();
-		expect((await patch(legacyId, { status: "resolved" })).status).toBe(400);
+		expect(
+			(
+				await call(`${BASE}/${legacyId}/resolution`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						image: { key: pendingKey, contentType: "image/webp" },
+					}),
+				})
+			).status,
+		).toBe(400);
 	});
 
-	it("returns 404 when changing the status of an unknown marker", async () => {
-		const response = await patch(crypto.randomUUID(), { status: "resolved" });
-		expect(response.status).toBe(404);
+	it("rejects missing, unuploaded, oversized or wrong-type resolution photos", async () => {
+		const created = await (await post(IN_BOUNDS)).json<MarkerResponse>();
+
+		expect(
+			(
+				await call(`${BASE}/${created.id}/resolution`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({}),
+				})
+			).status,
+		).toBe(400);
+
+		expect(
+			(
+				await call(`${BASE}/${created.id}/resolution`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						image: {
+							key: `pending/${crypto.randomUUID()}.webp`,
+							contentType: "image/webp",
+						},
+					}),
+				})
+			).status,
+		).toBe(400);
+
+		const wrongTypeKey = await putPendingObject({
+			contentType: "text/plain",
+			body: "not an image",
+		});
+		expect(
+			(
+				await call(`${BASE}/${created.id}/resolution`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						image: { key: wrongTypeKey, contentType: "image/webp" },
+					}),
+				})
+			).status,
+		).toBe(400);
+
+		const oversizedKey = await putPendingObject({
+			contentType: "image/webp",
+			body: new Uint8Array(MAX_IMAGE_SIZE_BYTES + 1),
+		});
+		expect(
+			(
+				await call(`${BASE}/${created.id}/resolution`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						image: { key: oversizedKey, contentType: "image/webp" },
+					}),
+				})
+			).status,
+		).toBe(400);
+	});
+
+	it("returns 404 when resolving unknown, soft-deleted, or moderation-pending markers", async () => {
+		const pendingKey = await putPendingObject({ contentType: "image/webp" });
+		const unknown = await call(`${BASE}/${crypto.randomUUID()}/resolution`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				image: { key: pendingKey, contentType: "image/webp" },
+			}),
+		});
+		expect(unknown.status).toBe(404);
+
+		const created = await (await post(IN_BOUNDS)).json<MarkerResponse>();
+		await call(`${BASE}/${created.id}`, { method: "DELETE" });
+		const deleted = await call(`${BASE}/${created.id}/resolution`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				image: { key: pendingKey, contentType: "image/webp" },
+			}),
+		});
+		expect(deleted.status).toBe(404);
+
+		const moderationId = crypto.randomUUID();
+		const now = new Date().toISOString();
+		await env.DB.prepare(
+			"INSERT INTO markers (id, type, status, moderation_status, lng, lat, created_at, updated_at) VALUES (?, ?, 'active', 'pending', ?, ?, ?, ?)",
+		)
+			.bind(moderationId, IN_BOUNDS.type, IN_BOUNDS.lng, IN_BOUNDS.lat, now, now)
+			.run();
+		const moderationPending = await call(`${BASE}/${moderationId}/resolution`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				image: { key: pendingKey, contentType: "image/webp" },
+			}),
+		});
+		expect(moderationPending.status).toBe(404);
+	});
+
+	it("rejects resolution submissions when a marker is already resolved", async () => {
+		const resolvedId = crypto.randomUUID();
+		const now = new Date().toISOString();
+		await env.DB.prepare(
+			"INSERT INTO markers (id, type, status, lng, lat, created_at, updated_at) VALUES (?, ?, 'resolved', ?, ?, ?, ?)",
+		)
+			.bind(resolvedId, IN_BOUNDS.type, IN_BOUNDS.lng, IN_BOUNDS.lat, now, now)
+			.run();
+		const pendingKey = await putPendingObject({ contentType: "image/webp" });
+		const response = await call(`${BASE}/${resolvedId}/resolution`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				image: { key: pendingKey, contentType: "image/webp" },
+			}),
+		});
+		expect(response.status).toBe(409);
+		expect((await response.json<ApiErrorResponse>()).code).toBe(
+			"marker_in_review",
+		);
 	});
 
 	it("rejects empty and half-position PATCH bodies", async () => {
@@ -221,14 +444,15 @@ describe("markers API", () => {
 		expect((await patch(created.id, IN_BOUNDS)).status).toBe(404);
 	});
 
-	it("returns 409 once the active marker limit is reached", async () => {
+	it("returns 409 once the active marker limit is reached including pending_review markers", async () => {
 		const now = new Date().toISOString();
-		const statements = Array.from({ length: MAX_ACTIVE_MARKERS }, () =>
+		const statements = Array.from({ length: MAX_ACTIVE_MARKERS }, (_, index) =>
 			env.DB.prepare(
-				"INSERT INTO markers (id, type, lng, lat, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+				"INSERT INTO markers (id, type, status, lng, lat, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
 			).bind(
 				crypto.randomUUID(),
 				IN_BOUNDS.type,
+				index === 0 ? "pending_review" : "active",
 				IN_BOUNDS.lng,
 				IN_BOUNDS.lat,
 				now,
@@ -422,7 +646,7 @@ describe("markers API", () => {
 });
 
 describe("marker ownership", () => {
-	it("only lets the creator move or delete a marker, while status stays open", async () => {
+	it("only lets the creator move or delete an active marker, while resolution submission stays open", async () => {
 		const created = await (await post(IN_BOUNDS)).json<MarkerResponse>();
 		const ownerCookie = cookie;
 		expect(ownerCookie).toContain("clorinda_visitor=");
@@ -448,10 +672,6 @@ describe("marker ownership", () => {
 			"marker_not_owned",
 		);
 
-		const statusByOther = await patch(created.id, { status: "resolved" });
-		expect(statusByOther.status).toBe(200);
-		expect((await statusByOther.json<MarkerResponse>()).status).toBe("resolved");
-
 		cookie = ownerCookie;
 		const movedByOwner = await patch(created.id, {
 			lng: -57.6,
@@ -464,9 +684,25 @@ describe("marker ownership", () => {
 		});
 		expect(deletedByOwner.status).toBe(204);
 		expect(await list()).toEqual([]);
+
+		cookie = ownerCookie;
+		const second = await (await post(IN_BOUNDS)).json<MarkerResponse>();
+		cookie = "";
+		const pendingKey = await putPendingObject({ contentType: "image/webp" });
+		const resolvedByOther = await call(`${BASE}/${second.id}/resolution`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				image: { key: pendingKey, contentType: "image/webp" },
+			}),
+		});
+		expect(resolvedByOther.status).toBe(200);
+		expect((await resolvedByOther.json<MarkerResponse>()).status).toBe(
+			"pending_review",
+		);
 	});
 
-	it("does not let anonymous visitors move or delete legacy markers without an owner", async () => {
+	it("does not let anonymous visitors move or delete legacy markers without an owner, but allows resolution submission", async () => {
 		const legacyId = crypto.randomUUID();
 		const now = new Date().toISOString();
 		await env.DB.prepare(
@@ -492,7 +728,18 @@ describe("marker ownership", () => {
 				})
 			).status,
 		).toBe(403);
-		expect((await patch(legacyId, { status: "resolved" })).status).toBe(200);
+		const pendingKey = await putPendingObject({ contentType: "image/webp" });
+		expect(
+			(
+				await call(`${BASE}/${legacyId}/resolution`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						image: { key: pendingKey, contentType: "image/webp" },
+					}),
+				})
+			).status,
+		).toBe(200);
 	});
 });
 

@@ -14,6 +14,7 @@ export const apiErrorCodeSchema = z.enum([
 	"rate_limited",
 	"limit_reached",
 	"marker_not_owned",
+	"marker_in_review",
 	"operator_auth_required",
 ]);
 

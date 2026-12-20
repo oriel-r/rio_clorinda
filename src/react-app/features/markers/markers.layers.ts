@@ -22,7 +22,7 @@ export function markersToFeatureCollection(
 		features: markers
 			.filter(
 				(marker) =>
-					marker.status === "active" &&
+					marker.status !== "resolved" &&
 					(isMarkerVisible === undefined || isMarkerVisible(marker)),
 			)
 			.map((marker) => ({

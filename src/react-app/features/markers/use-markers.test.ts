@@ -7,7 +7,7 @@ import {
 	createMarker,
 	preflightMarker,
 	requestPresignedUploads,
-	updateMarkerStatus,
+	submitMarkerResolution,
 	uploadImageToR2,
 	verifyHuman,
 } from "@/lib/api";
@@ -15,7 +15,7 @@ import {
 	CaptchaRequiredError,
 	MARKERS_QUERY_KEY,
 	useCreateMarker,
-	useUpdateMarkerStatus,
+	useSubmitMarkerResolution,
 	WriteLimitError,
 } from "./use-markers";
 import type { MarkerListResponse } from "../../../shared/markers";
@@ -28,7 +28,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 		createMarker: vi.fn(),
 		deleteMarker: vi.fn(),
 		moveMarker: vi.fn(),
-		updateMarkerStatus: vi.fn(),
+		submitMarkerResolution: vi.fn(),
 		requestPresignedUploads: vi.fn(),
 		uploadImageToR2: vi.fn(),
 		preflightMarker: vi.fn(),
@@ -323,32 +323,92 @@ describe("useCreateMarker with photos", () => {
 	});
 });
 
-describe("useUpdateMarkerStatus", () => {
-	it("patches the marker status through the API", async () => {
-		vi.mocked(updateMarkerStatus).mockResolvedValue({
-			...CREATED,
-			status: "resolved",
-			moderationStatus: "approved",
-		});
+describe("useSubmitMarkerResolution", () => {
+	function renderResolutionHook() {
 		const queryClient = new QueryClient({
 			defaultOptions: {
 				queries: { retry: false },
 				mutations: { retry: false },
 			},
 		});
+		queryClient.setQueryData<MarkerListResponse>(MARKERS_QUERY_KEY, {
+			markers: [CREATED],
+			pendingModerationCount: 0,
+		});
 		const wrapper = ({ children }: { children: ReactNode }) =>
 			createElement(QueryClientProvider, { client: queryClient }, children);
-		const { result } = renderHook(() => useUpdateMarkerStatus(), { wrapper });
+		return {
+			queryClient,
+			...renderHook(() => useSubmitMarkerResolution(), { wrapper }),
+		};
+	}
 
-		await waitFor(async () => {
-			await result.current.mutateAsync({
-				id: CREATED.id,
-				status: "resolved",
-			});
+	it("presigns, uploads and submits the resolution photo, then marks the cached marker pending_review", async () => {
+		const updated = { ...CREATED, status: "pending_review" as const };
+		vi.mocked(submitMarkerResolution).mockResolvedValue(updated);
+		const photo = new File(["webp-bytes"], "solucion.webp", {
+			type: "image/webp",
 		});
+		const { queryClient, result } = renderResolutionHook();
 
-		expect(updateMarkerStatus).toHaveBeenCalledWith(CREATED.id, "resolved");
-		expect(result.current.data?.status).toBe("resolved");
+		await result.current.mutateAsync({ id: CREATED.id, photo });
+
+		expect(requestPresignedUploads).toHaveBeenCalledWith([
+			{ contentType: "image/webp", sizeBytes: photo.size },
+		]);
+		expect(uploadImageToR2).toHaveBeenCalledWith(
+			expect.objectContaining({ key: PENDING_KEY }),
+			photo,
+		);
+		expect(submitMarkerResolution).toHaveBeenCalledWith(CREATED.id, {
+			image: { key: PENDING_KEY, contentType: "image/webp" },
+		});
+		expect(
+			queryClient.getQueryData<MarkerListResponse>(MARKERS_QUERY_KEY)?.markers,
+		).toEqual([updated]);
+	});
+
+	it("does not submit the resolution when upload fails", async () => {
+		vi.mocked(uploadImageToR2).mockRejectedValueOnce(
+			new Error("No se pudo subir la foto"),
+		);
+		const photo = new File(["webp-bytes"], "solucion.webp", {
+			type: "image/webp",
+		});
+		const { result } = renderResolutionHook();
+
+		await expect(
+			result.current.mutateAsync({ id: CREATED.id, photo }),
+		).rejects.toThrow("No se pudo subir la foto");
+		expect(submitMarkerResolution).not.toHaveBeenCalled();
+	});
+
+	it("maps captcha_required and rate_limited errors", async () => {
+		vi.mocked(requestPresignedUploads).mockRejectedValueOnce(
+			new ApiClientError("Necesitamos verificarte", {
+				status: 403,
+				code: "captcha_required",
+			}),
+		);
+		const photo = new File(["webp-bytes"], "solucion.webp", {
+			type: "image/webp",
+		});
+		const { result } = renderResolutionHook();
+
+		await expect(
+			result.current.mutateAsync({ id: CREATED.id, photo }),
+		).rejects.toBeInstanceOf(CaptchaRequiredError);
+
+		vi.mocked(submitMarkerResolution).mockRejectedValueOnce(
+			new ApiClientError("Demasiadas solicitudes", {
+				status: 429,
+				code: "rate_limited",
+				retryAfterSeconds: 60,
+			}),
+		);
+		await expect(
+			result.current.mutateAsync({ id: CREATED.id, photo }),
+		).rejects.toBeInstanceOf(WriteLimitError);
 	});
 });
 

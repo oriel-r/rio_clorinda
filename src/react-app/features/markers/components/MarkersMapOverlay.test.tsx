@@ -14,7 +14,7 @@ import {
 	moveMarker,
 	preflightMarker,
 	requestPresignedUploads,
-	updateMarkerStatus,
+	submitMarkerResolution,
 	uploadImageToR2,
 	verifyHuman,
 } from "@/lib/api";
@@ -74,7 +74,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 		createMarker: vi.fn(),
 		deleteMarker: vi.fn(),
 		moveMarker: vi.fn(),
-		updateMarkerStatus: vi.fn(),
+		submitMarkerResolution: vi.fn(),
 		requestPresignedUploads: vi.fn(),
 		uploadImageToR2: vi.fn(),
 		preflightMarker: vi.fn(),
@@ -241,10 +241,10 @@ beforeEach(() => {
 	vi.mocked(verifyHuman).mockResolvedValue({
 		verifiedUntil: "2026-12-15T13:00:00.000Z",
 	});
-	vi.mocked(updateMarkerStatus).mockImplementation(async (id, status) => ({
+	vi.mocked(submitMarkerResolution).mockImplementation(async (id) => ({
 		id,
 		type: "calle-inundada",
-		status,
+		status: "pending_review",
 		moderationStatus: "approved",
 		description: null,
 		lng: -57.7,
@@ -960,5 +960,154 @@ describe("MarkersMapOverlay human verification and write limits", () => {
 		expect(requestPresignedUploads).not.toHaveBeenCalled();
 		expect(createMarker).not.toHaveBeenCalled();
 		expect(useMarkerPlacementStore.getState().isPlacing).toBe(true);
+	});
+});
+
+describe("MarkersMapOverlay resolution review flow", () => {
+	it("submits a resolution photo, keeps the marker on the map, and shows En revisión", async () => {
+		const activeMarker = {
+			id: CREATED_MARKER_ID,
+			type: "calle-inundada" as const,
+			status: "active" as const,
+			moderationStatus: "approved" as const,
+			description: null,
+			lng: -57.7,
+			lat: -25.28,
+			createdAt: "2026-12-14T00:00:00.000Z",
+			updatedAt: "2026-12-14T00:00:00.000Z",
+			images: [],
+		};
+		let markerState: Omit<typeof activeMarker, "status"> & {
+			status: "active" | "pending_review";
+		} = activeMarker;
+		vi.mocked(listMarkers).mockImplementation(async () => ({
+			pendingModerationCount: 0,
+			markers: [markerState],
+		}));
+		vi.mocked(submitMarkerResolution).mockImplementation(async () => {
+			markerState = { ...activeMarker, status: "pending_review" };
+			return markerState;
+		});
+		renderOverlay();
+		const user = userEvent.setup();
+
+		await waitFor(() => {
+			expect(useMapStore.getState().layers[MARKERS_LAYER_ID]).toBeDefined();
+		});
+		act(() => {
+			useMapStore.getState().setSelectedFeature({
+				layerId: MARKERS_LAYER_ID,
+				mapLayerId: "markers-circles",
+				lngLat: [-57.7, -25.28],
+				properties: { markerId: CREATED_MARKER_ID },
+				featureId: CREATED_MARKER_ID,
+			});
+		});
+
+		await user.click(
+			await screen.findByRole("button", { name: "Marcar como solucionado" }),
+		);
+		const galleryInput = document.querySelectorAll<HTMLInputElement>(
+			'input[type="file"]',
+		)[1];
+		await user.upload(
+			galleryInput,
+			new File(["jpeg-bytes"], "solucion.jpg", { type: "image/jpeg" }),
+		);
+		await screen.findByAltText("Foto de solución");
+
+		await user.click(screen.getByRole("button", { name: "Enviar a revisión" }));
+
+		await waitFor(() => {
+			expect(submitMarkerResolution).toHaveBeenCalledWith(CREATED_MARKER_ID, {
+				image: {
+					key: "pending/7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60.webp",
+					contentType: "image/webp",
+				},
+			});
+		});
+		expect(await screen.findByText("En revisión")).toBeInTheDocument();
+		const source = useMapStore.getState().layers[MARKERS_LAYER_ID]?.source;
+		if (!source || source.type !== "geojson") {
+			throw new Error("expected geojson markers source");
+		}
+		const data = source.data as { features?: Array<{ id?: unknown }> };
+		expect((data.features ?? []).map((feature) => feature.id)).toContain(
+			CREATED_MARKER_ID,
+		);
+	});
+
+	it("prompts for Turnstile verification on captcha_required during resolution and retries", async () => {
+		const activeMarker = {
+			id: CREATED_MARKER_ID,
+			type: "calle-inundada" as const,
+			status: "active" as const,
+			moderationStatus: "approved" as const,
+			description: null,
+			lng: -57.7,
+			lat: -25.28,
+			createdAt: "2026-12-14T00:00:00.000Z",
+			updatedAt: "2026-12-14T00:00:00.000Z",
+			images: [],
+		};
+		let markerState: Omit<typeof activeMarker, "status"> & {
+			status: "active" | "pending_review";
+		} = activeMarker;
+		vi.mocked(listMarkers).mockImplementation(async () => ({
+			pendingModerationCount: 0,
+			markers: [markerState],
+		}));
+		vi.mocked(submitMarkerResolution)
+			.mockRejectedValueOnce(
+				new ApiClientError("Necesitamos verificarte", {
+					status: 403,
+					code: "captcha_required",
+				}),
+			)
+			.mockImplementationOnce(async () => {
+				markerState = { ...activeMarker, status: "pending_review" };
+				return markerState;
+			});
+		renderOverlay();
+		const user = userEvent.setup();
+
+		await waitFor(() => {
+			expect(useMapStore.getState().layers[MARKERS_LAYER_ID]).toBeDefined();
+		});
+		act(() => {
+			useMapStore.getState().setSelectedFeature({
+				layerId: MARKERS_LAYER_ID,
+				mapLayerId: "markers-circles",
+				lngLat: [-57.7, -25.28],
+				properties: { markerId: CREATED_MARKER_ID },
+				featureId: CREATED_MARKER_ID,
+			});
+		});
+
+		await user.click(
+			await screen.findByRole("button", { name: "Marcar como solucionado" }),
+		);
+		const galleryInput = document.querySelectorAll<HTMLInputElement>(
+			'input[type="file"]',
+		)[1];
+		await user.upload(
+			galleryInput,
+			new File(["jpeg-bytes"], "solucion.jpg", { type: "image/jpeg" }),
+		);
+		await screen.findByAltText("Foto de solución");
+
+		await user.click(screen.getByRole("button", { name: "Enviar a revisión" }));
+		expect(
+			await screen.findByText("Verificá que sos una persona para continuar."),
+		).toBeInTheDocument();
+
+		await user.click(
+			screen.getByRole("button", { name: "Resolver verificación" }),
+		);
+		await waitFor(() => {
+			expect(verifyHuman).toHaveBeenCalledWith("token-0");
+			expect(submitMarkerResolution).toHaveBeenCalledTimes(2);
+		});
+		expect(await screen.findByText("En revisión")).toBeInTheDocument();
 	});
 });

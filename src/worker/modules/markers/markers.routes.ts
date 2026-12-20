@@ -11,10 +11,10 @@ import {
 	markerImageParamSchema,
 	reportPreflightRequestSchema,
 	type ReportPreflightResponse,
+	submitMarkerResolutionBodySchema,
 	updateMarkerBodySchema,
 } from "../../../shared/markers";
 import {
-	assertActorAllowed,
 	cfRateLimit,
 	enforceActorGuard,
 	recordActorActivity,
@@ -27,6 +27,7 @@ import { MARKER_MODERATION_MESSAGE_KIND } from "./markers.moderation";
 import {
 	InvalidMarkerImageError,
 	InvalidMarkerStatusError,
+	MarkerInReviewError,
 	MarkerLimitReachedError,
 	MarkerNotOwnedError,
 } from "./markers.service";
@@ -185,24 +186,12 @@ export const markersRouter = new Hono<AppEnv>()
 		async (c) => {
 			const { id } = c.req.valid("param");
 			const patch = c.req.valid("json");
-			if (patch.status !== undefined) {
-				await assertActorAllowed(c, "marker_modify");
-			}
 			let marker;
 			try {
 				marker = await c
 					.get("services")
 					.markers.update(id, patch, c.get("actor").sessionHash);
 			} catch (cause) {
-				if (cause instanceof InvalidMarkerStatusError) {
-					throw new HTTPException(400, {
-						res: c.json<ApiErrorResponse>(
-							{ error: "Invalid marker status" },
-							400,
-						),
-						cause,
-					});
-				}
 				if (cause instanceof MarkerNotOwnedError) {
 					throw new HTTPException(403, {
 						res: c.json<ApiErrorResponse>(
@@ -211,6 +200,18 @@ export const markersRouter = new Hono<AppEnv>()
 								code: "marker_not_owned",
 							},
 							403,
+						),
+						cause,
+					});
+				}
+				if (cause instanceof MarkerInReviewError) {
+					throw new HTTPException(409, {
+						res: c.json<ApiErrorResponse>(
+							{
+								error: cause.message,
+								code: "marker_in_review",
+							},
+							409,
 						),
 						cause,
 					});
@@ -230,14 +231,75 @@ export const markersRouter = new Hono<AppEnv>()
 			return c.json<MarkerResponse>(marker);
 		},
 	)
+	.post(
+		"/markers/:id/resolution",
+		cfRateLimit("actor"),
+		cfRateLimit("ip"),
+		validate("param", markerIdParamSchema),
+		validate("json", submitMarkerResolutionBodySchema),
+		enforceActorGuard("marker_modify"),
+		async (c) => {
+			const { id } = c.req.valid("param");
+			const body = c.req.valid("json");
+			let marker;
+			try {
+				marker = await c
+					.get("services")
+					.markers.submitResolution(id, body, c.get("actor").sessionHash);
+			} catch (cause) {
+				if (cause instanceof InvalidMarkerImageError) {
+					throw new HTTPException(400, {
+						res: c.json<ApiErrorResponse>(
+							{ error: "Invalid marker image" },
+							400,
+						),
+						cause,
+					});
+				}
+				if (cause instanceof InvalidMarkerStatusError) {
+					throw new HTTPException(400, {
+						res: c.json<ApiErrorResponse>(
+							{ error: "Invalid marker status" },
+							400,
+						),
+						cause,
+					});
+				}
+				if (cause instanceof MarkerInReviewError) {
+					throw new HTTPException(409, {
+						res: c.json<ApiErrorResponse>(
+							{
+								error: cause.message,
+								code: "marker_in_review",
+							},
+							409,
+						),
+						cause,
+					});
+				}
+				throw cause;
+			}
+			if (!marker) {
+				throw new HTTPException(404, {
+					res: c.json<ApiErrorResponse>(
+						{ error: "Not Found", path: c.req.path },
+						404,
+					),
+				});
+			}
+			await recordActorActivity(c, "marker_modify");
+			c.get("services").realtime.publish("markers");
+			return c.json<MarkerResponse>(marker, 200);
+		},
+	)
 	.delete(
 		"/markers/:id",
 		cfRateLimit("actor"),
 		cfRateLimit("ip"),
 		validate("param", markerIdParamSchema),
+		enforceActorGuard("marker_modify"),
 		async (c) => {
 			const { id } = c.req.valid("param");
-			await assertActorAllowed(c, "marker_modify");
 			let removed: boolean;
 			try {
 				removed = await c
@@ -252,6 +314,18 @@ export const markersRouter = new Hono<AppEnv>()
 								code: "marker_not_owned",
 							},
 							403,
+						),
+						cause,
+					});
+				}
+				if (cause instanceof MarkerInReviewError) {
+					throw new HTTPException(409, {
+						res: c.json<ApiErrorResponse>(
+							{
+								error: cause.message,
+								code: "marker_in_review",
+							},
+							409,
 						),
 						cause,
 					});

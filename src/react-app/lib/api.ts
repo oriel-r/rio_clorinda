@@ -17,12 +17,12 @@ import {
 	type MarkerListResponse,
 	type MarkerPosition,
 	type MarkerResponse,
-	type MarkerStatus,
 	markerListResponseSchema,
 	markerResponseSchema,
 	reportPreflightResponseSchema,
 	type ReportPreflightRequest,
 	type ReportPreflightResponse,
+	type SubmitMarkerResolutionBody,
 } from "../../shared/markers";
 import {
 	type PumpingStationHistoryResponse,
@@ -251,17 +251,17 @@ export function moveMarker(
 	);
 }
 
-export function updateMarkerStatus(
+export function submitMarkerResolution(
 	id: string,
-	status: MarkerStatus,
+	input: SubmitMarkerResolutionBody,
 ): Promise<MarkerResponse> {
 	return fetchJson(
-		`/api/markers/${encodeURIComponent(id)}`,
+		`/api/markers/${encodeURIComponent(id)}/resolution`,
 		markerResponseSchema,
 		{
-			method: "PATCH",
+			method: "POST",
 			headers: JSON_HEADERS,
-			body: JSON.stringify({ status }),
+			body: JSON.stringify(input),
 		},
 	);
 }
