@@ -9,6 +9,8 @@ import {
 } from "../../../shared/media";
 import {
 	type CreateMarkerBody,
+	type DonationCategory,
+	donationCategorySchema,
 	isHazardMarkerType,
 	MAX_ACTIVE_MARKERS,
 	type MarkerListResponse,
@@ -91,6 +93,18 @@ function toImageResponse(
 	};
 }
 
+function toDonationCategories(
+	value: Marker["donationCategories"],
+): DonationCategory[] {
+	if (!Array.isArray(value)) {
+		return [];
+	}
+	return value.filter(
+		(category): category is DonationCategory =>
+			donationCategorySchema.safeParse(category).success,
+	);
+}
+
 function toResponse(
 	marker: Marker,
 	images: MarkerImage[],
@@ -103,6 +117,8 @@ function toResponse(
 		status: marker.status,
 		moderationStatus: marker.moderationStatus,
 		description: marker.description,
+		contactPhone: marker.contactPhone ?? null,
+		donationCategories: toDonationCategories(marker.donationCategories),
 		lng: marker.lng,
 		lat: marker.lat,
 		createdAt: marker.createdAt,

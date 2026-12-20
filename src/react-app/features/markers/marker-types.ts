@@ -11,6 +11,8 @@ import IconDonationsRaw from "~icons/material-symbols/volunteer-activism-rounded
 import {
 	CREATABLE_MARKER_TYPES,
 	type CreatableMarkerType,
+	DONATION_CATEGORIES,
+	type DonationCategory,
 	type MarkerType,
 } from "../../../shared/markers";
 
@@ -83,7 +85,7 @@ export const MARKER_TYPE_META: Record<MarkerType, MarkerTypeMeta> = {
 		icon: IconDonations,
 		iconSvgRaw: IconDonationsRaw,
 		colorHex: "#059669",
-		descriptionPlaceholder: "Ej.: ropa y alimentos",
+		descriptionPlaceholder: "Ej.: horarios, dirección o detalles",
 		badgeClass:
 			"border-emerald-600/40 bg-emerald-500/15 text-emerald-950 dark:border-emerald-400/40 dark:bg-emerald-500/20 dark:text-emerald-100",
 	},
@@ -115,4 +117,27 @@ export function isCreatableMarkerType(
 	type: MarkerType,
 ): type is CreatableMarkerType {
 	return type !== "sin-clasificar";
+}
+
+export const DONATION_CATEGORY_LABELS: Record<DonationCategory, string> = {
+	alimentos: "Alimentos",
+	"agua-potable": "Agua potable",
+	"ropa-y-calzado": "Ropa y calzado",
+	"colchones-y-frazadas": "Colchones y frazadas",
+	"higiene-y-limpieza": "Higiene y limpieza",
+	medicamentos: "Medicamentos",
+	"alimento-para-mascotas": "Alimento para mascotas",
+	otros: "Otros",
+};
+
+export const DONATION_CATEGORY_OPTIONS: ReadonlyArray<{
+	id: DonationCategory;
+	label: string;
+}> = DONATION_CATEGORIES.map((id) => ({
+	id,
+	label: DONATION_CATEGORY_LABELS[id],
+}));
+
+export function getDonationCategoryLabel(category: DonationCategory): string {
+	return DONATION_CATEGORY_LABELS[category];
 }

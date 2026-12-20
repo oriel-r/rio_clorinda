@@ -114,10 +114,13 @@ describe("MarkerCreateSheet", () => {
 		const save = screen.getByRole("button", { name: "Guardar punto" });
 		expect(save).toBeEnabled();
 		await user.click(save);
-		expect(props.onSave).toHaveBeenCalledWith("", []);
+		expect(props.onSave).toHaveBeenCalledWith({
+			description: "",
+			photos: [],
+		});
 	});
 
-	it("saves with the trimmed slot for an optional description", async () => {
+	it("hides photo controls and saves donation points with normalized phone and categories", async () => {
 		const user = userEvent.setup();
 		const { props } = renderSheet({
 			draft: {
@@ -126,15 +129,149 @@ describe("MarkerCreateSheet", () => {
 				positionSource: "gps",
 			},
 		});
+		expect(
+			screen.queryByRole("button", { name: "Tomar foto" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Elegir de la galería" }),
+		).not.toBeInTheDocument();
+		expect(document.querySelectorAll('input[type="file"]')).toHaveLength(0);
+
+		const phoneInput = screen.getByLabelText(/Teléfono de contacto/);
+		expect(phoneInput).toHaveAttribute("aria-invalid", "false");
+		await user.type(phoneInput, "03718 15-562269");
+		await user.click(screen.getByLabelText("Alimentos"));
+		await user.click(screen.getByLabelText("Agua potable"));
+
 		const textarea = screen.getByLabelText(/Descripción breve/);
 		expect(textarea).toHaveAttribute(
 			"placeholder",
-			"Ej.: ropa y alimentos",
+			"Ej.: horarios, dirección o detalles",
 		);
 		await user.type(textarea, "Ropa de 9 a 18");
 		expect(screen.getByText("14/140")).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
-		expect(props.onSave).toHaveBeenCalledWith("Ropa de 9 a 18", []);
+		expect(props.onSave).toHaveBeenCalledWith({
+			description: "Ropa de 9 a 18",
+			photos: [],
+			contactPhone: "+5493718562269",
+			donationCategories: ["alimentos", "agua-potable"],
+		});
+	});
+
+	it("validates required phone and categories on submit and routes focus", async () => {
+		const user = userEvent.setup();
+		const { props } = renderSheet({
+			draft: {
+				type: "punto-de-donaciones",
+				position: { lng: -57.71, lat: -25.29 },
+				positionSource: "gps",
+			},
+		});
+		const phoneInput = screen.getByLabelText(/Teléfono de contacto/);
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+		expect(props.onSave).not.toHaveBeenCalled();
+		expect(phoneInput).toHaveFocus();
+		expect(phoneInput).toHaveAttribute("aria-invalid", "true");
+		expect(
+			screen.getByText("Ingresá un teléfono de contacto."),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText("Elegí al menos una categoría."),
+		).toBeInTheDocument();
+
+		await user.type(phoneInput, "3718 562269");
+		expect(phoneInput).toHaveAttribute("aria-invalid", "false");
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+		expect(props.onSave).not.toHaveBeenCalled();
+		expect(screen.getByLabelText("Alimentos")).toHaveFocus();
+	});
+
+	it("shows invalid phone feedback after blur and clears it once fixed", async () => {
+		const user = userEvent.setup();
+		renderSheet({
+			draft: {
+				type: "punto-de-donaciones",
+				position: { lng: -57.71, lat: -25.29 },
+				positionSource: "gps",
+			},
+		});
+		const phoneInput = screen.getByLabelText(/Teléfono de contacto/);
+		await user.type(phoneInput, "1234");
+		expect(
+			screen.queryByText(/teléfono válido con código de área/i),
+		).not.toBeInTheDocument();
+
+		await user.tab();
+		expect(phoneInput).toHaveAttribute("aria-invalid", "true");
+		expect(
+			screen.getByText(/teléfono válido con código de área/i),
+		).toBeInTheDocument();
+
+		await user.clear(phoneInput);
+		await user.type(phoneInput, "+595 981 123456");
+		expect(phoneInput).toHaveAttribute("aria-invalid", "false");
+		expect(
+			screen.queryByText(/teléfono válido con código de área/i),
+		).not.toBeInTheDocument();
+	});
+
+	it("does not leak photos or donation fields when switching marker types", async () => {
+		const user = userEvent.setup();
+		const { props, rerender } = renderSheet({
+			draft: {
+				type: "calle-inundada",
+				position: { lng: -57.71, lat: -25.29 },
+				positionSource: "gps",
+			},
+		});
+		const galleryInput = document.querySelectorAll<HTMLInputElement>(
+			'input[type="file"]',
+		)[1];
+		await user.upload(
+			galleryInput,
+			new File(["jpeg-bytes"], "calle.jpg", { type: "image/jpeg" }),
+		);
+		await screen.findByAltText("Foto agregada al marcador");
+
+		rerender(
+			<MarkerCreateSheet
+				{...props}
+				draft={{
+					type: "punto-de-donaciones",
+					position: { lng: -57.71, lat: -25.29 },
+					positionSource: "gps",
+				}}
+			/>,
+		);
+		await user.type(
+			screen.getByLabelText(/Teléfono de contacto/),
+			"3718 562269",
+		);
+		await user.click(screen.getByLabelText("Medicamentos"));
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+		expect(props.onSave).toHaveBeenLastCalledWith({
+			description: "",
+			photos: [],
+			contactPhone: "+543718562269",
+			donationCategories: ["medicamentos"],
+		});
+
+		rerender(
+			<MarkerCreateSheet
+				{...props}
+				draft={{
+					type: "arbol-caido",
+					position: { lng: -57.71, lat: -25.29 },
+					positionSource: "gps",
+				}}
+			/>,
+		);
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+		expect(props.onSave).toHaveBeenLastCalledWith({
+			description: "",
+			photos: [expect.objectContaining({ type: "image/webp", name: "foto.webp" })],
+		});
 	});
 
 	it("allows saving without writing a description", async () => {
@@ -147,7 +284,10 @@ describe("MarkerCreateSheet", () => {
 			},
 		});
 		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
-		expect(props.onSave).toHaveBeenCalledWith("", []);
+		expect(props.onSave).toHaveBeenCalledWith({
+			description: "",
+			photos: [],
+		});
 	});
 
 	it("does not render location retry controls inside the sheet", () => {
@@ -255,10 +395,10 @@ describe("MarkerCreateSheet", () => {
 		expect(processImageFileMock).toHaveBeenCalledTimes(1);
 
 		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
-		expect(props.onSave).toHaveBeenCalledWith(
-			"",
-			[expect.objectContaining({ type: "image/webp", name: "foto.webp" })],
-		);
+		expect(props.onSave).toHaveBeenCalledWith({
+			description: "",
+			photos: [expect.objectContaining({ type: "image/webp", name: "foto.webp" })],
+		});
 	});
 
 	it("compacts photo thumbnails and photo actions once photos are added", async () => {

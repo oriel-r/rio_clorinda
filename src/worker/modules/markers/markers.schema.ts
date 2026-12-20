@@ -7,6 +7,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { ALLOWED_IMAGE_CONTENT_TYPES } from "../../../shared/media";
 import type {
+	DonationCategory,
 	MarkerModerationStatus,
 	MarkerStatus,
 	MarkerType,
@@ -24,6 +25,10 @@ export const markers = sqliteTable(
 			.default("approved"),
 		moderatedAt: text("moderated_at"),
 		description: text("description"),
+		contactPhone: text("contact_phone"),
+		donationCategories: text("donation_categories", { mode: "json" }).$type<
+			DonationCategory[] | null
+		>(),
 		lng: real("lng").notNull(),
 		lat: real("lat").notNull(),
 		createdAt: text("created_at").notNull(),
