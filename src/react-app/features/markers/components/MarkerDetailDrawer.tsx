@@ -1,7 +1,10 @@
-import { useState } from "react";
-import IconAutorenew from "~icons/material-symbols/autorenew-rounded";
+import { useEffect, useRef, useState } from "react";
 import IconCheckCircle from "~icons/material-symbols/check-circle-rounded";
+import IconClose from "~icons/material-symbols/close-rounded";
 import IconDelete from "~icons/material-symbols/delete-rounded";
+import IconPhotoCamera from "~icons/material-symbols/photo-camera-rounded";
+import IconPhotoLibrary from "~icons/material-symbols/photo-library";
+import IconSchedule from "~icons/material-symbols/schedule-rounded";
 import { Button } from "@/components/ui/button";
 import {
 	Drawer,
@@ -11,18 +14,42 @@ import {
 	DrawerTitle,
 } from "@/components/ui/drawer";
 import { DirectionsButton } from "@/features/map/components/DirectionsButton";
+import { TurnstileWidget } from "@/features/markers/components/TurnstileWidget";
+import {
+	ImageProcessingError,
+	processImageFile,
+} from "@/features/media/process-image";
 import { cn } from "@/lib/utils";
 import { getMarkerTypeMeta } from "@/features/markers/marker-types";
-import type { MarkerResponse, MarkerStatus } from "../../../../shared/markers";
+import type { MarkerResponse } from "../../../../shared/markers";
+
+const TURNSTILE_SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "").trim();
+
+type ResolutionPhotoStatus = "processing" | "ready" | "error";
+
+interface ResolutionPhotoDraft {
+	id: string;
+	file: File | null;
+	previewUrl: string;
+	status: ResolutionPhotoStatus;
+	error: string | null;
+}
 
 export interface MarkerDetailDrawerProps {
 	marker: MarkerResponse | null;
 	onClose: () => void;
 	onDelete: (id: string) => void;
 	isDeleting?: boolean;
-	onStatusChange?: (id: string, status: MarkerStatus) => void;
-	isUpdatingStatus?: boolean;
-	statusError?: string | null;
+	onSubmitResolution?: (id: string, photo: File) => void;
+	isSubmittingResolution?: boolean;
+	resolutionError?: string | null;
+	needsResolutionVerification?: boolean;
+	isVerifyingResolution?: boolean;
+	resolutionVerificationError?: string | null;
+	resolutionTurnstileAttempt?: number;
+	onResolutionHumanToken?: (token: string) => void;
+	onResolutionHumanVerificationFailure?: () => void;
+	onResolutionFlowReset?: () => void;
 	compact?: boolean;
 }
 
@@ -44,32 +71,130 @@ export function MarkerDetailDrawer({
 	onClose,
 	onDelete,
 	isDeleting = false,
-	onStatusChange,
-	isUpdatingStatus = false,
-	statusError = null,
+	onSubmitResolution,
+	isSubmittingResolution = false,
+	resolutionError = null,
+	needsResolutionVerification = false,
+	isVerifyingResolution = false,
+	resolutionVerificationError = null,
+	resolutionTurnstileAttempt = 0,
+	onResolutionHumanToken,
+	onResolutionHumanVerificationFailure,
+	onResolutionFlowReset,
 	compact = false,
 }: MarkerDetailDrawerProps) {
 	const [confirming, setConfirming] = useState(false);
+	const [resolving, setResolving] = useState(false);
+	const [resolutionPhoto, setResolutionPhoto] =
+		useState<ResolutionPhotoDraft | null>(null);
 	const [activeIndex, setActiveIndex] = useState(0);
+	const cameraInputRef = useRef<HTMLInputElement>(null);
+	const galleryInputRef = useRef<HTMLInputElement>(null);
+	const photoAttemptRef = useRef(0);
+
+	const previewUrl = resolutionPhoto?.previewUrl ?? null;
+	useEffect(() => {
+		if (!previewUrl) {
+			return;
+		}
+		return () => {
+			URL.revokeObjectURL(previewUrl);
+		};
+	}, [previewUrl]);
+
+	const clearResolutionPhoto = () => {
+		photoAttemptRef.current += 1;
+		setResolutionPhoto(null);
+	};
 
 	const [prevMarkerId, setPrevMarkerId] = useState(marker?.id ?? null);
-	if (prevMarkerId !== (marker?.id ?? null)) {
+	const [prevMarkerStatus, setPrevMarkerStatus] = useState(
+		marker?.status ?? null,
+	);
+	if (
+		prevMarkerId !== (marker?.id ?? null) ||
+		prevMarkerStatus !== (marker?.status ?? null)
+	) {
+		const idChanged = prevMarkerId !== (marker?.id ?? null);
 		setPrevMarkerId(marker?.id ?? null);
-		setConfirming(false);
-		setActiveIndex(0);
+		setPrevMarkerStatus(marker?.status ?? null);
+		if (idChanged) {
+			setActiveIndex(0);
+		}
+		if (idChanged || marker?.status !== "active") {
+			setConfirming(false);
+			setResolving(false);
+			setResolutionPhoto(null);
+		}
 	}
 
 	const close = () => {
 		setConfirming(false);
+		setResolving(false);
+		clearResolutionPhoto();
+		onResolutionFlowReset?.();
 		onClose();
+	};
+
+	const handleResolutionPhotoFile = async (file: File | undefined) => {
+		if (!file) {
+			return;
+		}
+		const attempt = ++photoAttemptRef.current;
+		const draftId = crypto.randomUUID();
+		const nextPreviewUrl = URL.createObjectURL(file);
+		setResolutionPhoto({
+			id: draftId,
+			file: null,
+			previewUrl: nextPreviewUrl,
+			status: "processing",
+			error: null,
+		});
+		try {
+			const processed = await processImageFile(file);
+			if (photoAttemptRef.current !== attempt) {
+				return;
+			}
+			setResolutionPhoto((current) =>
+				current?.id === draftId
+					? { ...current, file: processed, status: "ready", error: null }
+					: current,
+			);
+		} catch (cause) {
+			if (photoAttemptRef.current !== attempt) {
+				return;
+			}
+			setResolutionPhoto((current) =>
+				current?.id === draftId
+					? {
+							...current,
+							status: "error",
+							error:
+								cause instanceof ImageProcessingError
+									? cause.message
+									: "No se pudo procesar la imagen. Probá con otra foto.",
+						}
+					: current,
+			);
+		}
 	};
 
 	const meta = marker ? getMarkerTypeMeta(marker.type) : null;
 	const Icon = meta?.icon;
 	const description = marker?.description?.trim() ? marker.description : null;
 	const isHazard = meta?.group === "hazard";
-	const showStatusActions = Boolean(onStatusChange) && isHazard;
+	const canSubmitResolution =
+		Boolean(onSubmitResolution) && isHazard && marker?.status === "active";
+	const canDelete = marker?.status === "active";
 	const imageCount = marker?.images.length ?? 0;
+	const photoActionsDisabled =
+		isSubmittingResolution || isVerifyingResolution || needsResolutionVerification;
+	const canSendResolution =
+		resolutionPhoto?.status === "ready" &&
+		resolutionPhoto.file !== null &&
+		!isSubmittingResolution &&
+		!isVerifyingResolution &&
+		!needsResolutionVerification;
 
 	const handleCarouselScroll = (event: React.UIEvent<HTMLUListElement>) => {
 		const list = event.currentTarget;
@@ -83,14 +208,14 @@ export function MarkerDetailDrawer({
 		setActiveIndex(index);
 	};
 
-	const trashButton = marker && meta && (
+	const trashButton = marker && meta && canDelete && (
 		<Button
 			type="button"
 			variant="ghost"
 			size="icon-lg"
 			aria-label="Eliminar"
 			aria-expanded={confirming}
-			disabled={isDeleting || isUpdatingStatus}
+			disabled={isDeleting || isSubmittingResolution || resolving}
 			onClick={() => setConfirming(true)}
 			className={cn(
 				"min-h-11 min-w-11 touch-manipulation rounded-full text-destructive hover:bg-destructive/10 hover:text-destructive",
@@ -200,6 +325,15 @@ export function MarkerDetailDrawer({
 										{meta.groupLabel}
 									</span>
 								)}
+								{marker.status === "pending_review" && (
+									<span className="inline-flex items-center gap-1 rounded-full border border-amber-600/40 bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-950 dark:border-amber-400/40 dark:bg-amber-500/20 dark:text-amber-100">
+										<IconSchedule
+											className="size-3.5 shrink-0"
+											aria-hidden="true"
+										/>
+										En revisión
+									</span>
+								)}
 								{marker.status === "resolved" && (
 									<span className="inline-flex items-center gap-1 rounded-full border border-emerald-600/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-950 dark:border-emerald-400/40 dark:bg-emerald-500/20 dark:text-emerald-100">
 										<IconCheckCircle
@@ -227,14 +361,6 @@ export function MarkerDetailDrawer({
 							</dl>
 						</div>
 						<div className="shrink-0 p-4 pt-3">
-							{statusError && (
-								<p
-									role="alert"
-									className="mb-3 text-sm text-destructive"
-								>
-									{statusError}
-								</p>
-							)}
 							{confirming ? (
 								<div className="flex flex-wrap items-center gap-2">
 									<p className="w-full text-sm font-medium">
@@ -259,60 +385,218 @@ export function MarkerDetailDrawer({
 										Cancelar
 									</Button>
 								</div>
+							) : resolving && canSubmitResolution ? (
+								<div className="flex flex-col gap-3">
+									<p className="text-sm font-medium">
+										Subí una foto para confirmar que se solucionó. El punto quedará en revisión.
+									</p>
+									<input
+										ref={cameraInputRef}
+										type="file"
+										accept="image/*"
+										capture="environment"
+										disabled={photoActionsDisabled}
+										className="sr-only"
+										tabIndex={-1}
+										aria-hidden="true"
+										onChange={(event) => {
+											const file = event.target.files?.[0];
+											event.target.value = "";
+											void handleResolutionPhotoFile(file);
+										}}
+									/>
+									<input
+										ref={galleryInputRef}
+										type="file"
+										accept="image/*"
+										disabled={photoActionsDisabled}
+										className="sr-only"
+										tabIndex={-1}
+										aria-hidden="true"
+										onChange={(event) => {
+											const file = event.target.files?.[0];
+											event.target.value = "";
+											void handleResolutionPhotoFile(file);
+										}}
+									/>
+									{resolutionPhoto ? (
+										<div className="flex items-center gap-3">
+											<div className="relative shrink-0">
+												<img
+													src={resolutionPhoto.previewUrl}
+													alt="Foto de solución"
+													className={cn(
+														"size-16 rounded-xl object-cover",
+														resolutionPhoto.status === "error" &&
+															"ring-2 ring-destructive",
+													)}
+												/>
+												<Button
+													type="button"
+													variant="outline"
+													size="icon"
+													aria-label="Quitar foto"
+													disabled={photoActionsDisabled}
+													onClick={clearResolutionPhoto}
+													className="absolute -top-1.5 -right-1.5 size-6 touch-manipulation rounded-full bg-background/95 shadow-sm after:absolute after:-inset-2.5 after:rounded-full"
+												>
+													<IconClose className="size-3.5" aria-hidden="true" />
+												</Button>
+											</div>
+											<div className="min-w-0 flex-1 text-xs">
+												{resolutionPhoto.status === "processing" && (
+													<p role="status" className="text-muted-foreground">
+														Procesando…
+													</p>
+												)}
+												{resolutionPhoto.status === "ready" && (
+													<p className="text-muted-foreground">
+														Foto lista para enviar.
+													</p>
+												)}
+												{resolutionPhoto.status === "error" &&
+													resolutionPhoto.error && (
+														<p role="alert" className="text-destructive">
+															{resolutionPhoto.error}
+														</p>
+													)}
+											</div>
+										</div>
+									) : (
+										<div className="grid grid-cols-2 gap-2">
+											<Button
+												type="button"
+												onClick={() => cameraInputRef.current?.click()}
+												disabled={photoActionsDisabled}
+												className="min-h-11 touch-manipulation gap-1.5"
+											>
+												<IconPhotoCamera
+													className="size-5 shrink-0"
+													aria-hidden="true"
+												/>
+												Tomar foto
+											</Button>
+											<Button
+												type="button"
+												variant="outline"
+												onClick={() => galleryInputRef.current?.click()}
+												disabled={photoActionsDisabled}
+												className="min-h-11 touch-manipulation gap-1.5"
+											>
+												<IconPhotoLibrary
+													className="size-5 shrink-0"
+													aria-hidden="true"
+												/>
+												Elegir de la galería
+											</Button>
+										</div>
+									)}
+									{needsResolutionVerification && (
+										<div>
+											<p className="text-sm text-muted-foreground">
+												Verificá que sos una persona para continuar.
+											</p>
+											<div className="mt-2">
+												<TurnstileWidget
+													siteKey={TURNSTILE_SITE_KEY}
+													attemptKey={resolutionTurnstileAttempt}
+													onToken={(token) => onResolutionHumanToken?.(token)}
+													onFailure={() =>
+														onResolutionHumanVerificationFailure?.()
+													}
+												/>
+											</div>
+											{isVerifyingResolution && (
+												<p
+													role="status"
+													className="mt-1 text-xs text-muted-foreground"
+												>
+													Verificando…
+												</p>
+											)}
+											{resolutionVerificationError && (
+												<p role="alert" className="mt-1 text-sm text-destructive">
+													{resolutionVerificationError}
+												</p>
+											)}
+										</div>
+									)}
+									{resolutionError && (
+										<p role="alert" className="text-sm text-destructive">
+											{resolutionError}
+										</p>
+									)}
+									<div className="flex gap-2">
+										<Button
+											type="button"
+											variant="outline"
+											disabled={isSubmittingResolution}
+											onClick={() => {
+												setResolving(false);
+												clearResolutionPhoto();
+												onResolutionFlowReset?.();
+											}}
+											className="min-h-11 flex-1 touch-manipulation"
+										>
+											Cancelar
+										</Button>
+										<Button
+											type="button"
+											disabled={!canSendResolution}
+											onClick={() => {
+												if (resolutionPhoto?.file) {
+													onSubmitResolution?.(marker.id, resolutionPhoto.file);
+												}
+											}}
+											className="min-h-11 flex-[2] touch-manipulation"
+										>
+											<IconCheckCircle
+												className="size-5 shrink-0"
+												aria-hidden="true"
+											/>
+											{isVerifyingResolution
+												? "Verificando…"
+												: isSubmittingResolution
+													? "Enviando…"
+													: needsResolutionVerification
+														? "Verificá para continuar"
+														: "Enviar a revisión"}
+										</Button>
+									</div>
+								</div>
 							) : (
 								<div className="flex flex-col gap-2">
 									<DirectionsButton
 										destination={{ lat: marker.lat, lng: marker.lng }}
 										destinationLabel={meta.label}
 									/>
-									{showStatusActions && (
-										<div
-											role="group"
-											aria-label="Estado del punto"
-											className="flex flex-1 gap-1 rounded-xl bg-muted p-1"
+									{canSubmitResolution && (
+										<Button
+											type="button"
+											variant="outline"
+											onClick={() => {
+												setResolving(true);
+												onResolutionFlowReset?.();
+											}}
+											className="min-h-11 w-full touch-manipulation gap-2"
 										>
-											<Button
-												type="button"
-												variant="ghost"
-												aria-pressed={marker.status === "active"}
-												disabled={isUpdatingStatus}
-												onClick={() =>
-													onStatusChange?.(marker.id, "active")
-												}
-												className={cn(
-													"min-h-11 flex-1 touch-manipulation rounded-lg text-sm",
-													marker.status === "active"
-														? "bg-amber-500/20 text-amber-950 shadow-sm hover:bg-amber-500/20 dark:bg-amber-400/25 dark:text-amber-100 dark:hover:bg-amber-400/25"
-														: "text-muted-foreground hover:text-foreground",
-												)}
-											>
-												<IconAutorenew
-													className="size-5 shrink-0"
-													aria-hidden="true"
-												/>
-												Sigue igual
-											</Button>
-											<Button
-												type="button"
-												variant="ghost"
-												aria-pressed={marker.status === "resolved"}
-												disabled={isUpdatingStatus}
-												onClick={() =>
-													onStatusChange?.(marker.id, "resolved")
-												}
-												className={cn(
-													"min-h-11 flex-1 touch-manipulation rounded-lg text-sm",
-													marker.status === "resolved"
-														? "bg-emerald-600 text-white shadow-sm hover:bg-emerald-600 dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-500"
-														: "text-muted-foreground hover:text-foreground",
-												)}
-											>
-												<IconCheckCircle
-													className="size-5 shrink-0"
-													aria-hidden="true"
-												/>
-												Se solucionó
-											</Button>
+											<IconCheckCircle
+												className="size-5 shrink-0 text-emerald-600 dark:text-emerald-400"
+												aria-hidden="true"
+											/>
+											Marcar como solucionado
+										</Button>
+									)}
+									{isHazard && marker.status === "pending_review" && (
+										<div
+											role="status"
+											className="flex items-center gap-2 rounded-xl border border-amber-600/30 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-950 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-100"
+										>
+											<IconSchedule
+												className="size-4 shrink-0"
+												aria-hidden="true"
+											/>
+											<span>Se envió una foto de solución · En revisión</span>
 										</div>
 									)}
 								</div>

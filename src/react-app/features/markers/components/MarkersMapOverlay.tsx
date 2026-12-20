@@ -26,7 +26,7 @@ import {
 	useHumanVerification,
 	useMarkers,
 	useMoveMarker,
-	useUpdateMarkerStatus,
+	useSubmitMarkerResolution,
 } from "@/features/markers/use-markers";
 import {
 	getCurrentUserMarkerPosition,
@@ -69,7 +69,14 @@ export function MarkersMapOverlay() {
 	} | null>(null);
 	const moveMutation = useMoveMarker();
 	const deleteMutation = useDeleteMarker();
-	const statusMutation = useUpdateMarkerStatus();
+	const resolutionMutation = useSubmitMarkerResolution();
+	const [needsResolutionVerification, setNeedsResolutionVerification] =
+		useState(false);
+	const [resolutionVerificationError, setResolutionVerificationError] =
+		useState<string | null>(null);
+	const [resolutionTurnstileAttempt, setResolutionTurnstileAttempt] =
+		useState(0);
+	const pendingResolutionRef = useRef<{ id: string; photo: File } | null>(null);
 	const isCompact = useIsCompactViewport();
 	const isPlacing = useMarkerPlacementStore((state) => state.isPlacing);
 	const draft = useMarkerPlacementStore((state) => state.draft);
@@ -511,6 +518,63 @@ export function MarkersMapOverlay() {
 		moveMutation,
 	]);
 
+	const handleSubmitResolution = useCallback(
+		(id: string, photo: File) => {
+			pendingResolutionRef.current = { id, photo };
+			resolutionMutation.mutate(
+				{ id, photo },
+				{
+					onSuccess: () => {
+						pendingResolutionRef.current = null;
+						setNeedsResolutionVerification(false);
+						setResolutionVerificationError(null);
+						setResolutionTurnstileAttempt(0);
+					},
+					onError: (error) => {
+						if (error instanceof CaptchaRequiredError) {
+							setNeedsResolutionVerification(true);
+							setResolutionVerificationError(null);
+						}
+					},
+				},
+			);
+		},
+		[resolutionMutation],
+	);
+
+	const handleResolutionHumanToken = useCallback(
+		(token: string) => {
+			const pending = pendingResolutionRef.current;
+			humanVerificationMutation.mutate(token, {
+				onSuccess: () => {
+					setNeedsResolutionVerification(false);
+					setResolutionVerificationError(null);
+					setResolutionTurnstileAttempt(0);
+					if (pending) {
+						handleSubmitResolution(pending.id, pending.photo);
+					}
+				},
+				onError: (error) => {
+					setResolutionVerificationError(
+						error instanceof Error
+							? error.message
+							: "No pudimos verificar que sos una persona. Probá de nuevo.",
+					);
+					setResolutionTurnstileAttempt((attempt) => attempt + 1);
+				},
+			});
+		},
+		[handleSubmitResolution, humanVerificationMutation],
+	);
+
+	const handleResolutionFlowReset = useCallback(() => {
+		pendingResolutionRef.current = null;
+		setNeedsResolutionVerification(false);
+		setResolutionVerificationError(null);
+		setResolutionTurnstileAttempt(0);
+		resolutionMutation.reset();
+	}, [resolutionMutation]);
+
 	const handleClose = useCallback(
 		() => setSelectedFeature(null),
 		[setSelectedFeature],
@@ -604,13 +668,23 @@ export function MarkersMapOverlay() {
 				onClose={handleClose}
 				onDelete={(id) => deleteMutation.mutate(id)}
 				isDeleting={deleteMutation.isPending}
-				onStatusChange={(id, status) =>
-					statusMutation.mutate({ id, status })
+				onSubmitResolution={handleSubmitResolution}
+				isSubmittingResolution={resolutionMutation.isPending}
+				resolutionError={
+					resolutionMutation.isError &&
+					!(resolutionMutation.error instanceof CaptchaRequiredError)
+						? resolutionMutation.error.message
+						: null
 				}
-				isUpdatingStatus={statusMutation.isPending}
-				statusError={
-					statusMutation.isError ? statusMutation.error.message : null
+				needsResolutionVerification={needsResolutionVerification}
+				isVerifyingResolution={humanVerificationMutation.isPending}
+				resolutionVerificationError={resolutionVerificationError}
+				resolutionTurnstileAttempt={resolutionTurnstileAttempt}
+				onResolutionHumanToken={handleResolutionHumanToken}
+				onResolutionHumanVerificationFailure={() =>
+					setResolutionVerificationError(null)
 				}
+				onResolutionFlowReset={handleResolutionFlowReset}
 				compact={isCompact}
 			/>
 		</>

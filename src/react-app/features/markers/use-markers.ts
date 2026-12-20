@@ -12,7 +12,7 @@ import {
 	moveMarker,
 	preflightMarker,
 	requestPresignedUploads,
-	updateMarkerStatus,
+	submitMarkerResolution,
 	uploadImageToR2,
 	verifyHuman,
 } from "@/lib/api";
@@ -22,7 +22,6 @@ import type {
 	CreateMarkerBody,
 	MarkerListResponse,
 	MarkerPosition,
-	MarkerStatus,
 } from "../../../shared/markers";
 
 export const MARKERS_QUERY_KEY = ["markers"] as const;
@@ -269,32 +268,47 @@ export function useMoveMarker() {
 	});
 }
 
-export function useUpdateMarkerStatus() {
+export function useSubmitMarkerResolution() {
 	const queryClient = useQueryClient();
 	return useMutation({
-		mutationFn: ({ id, status }: { id: string; status: MarkerStatus }) =>
-			updateMarkerStatus(id, status).catch((error: unknown) => {
+		mutationFn: async ({ id, photo }: { id: string; photo: File }) => {
+			if (!isAllowedContentType(photo.type)) {
+				throw new Error("La foto debe estar procesada como WebP o JPEG");
+			}
+			let upload;
+			try {
+				const response = await requestPresignedUploads([
+					{ contentType: photo.type, sizeBytes: photo.size },
+				]);
+				upload = response.uploads[0];
+			} catch (error) {
 				throw mapMarkersApiError(error);
-			}),
-		onMutate: async ({ id, status }) => {
-			await queryClient.cancelQueries({ queryKey: MARKERS_QUERY_KEY });
-			const previous =
-				queryClient.getQueryData<MarkerListResponse>(MARKERS_QUERY_KEY);
+			}
+			if (!upload) {
+				throw new Error("No se pudo preparar la subida de la foto.");
+			}
+			await uploadImageToR2(upload, photo);
+			try {
+				return await submitMarkerResolution(id, {
+					image: {
+						key: upload.key,
+						contentType: upload.contentType,
+					},
+				});
+			} catch (error) {
+				throw mapMarkersApiError(error);
+			}
+		},
+		onSuccess: (updated) => {
 			queryClient.setQueryData<MarkerListResponse>(
 				MARKERS_QUERY_KEY,
 				(current) => ({
 					markers: (current?.markers ?? []).map((marker) =>
-						marker.id === id ? { ...marker, status } : marker,
+						marker.id === updated.id ? updated : marker,
 					),
 					pendingModerationCount: current?.pendingModerationCount ?? 0,
 				}),
 			);
-			return { previous };
-		},
-		onError: (_error, _variables, context) => {
-			queryClient.setQueryData(MARKERS_QUERY_KEY, context?.previous);
-		},
-		onSettled: () => {
 			void queryClient.invalidateQueries({ queryKey: MARKERS_QUERY_KEY });
 		},
 	});
