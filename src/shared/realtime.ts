@@ -10,6 +10,7 @@ export const realtimeResourceSchema = z.enum([
 	"markers",
 	"pumping-stations",
 	"hydrometry",
+	"weather",
 ]);
 
 export type RealtimeResource = z.infer<typeof realtimeResourceSchema>;
