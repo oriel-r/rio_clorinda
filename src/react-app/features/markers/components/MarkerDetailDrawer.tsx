@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import IconCheckCircle from "~icons/material-symbols/check-circle-rounded";
 import IconClose from "~icons/material-symbols/close-rounded";
 import IconDelete from "~icons/material-symbols/delete-rounded";
+import IconPhoneInTalk from "~icons/material-symbols/phone-in-talk-rounded";
 import IconPhotoCamera from "~icons/material-symbols/photo-camera-rounded";
 import IconPhotoLibrary from "~icons/material-symbols/photo-library";
 import IconSchedule from "~icons/material-symbols/schedule-rounded";
+import IconWhatsApp from "~icons/simple-icons/whatsapp";
 import { Button } from "@/components/ui/button";
 import {
 	Drawer,
@@ -20,8 +22,14 @@ import {
 	processImageFile,
 } from "@/features/media/process-image";
 import { cn } from "@/lib/utils";
-import { getMarkerTypeMeta } from "@/features/markers/marker-types";
-import type { MarkerResponse } from "../../../../shared/markers";
+import {
+	getDonationCategoryLabel,
+	getMarkerTypeMeta,
+} from "@/features/markers/marker-types";
+import {
+	buildMarkerPhoneLinks,
+	type MarkerResponse,
+} from "../../../../shared/markers";
 
 const TURNSTILE_SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "").trim();
 
@@ -182,6 +190,8 @@ export function MarkerDetailDrawer({
 	const meta = marker ? getMarkerTypeMeta(marker.type) : null;
 	const Icon = meta?.icon;
 	const description = marker?.description?.trim() ? marker.description : null;
+	const donationCategories = marker?.donationCategories ?? [];
+	const phoneLinks = buildMarkerPhoneLinks(marker?.contactPhone ?? null);
 	const isHazard = meta?.group === "hazard";
 	const canSubmitResolution =
 		Boolean(onSubmitResolution) && isHazard && marker?.status === "active";
@@ -345,10 +355,69 @@ export function MarkerDetailDrawer({
 								)}
 								{imageCount === 0 && trashButton}
 							</div>
+							{donationCategories.length > 0 && (
+								<div
+									data-testid="marker-donation-categories"
+									className="mt-3"
+								>
+									<p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+										Qué se recibe
+									</p>
+									<ul className="mt-1.5 flex flex-wrap gap-1.5">
+										{donationCategories.map((category) => (
+											<li
+												key={category}
+												className="inline-flex items-center rounded-full border border-emerald-600/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-950 dark:border-emerald-400/40 dark:bg-emerald-500/20 dark:text-emerald-100"
+											>
+												{getDonationCategoryLabel(category)}
+											</li>
+										))}
+									</ul>
+								</div>
+							)}
 							{description && (
 								<p data-testid="marker-description" className="mt-3 text-sm">
 									{description}
 								</p>
+							)}
+							{phoneLinks && (
+								<div
+									data-testid="marker-contact-phone"
+									className="mt-3 rounded-2xl bg-surface-tint p-3"
+								>
+									<p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+										Teléfono de contacto
+									</p>
+									<p className="mt-0.5 text-base font-bold text-foreground tabular-nums">
+										{phoneLinks.display}
+									</p>
+									<div className="mt-2 grid grid-cols-2 gap-2">
+										<a
+											href={phoneLinks.telHref}
+											aria-label={`Llamar al ${phoneLinks.display}`}
+											className="inline-flex min-h-11 touch-manipulation items-center justify-center gap-2 rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 active:bg-primary/80 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+										>
+											<IconPhoneInTalk
+												className="size-5 shrink-0"
+												aria-hidden="true"
+											/>
+											Llamar
+										</a>
+										<a
+											href={phoneLinks.whatsappHref}
+											target="_blank"
+											rel="noreferrer noopener"
+											aria-label={`Escribir por WhatsApp al ${phoneLinks.display}`}
+											className="inline-flex min-h-11 touch-manipulation items-center justify-center gap-2 rounded-xl bg-emerald-700 px-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 active:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+										>
+											<IconWhatsApp
+												className="size-5 shrink-0"
+												aria-hidden="true"
+											/>
+											WhatsApp
+										</a>
+									</div>
+								</div>
 							)}
 							<p className="mt-2 text-xs text-muted-foreground">
 								Agregado el {formatMarkerDate(marker.createdAt)}

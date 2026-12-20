@@ -32,7 +32,10 @@ import {
 	getCurrentUserMarkerPosition,
 	UserLocationError,
 } from "@/features/markers/user-location";
-import { MarkerCreateSheet } from "@/features/markers/components/MarkerCreateSheet";
+import {
+	MarkerCreateSheet,
+	type MarkerCreateSubmission,
+} from "@/features/markers/components/MarkerCreateSheet";
 import { MarkerDetailDrawer } from "@/features/markers/components/MarkerDetailDrawer";
 import { useMarkerPlacementStore } from "@/features/markers/marker-placement.store";
 import { useIsCompactViewport } from "@/lib/use-media-query";
@@ -63,10 +66,7 @@ export function MarkersMapOverlay() {
 		string | null
 	>(null);
 	const saveAttemptNoticeIdRef = useRef(0);
-	const pendingSaveRef = useRef<{
-		description: string;
-		photos: File[];
-	} | null>(null);
+	const pendingSaveRef = useRef<MarkerCreateSubmission | null>(null);
 	const moveMutation = useMoveMarker();
 	const deleteMutation = useDeleteMarker();
 	const resolutionMutation = useSubmitMarkerResolution();
@@ -161,6 +161,8 @@ export function MarkersMapOverlay() {
 				status: "active",
 				moderationStatus: "approved",
 				description: null,
+				contactPhone: null,
+				donationCategories: [],
 				lng: draft.position.lng,
 				lat: draft.position.lat,
 				createdAt: EPOCH_ISO,
@@ -326,8 +328,7 @@ export function MarkersMapOverlay() {
 
 	const handleSave = useCallback(
 		(
-			descriptionText: string,
-			photos: File[],
+			submission: MarkerCreateSubmission,
 			options: { humanVerified?: boolean } = {},
 		) => {
 			if (!draft?.type) {
@@ -342,15 +343,17 @@ export function MarkersMapOverlay() {
 				return;
 			}
 			const position = draft.position;
-			const description = descriptionText.trim();
-			pendingSaveRef.current = { description: descriptionText, photos };
+			const description = submission.description.trim();
+			pendingSaveRef.current = submission;
 			createMutation.mutate(
 				{
 					lng: position.lng,
 					lat: position.lat,
 					type: draft.type,
 					description: description ? description : undefined,
-					photos,
+					contactPhone: submission.contactPhone,
+					donationCategories: submission.donationCategories,
+					photos: submission.photos,
 					humanVerified: options.humanVerified,
 				},
 				{
@@ -404,7 +407,7 @@ export function MarkersMapOverlay() {
 					setHumanVerificationError(null);
 					setTurnstileAttempt(0);
 					if (pending) {
-						handleSave(pending.description, pending.photos, {
+						handleSave(pending, {
 							humanVerified: true,
 						});
 					}
@@ -659,7 +662,7 @@ export function MarkersMapOverlay() {
 				onSelectType={handleSelectType}
 				onBackToTypePicker={handleBackToTypePicker}
 				onCancel={handleCancelPlacing}
-				onSave={(description, photos) => handleSave(description, photos)}
+				onSave={(submission) => handleSave(submission)}
 				onHumanToken={handleHumanToken}
 				onHumanVerificationFailure={() => setHumanVerificationError(null)}
 			/>

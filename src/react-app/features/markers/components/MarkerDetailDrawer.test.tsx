@@ -31,6 +31,8 @@ const marker: MarkerResponse = {
 	status: "active",
 	moderationStatus: "approved",
 	description: "Agua hasta la vereda, no pasan autos",
+	contactPhone: null,
+	donationCategories: [],
 	lng: -57.7,
 	lat: -25.28,
 	createdAt: "2026-12-14T00:00:00.000Z",
@@ -280,6 +282,52 @@ describe("MarkerDetailDrawer", () => {
 		expect(
 			screen.queryByRole("button", { name: "Marcar como solucionado" }),
 		).not.toBeInTheDocument();
+		expect(
+			screen.queryByTestId("marker-donation-categories"),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByTestId("marker-contact-phone"),
+		).not.toBeInTheDocument();
+	});
+
+	it("shows donation categories and Call / WhatsApp links for donation points", () => {
+		render(
+			<MarkerDetailDrawer
+				marker={{
+					...marker,
+					type: "punto-de-donaciones",
+					description: "Lunes a viernes de 9 a 18",
+					contactPhone: "+5493718562269",
+					donationCategories: ["alimentos", "agua-potable", "otros"],
+				}}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+			/>,
+		);
+
+		const categories = screen.getByTestId("marker-donation-categories");
+		expect(categories).toHaveTextContent("Qué se recibe");
+		expect(categories).toHaveTextContent("Alimentos");
+		expect(categories).toHaveTextContent("Agua potable");
+		expect(categories).toHaveTextContent("Otros");
+
+		const phoneCard = screen.getByTestId("marker-contact-phone");
+		expect(phoneCard).toHaveTextContent("+54 9 3718 562269");
+
+		const callLink = screen.getByRole("link", {
+			name: "Llamar al +54 9 3718 562269",
+		});
+		expect(callLink).toHaveAttribute("href", "tel:+5493718562269");
+
+		const whatsappLink = screen.getByRole("link", {
+			name: "Escribir por WhatsApp al +54 9 3718 562269",
+		});
+		expect(whatsappLink).toHaveAttribute(
+			"href",
+			"https://wa.me/5493718562269",
+		);
+		expect(whatsappLink).toHaveAttribute("target", "_blank");
+		expect(whatsappLink).toHaveAttribute("rel", "noreferrer noopener");
 	});
 
 	it("shows resolution errors and Turnstile verification inside the resolution flow", async () => {

@@ -218,6 +218,8 @@ beforeEach(() => {
 		status: "active",
 		moderationStatus: "approved",
 		description: input.description ?? null,
+		contactPhone: input.contactPhone ?? null,
+		donationCategories: input.donationCategories ?? [],
 		lng: input.lng,
 		lat: input.lat,
 		createdAt: "2026-12-14T00:00:00.000Z",
@@ -230,6 +232,8 @@ beforeEach(() => {
 		status: "active",
 		moderationStatus: "approved",
 		description: null,
+		contactPhone: null,
+		donationCategories: [],
 		lng: position.lng,
 		lat: position.lat,
 		createdAt: "2026-12-14T00:00:00.000Z",
@@ -247,6 +251,8 @@ beforeEach(() => {
 		status: "pending_review",
 		moderationStatus: "approved",
 		description: null,
+		contactPhone: null,
+		donationCategories: [],
 		lng: -57.7,
 		lat: -25.28,
 		createdAt: "2026-12-14T00:00:00.000Z",
@@ -422,6 +428,8 @@ describe("MarkersMapOverlay typed draft creation", () => {
 			status: "active",
 			moderationStatus: "pending",
 			description: null,
+			contactPhone: null,
+			donationCategories: [],
 			lng: USER_POSITION.lng,
 			lat: USER_POSITION.lat,
 			createdAt: "2026-12-14T00:00:00.000Z",
@@ -455,6 +463,11 @@ describe("MarkersMapOverlay typed draft creation", () => {
 				screen.getByRole("button", { name: "Guardar punto" }),
 			).toBeEnabled();
 		});
+		await user.type(
+			screen.getByLabelText(/Teléfono de contacto/),
+			"3718 562269",
+		);
+		await user.click(screen.getByLabelText("Alimentos"));
 		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
 
 		await waitFor(() => {
@@ -462,6 +475,8 @@ describe("MarkersMapOverlay typed draft creation", () => {
 				...USER_POSITION,
 				type: "punto-de-donaciones",
 				description: undefined,
+				contactPhone: "+543718562269",
+				donationCategories: ["alimentos"],
 			});
 		});
 	});
@@ -613,6 +628,8 @@ describe("MarkersMapOverlay typed draft creation", () => {
 				status: "active",
 				moderationStatus: "approved",
 				description: input.description ?? null,
+				contactPhone: input.contactPhone ?? null,
+				donationCategories: input.donationCategories ?? [],
 				lng: input.lng,
 				lat: input.lat,
 				createdAt: "2026-12-14T00:00:00.000Z",
@@ -715,6 +732,8 @@ describe("MarkersMapOverlay typed draft creation", () => {
 					status: "active",
 					moderationStatus: "approved",
 					description: null,
+					contactPhone: null,
+					donationCategories: [],
 					lng: -57.7,
 					lat: -25.28,
 					createdAt: "2026-12-14T00:00:00.000Z",
@@ -727,6 +746,8 @@ describe("MarkersMapOverlay typed draft creation", () => {
 					status: "active",
 					moderationStatus: "approved",
 					description: null,
+					contactPhone: null,
+					donationCategories: [],
 					lng: -57.72,
 					lat: -25.3,
 					createdAt: "2026-12-14T00:00:00.000Z",
@@ -772,6 +793,8 @@ describe("MarkersMapOverlay typed draft creation", () => {
 					status: "active",
 					moderationStatus: "approved",
 					description: null,
+					contactPhone: null,
+					donationCategories: [],
 					lng: -57.7,
 					lat: -25.28,
 					createdAt: "2026-12-14T00:00:00.000Z",
@@ -961,6 +984,43 @@ describe("MarkersMapOverlay human verification and write limits", () => {
 		expect(createMarker).not.toHaveBeenCalled();
 		expect(useMarkerPlacementStore.getState().isPlacing).toBe(true);
 	});
+
+	it("preserves donation phone and categories across a Turnstile retry", async () => {
+		mockGeolocationSuccess(USER_POSITION);
+		vi.mocked(preflightMarker).mockResolvedValueOnce({ action: "captcha" });
+		renderOverlay();
+		const user = await startPlacingAndPickType(/Punto de donaciones/);
+
+		await waitFor(() => {
+			expect(useMarkerPlacementStore.getState().draft?.position).toEqual(
+				USER_POSITION,
+			);
+		});
+
+		await user.type(
+			screen.getByLabelText(/Teléfono de contacto/),
+			"03718 15-562269",
+		);
+		await user.click(screen.getByLabelText("Alimentos"));
+		await user.click(screen.getByLabelText("Ropa y calzado"));
+		await user.click(screen.getByRole("button", { name: "Guardar punto" }));
+
+		await user.click(
+			await screen.findByRole("button", { name: "Resolver verificación" }),
+		);
+
+		await waitFor(() => {
+			expect(createMarker).toHaveBeenCalledWith({
+				lng: USER_POSITION.lng,
+				lat: USER_POSITION.lat,
+				type: "punto-de-donaciones",
+				description: undefined,
+				contactPhone: "+5493718562269",
+				donationCategories: ["alimentos", "ropa-y-calzado"],
+				images: undefined,
+			});
+		});
+	});
 });
 
 describe("MarkersMapOverlay resolution review flow", () => {
@@ -971,6 +1031,8 @@ describe("MarkersMapOverlay resolution review flow", () => {
 			status: "active" as const,
 			moderationStatus: "approved" as const,
 			description: null,
+			contactPhone: null,
+			donationCategories: [],
 			lng: -57.7,
 			lat: -25.28,
 			createdAt: "2026-12-14T00:00:00.000Z",
@@ -1044,6 +1106,8 @@ describe("MarkersMapOverlay resolution review flow", () => {
 			status: "active" as const,
 			moderationStatus: "approved" as const,
 			description: null,
+			contactPhone: null,
+			donationCategories: [],
 			lng: -57.7,
 			lat: -25.28,
 			createdAt: "2026-12-14T00:00:00.000Z",

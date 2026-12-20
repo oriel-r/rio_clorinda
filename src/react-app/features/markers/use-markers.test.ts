@@ -43,6 +43,8 @@ const CREATED = {
 	status: "active" as const,
 	moderationStatus: "approved" as const,
 	description: null,
+	contactPhone: null,
+	donationCategories: [],
 	lng: -57.71,
 	lat: -25.29,
 	createdAt: "2026-12-14T00:00:00.000Z",
