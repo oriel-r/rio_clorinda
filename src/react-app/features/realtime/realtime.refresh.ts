@@ -3,8 +3,10 @@ import type { RealtimeResource } from "../../../shared/realtime";
 import { HYDROMETRY_SNAPSHOT_QUERY_KEY } from "@/features/hydrometry/use-hydrometry-snapshot";
 import { MARKERS_QUERY_KEY } from "@/features/markers/use-markers";
 import { PUMPING_STATIONS_QUERY_KEY } from "@/features/pumping-stations/use-pumping-stations";
+import { WEATHER_SNAPSHOT_QUERY_KEY } from "@/features/weather/use-weather-snapshot";
 import {
 	getHydrometrySnapshot,
+	getWeatherSnapshot,
 	listMarkers,
 	listPumpingStationHistory,
 	listPumpingStations,
@@ -16,6 +18,7 @@ export const REALTIME_RESOURCES = [
 	"markers",
 	"pumping-stations",
 	"hydrometry",
+	"weather",
 ] as const satisfies readonly RealtimeResource[];
 
 const READ_OPTIONS = { bypassServiceWorkerCache: true } as const;
@@ -90,6 +93,13 @@ export async function refreshRealtimeResource(
 				queryClient,
 				HYDROMETRY_SNAPSHOT_QUERY_KEY,
 				(signal) => getHydrometrySnapshot(signal, READ_OPTIONS),
+			);
+			return;
+		case "weather":
+			await refreshActiveQuery(
+				queryClient,
+				WEATHER_SNAPSHOT_QUERY_KEY,
+				(signal) => getWeatherSnapshot(signal, READ_OPTIONS),
 			);
 	}
 }
