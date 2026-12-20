@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/popover";
 import { FontSizeSettingsPanel } from "@/components/layout/FontSizeSettingsPanel";
 import { ThemeSettingsPanel } from "@/components/layout/ThemeSettingsPanel";
+import { NotificationsSettingsPanel } from "@/features/notifications";
 import { PWAInstallSettingsPanel } from "@/features/pwa";
 
 export function SettingsPopover() {
@@ -33,6 +34,7 @@ export function SettingsPopover() {
 					</PopoverTitle>
 					<ThemeSettingsPanel />
 					<FontSizeSettingsPanel />
+					<NotificationsSettingsPanel />
 					<PWAInstallSettingsPanel />
 				</div>
 			</PopoverContent>

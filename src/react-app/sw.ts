@@ -12,6 +12,14 @@ import {
 	NetworkOnly,
 } from "workbox-strategies";
 import {
+	handleNotificationClickEvent,
+	handlePushEvent,
+	type MinimalClientsLike,
+	type MinimalNotificationClickEvent,
+	type MinimalPushEvent,
+	type MinimalRegistrationLike,
+} from "./features/notifications/sw-push";
+import {
 	isCacheableAssetResponse,
 	isRealtimeForcedNetworkRequest,
 } from "./features/pwa/pwa-runtime-caching";
@@ -56,6 +64,22 @@ self.addEventListener("activate", (event) => {
 		event as Event & { waitUntil: (promise: Promise<unknown>) => void }
 	).waitUntil(
 		Promise.all(LEGACY_CACHES.map((cacheName) => caches.delete(cacheName))),
+	);
+});
+
+self.addEventListener("push", (event) => {
+	const registration = (
+		self as unknown as { registration: MinimalRegistrationLike }
+	).registration;
+	handlePushEvent(event as unknown as MinimalPushEvent, registration);
+});
+
+self.addEventListener("notificationclick", (event) => {
+	const clients = (self as unknown as { clients: MinimalClientsLike }).clients;
+	handleNotificationClickEvent(
+		event as unknown as MinimalNotificationClickEvent,
+		clients,
+		self.location.origin,
 	);
 });
 
