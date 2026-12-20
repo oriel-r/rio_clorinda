@@ -112,6 +112,7 @@ describe("worker realtime publishers", () => {
 		expect(published.map((message) => message.resource).sort()).toEqual([
 			"hydrometry",
 			"markers",
+			"weather",
 		]);
 	});
 

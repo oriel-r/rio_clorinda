@@ -6,6 +6,7 @@ import type { PumpingStationsModule } from "../../modules/pumping-stations/pumpi
 import type { EvacuationCentersModule } from "../../modules/evacuation-centers/evacuation-centers.module";
 import type { RealtimeModule } from "../../modules/realtime/realtime.module";
 import type { SystemModule } from "../../modules/system/system.module";
+import type { WeatherModule } from "../../modules/weather/weather.module";
 
 export interface MediaBindings {
 	R2_ACCESS_KEY_ID?: string;
@@ -46,6 +47,7 @@ export interface AppServices {
 	readonly evacuationCenters: EvacuationCentersModule;
 	readonly media: MediaModule;
 	readonly realtime: RealtimeModule;
+	readonly weather: WeatherModule;
 }
 
 export type AppEnv = {
