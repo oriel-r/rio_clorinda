@@ -71,6 +71,10 @@
 			{
 				"binding": "IMAGE_MODERATION_QUEUE",
 				"queue": "rio-clorinda-image-moderation"
+			},
+			{
+				"binding": "PUSH_NOTIFICATIONS_QUEUE",
+				"queue": "rio-clorinda-push-notifications"
 			}
 		],
 		"consumers": [
@@ -81,6 +85,14 @@
 				"max_retries": 5,
 				"max_concurrency": 2,
 				"dead_letter_queue": "rio-clorinda-image-moderation-dlq"
+			},
+			{
+				"queue": "rio-clorinda-push-notifications",
+				"max_batch_size": 5,
+				"max_batch_timeout": 5,
+				"max_retries": 4,
+				"max_concurrency": 4,
+				"dead_letter_queue": "rio-clorinda-push-notifications-dlq"
 			}
 		]
 	},

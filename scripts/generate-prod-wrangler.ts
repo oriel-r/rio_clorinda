@@ -68,6 +68,8 @@ export interface ProdWranglerEnv {
 	mediaBucketName?: string | undefined;
 	moderationQueueName?: string | undefined;
 	moderationDlqName?: string | undefined;
+	pushNotificationsQueueName?: string | undefined;
+	pushNotificationsDlqName?: string | undefined;
 	actorRateLimitNamespaceId?: string | undefined;
 	ipRateLimitNamespaceId?: string | undefined;
 }
@@ -161,7 +163,12 @@ function findMediaBucket(config: WranglerConfig): R2BucketConfig {
 	return entry;
 }
 
-function findModerationQueueEntries(config: WranglerConfig): {
+function findQueueEntries(
+	config: WranglerConfig,
+	bindingName: string,
+	defaultQueueName: string,
+	fallbackFirst = false,
+): {
 	producer: QueueProducerConfig;
 	consumer: QueueConsumerConfig;
 } {
@@ -175,15 +182,43 @@ function findModerationQueueEntries(config: WranglerConfig): {
 		? config.queues.consumers
 		: [];
 	const producer =
-		producers.find((entry) => entry?.binding === "IMAGE_MODERATION_QUEUE") ??
-		producers[0];
-	const consumer = consumers[0];
+		producers.find((entry) => entry?.binding === bindingName) ??
+		(fallbackFirst ? producers[0] : undefined);
+	const consumer =
+		consumers.find((entry) => entry?.queue === defaultQueueName) ??
+		(producer?.queue
+			? consumers.find((entry) => entry?.queue === producer.queue)
+			: undefined) ??
+		(fallbackFirst ? consumers[0] : undefined);
 	if (!producer || !consumer) {
 		throw new Error(
-			"Expected an IMAGE_MODERATION_QUEUE producer and consumer in Wrangler configuration.",
+			`Expected a ${bindingName} producer and consumer in Wrangler configuration.`,
 		);
 	}
 	return { producer, consumer };
+}
+
+function findModerationQueueEntries(config: WranglerConfig): {
+	producer: QueueProducerConfig;
+	consumer: QueueConsumerConfig;
+} {
+	return findQueueEntries(
+		config,
+		"IMAGE_MODERATION_QUEUE",
+		"rio-clorinda-image-moderation",
+		true,
+	);
+}
+
+function findPushNotificationsQueueEntries(config: WranglerConfig): {
+	producer: QueueProducerConfig;
+	consumer: QueueConsumerConfig;
+} {
+	return findQueueEntries(
+		config,
+		"PUSH_NOTIFICATIONS_QUEUE",
+		"rio-clorinda-push-notifications",
+	);
 }
 
 function findRateLimit(config: WranglerConfig, name: string): RateLimitConfig {
@@ -305,6 +340,19 @@ export function buildProdWranglerConfig(
 		}
 		if (moderationDlqName) {
 			consumer.dead_letter_queue = moderationDlqName;
+		}
+	}
+
+	const pushNotificationsQueueName = env.pushNotificationsQueueName?.trim();
+	const pushNotificationsDlqName = env.pushNotificationsDlqName?.trim();
+	if (pushNotificationsQueueName || pushNotificationsDlqName) {
+		const { producer, consumer } = findPushNotificationsQueueEntries(config);
+		if (pushNotificationsQueueName) {
+			producer.queue = pushNotificationsQueueName;
+			consumer.queue = pushNotificationsQueueName;
+		}
+		if (pushNotificationsDlqName) {
+			consumer.dead_letter_queue = pushNotificationsDlqName;
 		}
 	}
 
@@ -430,6 +478,8 @@ export function runCli(
 		mediaBucketName: env.MEDIA_BUCKET_NAME,
 		moderationQueueName: env.IMAGE_MODERATION_QUEUE_NAME,
 		moderationDlqName: env.IMAGE_MODERATION_DLQ_NAME,
+		pushNotificationsQueueName: env.PUSH_NOTIFICATIONS_QUEUE_NAME,
+		pushNotificationsDlqName: env.PUSH_NOTIFICATIONS_DLQ_NAME,
 		actorRateLimitNamespaceId: env.ACTOR_RATE_LIMIT_NAMESPACE_ID,
 		ipRateLimitNamespaceId: env.IP_RATE_LIMIT_NAMESPACE_ID,
 	});

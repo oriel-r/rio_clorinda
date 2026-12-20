@@ -3,6 +3,7 @@ import { evacuationCentersRouter } from "../../modules/evacuation-centers/evacua
 import { hydrometryRouter } from "../../modules/hydrometry/hydrometry.routes";
 import { markersRouter } from "../../modules/markers/markers.routes";
 import { mediaRouter } from "../../modules/media/media.routes";
+import { notificationsRouter } from "../../modules/notifications/notifications.routes";
 import { pumpingStationsRouter } from "../../modules/pumping-stations/pumping-stations.routes";
 import { realtimeRouter } from "../../modules/realtime/realtime.routes";
 import { systemRouter } from "../../modules/system/system.routes";
@@ -16,6 +17,7 @@ export function registerRoutes(app: Hono<AppEnv>) {
 		.route("/api", pumpingStationsRouter)
 		.route("/api", evacuationCentersRouter)
 		.route("/api", mediaRouter)
+		.route("/api", notificationsRouter)
 		.route("/api", realtimeRouter);
 }
 

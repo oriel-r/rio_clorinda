@@ -266,6 +266,66 @@ describe("buildProdWranglerConfig", () => {
 		).toThrowError(/ACTOR_RATE_LIMIT_NAMESPACE_ID/);
 	});
 
+	it("overrides moderation and push notification queues independently", () => {
+		const multiQueueJsonc = JSON.stringify({
+			name: "rio-clorinda",
+			d1_databases: [{ binding: "DB", database_name: "rio-clorinda-db" }],
+			queues: {
+				producers: [
+					{
+						binding: "IMAGE_MODERATION_QUEUE",
+						queue: "rio-clorinda-image-moderation",
+					},
+					{
+						binding: "PUSH_NOTIFICATIONS_QUEUE",
+						queue: "rio-clorinda-push-notifications",
+					},
+				],
+				consumers: [
+					{
+						queue: "rio-clorinda-image-moderation",
+						dead_letter_queue: "rio-clorinda-image-moderation-dlq",
+					},
+					{
+						queue: "rio-clorinda-push-notifications",
+						dead_letter_queue: "rio-clorinda-push-notifications-dlq",
+					},
+				],
+			},
+		});
+
+		const result = buildProdWranglerConfig(multiQueueJsonc, {
+			databaseId: VALID_UUID,
+			moderationQueueName: "custom-moderation",
+			moderationDlqName: "custom-moderation-dlq",
+			pushNotificationsQueueName: "custom-push",
+			pushNotificationsDlqName: "custom-push-dlq",
+		});
+
+		expect(result.queues).toEqual({
+			producers: [
+				{
+					binding: "IMAGE_MODERATION_QUEUE",
+					queue: "custom-moderation",
+				},
+				{
+					binding: "PUSH_NOTIFICATIONS_QUEUE",
+					queue: "custom-push",
+				},
+			],
+			consumers: [
+				{
+					queue: "custom-moderation",
+					dead_letter_queue: "custom-moderation-dlq",
+				},
+				{
+					queue: "custom-push",
+					dead_letter_queue: "custom-push-dlq",
+				},
+			],
+		});
+	});
+
 	it("rejects bucket or queue overrides when the bindings are missing", () => {
 		const minimal = JSON.stringify({
 			name: "app",
