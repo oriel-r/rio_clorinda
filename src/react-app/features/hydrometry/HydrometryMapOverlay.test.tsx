@@ -514,12 +514,108 @@ describe("HydrometryMapOverlay & App integration", () => {
 		});
 
 		const snapshot = buildSampleSnapshot();
-		fetchMock = vi.fn().mockResolvedValue(
-			new Response(JSON.stringify(snapshot), {
+		const weatherSnapshot = {
+			generatedAt: "2026-12-13T16:00:00.000Z",
+			lastSyncAt: "2026-12-13T16:00:00.000Z",
+			lastSuccessfulSyncAt: "2026-12-13T16:00:00.000Z",
+			cities: [
+				{
+					id: "clorinda",
+					name: "Clorinda",
+					country: "AR",
+					coordinates: [-57.7185, -25.2848],
+					current: {
+						temperatureC: 28.4,
+						apparentTemperatureC: 31,
+						relativeHumidityPct: 72,
+						weatherCode: 2,
+						windSpeedKmh: 10,
+						windGustsKmh: 22,
+						precipitationNowMm: 0,
+						observedAt: "2026-12-13T16:00:00.000Z",
+					},
+					rainfall: {
+						fallen24hMm: 4.2,
+						fallen24hSource: "open_meteo",
+						fallen24hStationName: null,
+						fallen24hObservedAt: null,
+						forecastTodayMm: 8,
+						forecastTodayProbabilityPct: 50,
+						forecastTomorrowMm: 2,
+						forecastTomorrowProbabilityPct: 20,
+					},
+					dailyForecast: [
+						{
+							date: "2026-12-13",
+							weatherCode: 2,
+							tempMinC: 21,
+							tempMaxC: 31,
+							precipitationMm: 8,
+							precipitationProbabilityPct: 50,
+							windGustsMaxKmh: 28,
+						},
+					],
+					alerts: [],
+					syncStatus: "ok",
+					lastError: null,
+					fetchedAt: "2026-12-13T16:00:00.000Z",
+				},
+				{
+					id: "asuncion",
+					name: "Asunción",
+					country: "PY",
+					coordinates: [-57.5759, -25.2637],
+					current: {
+						temperatureC: 27.2,
+						apparentTemperatureC: 29,
+						relativeHumidityPct: 70,
+						weatherCode: 1,
+						windSpeedKmh: 8,
+						windGustsKmh: 18,
+						precipitationNowMm: 0,
+						observedAt: "2026-12-13T16:00:00.000Z",
+					},
+					rainfall: {
+						fallen24hMm: 1.5,
+						fallen24hSource: "dmh_py",
+						fallen24hStationName: "CMN",
+						fallen24hObservedAt: "2026-12-13T15:50:00.000Z",
+						forecastTodayMm: 0,
+						forecastTodayProbabilityPct: 10,
+						forecastTomorrowMm: 0,
+						forecastTomorrowProbabilityPct: 5,
+					},
+					dailyForecast: [
+						{
+							date: "2026-12-13",
+							weatherCode: 1,
+							tempMinC: 20,
+							tempMaxC: 30,
+							precipitationMm: 0,
+							precipitationProbabilityPct: 10,
+							windGustsMaxKmh: 20,
+						},
+					],
+					alerts: [],
+					syncStatus: "ok",
+					lastError: null,
+					fetchedAt: "2026-12-13T16:00:00.000Z",
+				},
+			],
+		};
+		fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("/api/weather/snapshot")) {
+				return new Response(JSON.stringify(weatherSnapshot), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				});
+			}
+			return new Response(JSON.stringify(snapshot), {
 				status: 200,
 				headers: { "Content-Type": "application/json" },
-			}),
-		);
+			});
+		});
 		vi.stubGlobal("fetch", fetchMock);
 	});
 
@@ -541,9 +637,15 @@ describe("HydrometryMapOverlay & App integration", () => {
 			).toBeInTheDocument();
 		});
 
-		// R4 check: snapshot fetched with zero query parameters
-		expect(fetchMock).toHaveBeenCalledTimes(1);
-		expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/hydrometry/snapshot");
+		// R4 check: snapshots fetched with zero query parameters
+		const fetchedUrls = fetchMock.mock.calls.map((call) => String(call[0]));
+		expect(fetchedUrls).toEqual(
+			expect.arrayContaining([
+				"/api/hydrometry/snapshot",
+				"/api/weather/snapshot",
+			]),
+		);
+		expect(fetchedUrls).toHaveLength(2);
 
 		// Custom GeoJSON layer registered in useMapStore
 		expect(useMapStore.getState().layers[HYDROMETRY_LAYER_ID]).toBeDefined();
@@ -1726,12 +1828,27 @@ describe("HydrometryMapOverlay & App integration", () => {
 		missingStationSnapshot.stations = missingStationSnapshot.stations.filter(
 			(s) => s.id !== "ina-mision-la-paz",
 		);
-		fetchMock.mockResolvedValueOnce(
-			new Response(JSON.stringify(missingStationSnapshot), {
+		fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("/api/weather/snapshot")) {
+				return new Response(
+					JSON.stringify({
+						generatedAt: "2026-12-13T16:00:00.000Z",
+						lastSyncAt: null,
+						lastSuccessfulSyncAt: null,
+						cities: [],
+					}),
+					{
+						status: 200,
+						headers: { "Content-Type": "application/json" },
+					},
+				);
+			}
+			return new Response(JSON.stringify(missingStationSnapshot), {
 				status: 200,
 				headers: { "Content-Type": "application/json" },
-			}),
-		);
+			});
+		});
 		const user = userEvent.setup();
 		renderWithMapConfig("https://example.com/clorinda.pmtiles");
 		await screen.findByTestId("upstream-card-dmh-concepcion");
@@ -1744,5 +1861,30 @@ describe("HydrometryMapOverlay & App integration", () => {
 			screen.queryByTestId("upstream-card-ina-mision-la-paz"),
 		).not.toBeInTheDocument();
 		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("toggles desktop accordion between Niveles del río and Meteorología", async () => {
+		const user = userEvent.setup();
+		renderWithMapConfig("https://example.com/clorinda.pmtiles");
+
+		const levelsToggle = await screen.findByRole("button", {
+			name: "Contraer panel de niveles",
+		});
+		const weatherToggle = screen.getByRole("button", {
+			name: "Expandir panel de meteorología",
+		});
+		expect(levelsToggle).toHaveAttribute("aria-expanded", "true");
+		expect(weatherToggle).toHaveAttribute("aria-expanded", "false");
+
+		await screen.findByTestId("weather-header-summary");
+		await user.click(weatherToggle);
+
+		expect(
+			screen.getByRole("button", { name: "Expandir panel de niveles" }),
+		).toHaveAttribute("aria-expanded", "false");
+		expect(
+			screen.getByRole("button", { name: "Contraer panel de meteorología" }),
+		).toHaveAttribute("aria-expanded", "true");
+		expect(screen.getByTestId("weather-panel-clorinda")).toBeVisible();
 	});
 });

@@ -67,7 +67,9 @@ export interface RiverLevelsPanelProps {
 	onBoundsChange?: (rect: HudExclusionRect | null) => void;
 	onExpandedChange?: (expanded: boolean) => void;
 	compact?: boolean;
+	expanded?: boolean;
 	defaultExpanded?: boolean;
+	stacked?: boolean;
 	visibleStationIds?: ReadonlySet<string> | readonly string[];
 	activeRiver?: RiverId;
 	onActiveRiverChange?: (river: RiverId) => void;
@@ -930,12 +932,16 @@ export function RiverLevelsPanel({
 	onBoundsChange,
 	onExpandedChange,
 	compact = false,
+	expanded: controlledExpanded,
 	defaultExpanded = true,
+	stacked = false,
 	visibleStationIds,
 	activeRiver,
 	onActiveRiverChange,
 }: RiverLevelsPanelProps) {
-	const [expanded, setExpanded] = useState(defaultExpanded);
+	const [uncontrolledExpanded, setUncontrolledExpanded] =
+		useState(defaultExpanded);
+	const expanded = controlledExpanded ?? uncontrolledExpanded;
 	const listId = useId();
 	const asideRef = useRef<HTMLElement | null>(null);
 
@@ -997,8 +1003,14 @@ export function RiverLevelsPanel({
 			aria-label="Niveles del río"
 			data-compact={compact ? "true" : undefined}
 			className={cn(
-				"pointer-events-auto fixed top-[max(0.75rem,env(safe-area-inset-top,0px))] left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(0.75rem,env(safe-area-inset-right,0px))] z-20 flex max-h-[calc(100dvh-8rem)] flex-col overflow-hidden rounded-2xl border border-border bg-background/90 text-foreground shadow-md backdrop-blur-md sm:right-auto sm:w-80",
-				compact &&
+				"pointer-events-auto flex flex-col overflow-hidden rounded-2xl border border-border bg-background/90 text-foreground shadow-md backdrop-blur-md",
+				stacked
+					? expanded
+						? "min-h-0 w-full flex-1"
+						: "w-full shrink-0"
+					: "fixed top-[max(0.75rem,env(safe-area-inset-top,0px))] left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(0.75rem,env(safe-area-inset-right,0px))] z-20 max-h-[calc(100dvh-8rem)] sm:right-auto sm:w-80",
+				!stacked &&
+					compact &&
 					(expanded
 						? "right-auto w-[min(20rem,calc(100dvw-1.5rem))]"
 						: "right-auto w-auto"),
@@ -1029,7 +1041,9 @@ export function RiverLevelsPanel({
 					}
 					onClick={() => {
 						const next = !expanded;
-						setExpanded(next);
+						if (controlledExpanded === undefined) {
+							setUncontrolledExpanded(next);
+						}
 						onExpandedChange?.(next);
 					}}
 					className="inline-flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
