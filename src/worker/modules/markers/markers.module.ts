@@ -51,6 +51,7 @@ export function createMarkersModule(options: MarkersModuleOptions) {
 		list: service.list,
 		create: service.create,
 		update: service.update,
+		submitResolution: service.submitResolution,
 		remove: service.remove,
 		getImageContent: service.getImageContent,
 		moderatePendingMarker: moderation.moderate,

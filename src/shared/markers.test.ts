@@ -5,6 +5,7 @@ import {
 	MAX_MARKER_DESCRIPTION_LENGTH,
 	markerListResponseSchema,
 	markerResponseSchema,
+	submitMarkerResolutionBodySchema,
 	updateMarkerBodySchema,
 } from "./markers";
 
@@ -121,21 +122,23 @@ describe("createMarkerBodySchema images", () => {
 });
 
 describe("updateMarkerBodySchema", () => {
-	it("accepts position-only, status-only and combined patches", () => {
+	it("accepts a valid position patch", () => {
 		expect(updateMarkerBodySchema.safeParse(POSITION).success).toBe(true);
-		expect(
-			updateMarkerBodySchema.safeParse({ status: "resolved" }).success,
-		).toBe(true);
-		expect(
-			updateMarkerBodySchema.safeParse({ status: "active" }).success,
-		).toBe(true);
-		expect(
-			updateMarkerBodySchema.safeParse({ ...POSITION, status: "resolved" })
-				.success,
-		).toBe(true);
 	});
 
-	it("rejects empty patches, half positions and unknown statuses", () => {
+	it("strips status when sent alongside a position", () => {
+		expect(
+			updateMarkerBodySchema.parse({ ...POSITION, status: "resolved" }),
+		).toEqual(POSITION);
+	});
+
+	it("rejects status-only patches, empty patches, half positions and out-of-bounds coordinates", () => {
+		expect(
+			updateMarkerBodySchema.safeParse({ status: "resolved" }).success,
+		).toBe(false);
+		expect(
+			updateMarkerBodySchema.safeParse({ status: "active" }).success,
+		).toBe(false);
 		expect(updateMarkerBodySchema.safeParse({}).success).toBe(false);
 		expect(updateMarkerBodySchema.safeParse({ lng: POSITION.lng }).success).toBe(
 			false,
@@ -144,10 +147,48 @@ describe("updateMarkerBodySchema", () => {
 			false,
 		);
 		expect(
-			updateMarkerBodySchema.safeParse({ status: "otro" }).success,
+			updateMarkerBodySchema.safeParse({ lng: 0, lat: 0 }).success,
+		).toBe(false);
+	});
+});
+
+describe("submitMarkerResolutionBodySchema", () => {
+	it("accepts valid pending webp and jpeg images", () => {
+		expect(
+			submitMarkerResolutionBodySchema.safeParse({
+				image: {
+					key: `pending/${crypto.randomUUID()}.webp`,
+					contentType: "image/webp",
+				},
+			}).success,
+		).toBe(true);
+		expect(
+			submitMarkerResolutionBodySchema.safeParse({
+				image: {
+					key: `pending/${crypto.randomUUID()}.jpg`,
+					contentType: "image/jpeg",
+				},
+			}).success,
+		).toBe(true);
+	});
+
+	it("rejects missing images, invalid prefixes and mismatched extensions", () => {
+		expect(submitMarkerResolutionBodySchema.safeParse({}).success).toBe(false);
+		expect(
+			submitMarkerResolutionBodySchema.safeParse({
+				image: {
+					key: `markers/${crypto.randomUUID()}.webp`,
+					contentType: "image/webp",
+				},
+			}).success,
 		).toBe(false);
 		expect(
-			updateMarkerBodySchema.safeParse({ lng: 0, lat: 0 }).success,
+			submitMarkerResolutionBodySchema.safeParse({
+				image: {
+					key: `pending/${crypto.randomUUID()}.jpg`,
+					contentType: "image/webp",
+				},
+			}).success,
 		).toBe(false);
 	});
 });
@@ -205,6 +246,20 @@ describe("markerResponseSchema", () => {
 		});
 		expect(parsed.images).toEqual([]);
 		expect(parsed.moderationStatus).toBe("approved");
+	});
+
+	it("accepts pending_review status", () => {
+		const parsed = markerResponseSchema.safeParse({
+			id: crypto.randomUUID(),
+			type: "arbol-caido",
+			status: "pending_review",
+			description: null,
+			lng: POSITION.lng,
+			lat: POSITION.lat,
+			createdAt: "2026-12-14T00:00:00.000Z",
+			updatedAt: "2026-12-14T00:00:00.000Z",
+		});
+		expect(parsed.success).toBe(true);
 	});
 
 	it("accepts pending moderation and rejects unknown statuses", () => {

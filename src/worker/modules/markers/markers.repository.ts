@@ -8,7 +8,9 @@ import type { Database } from "../../platform/cloudflare/db";
 import {
 	type Marker,
 	type MarkerImage,
+	type MarkerResolutionReview,
 	markerImages,
+	markerResolutionReviews,
 	markers,
 } from "./markers.schema";
 
@@ -23,6 +25,13 @@ export interface PreparedMarkerImage {
 	contentType: MarkerImage["contentType"];
 	sizeBytes: number;
 	sortOrder: number;
+}
+
+export interface PreparedResolutionReview {
+	id: string;
+	imageKey: string;
+	contentType: MarkerResolutionReview["contentType"];
+	sizeBytes: number;
 }
 
 export interface ModerationMarkerRecord {
@@ -92,7 +101,12 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 			const [row] = await db
 				.select({ total: count() })
 				.from(markers)
-				.where(and(isActive, eq(markers.status, "active")));
+				.where(
+					and(
+						isActive,
+						inArray(markers.status, ["active", "pending_review"]),
+					),
+				);
 			return row?.total ?? 0;
 		},
 		async create(
@@ -138,21 +152,66 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 			const [row] = await db
 				.update(markers)
 				.set({
-					...(patch.lng !== undefined ? { lng: patch.lng } : {}),
-					...(patch.lat !== undefined ? { lat: patch.lat } : {}),
-					...(patch.status !== undefined ? { status: patch.status } : {}),
+					lng: patch.lng,
+					lat: patch.lat,
 					updatedAt: now().toISOString(),
 				})
-				.where(and(eq(markers.id, id), isActive))
+				.where(
+					and(eq(markers.id, id), isActive, eq(markers.status, "active")),
+				)
 				.returning();
 			return row ?? null;
+		},
+		async submitResolutionReview(
+			markerId: string,
+			review: PreparedResolutionReview,
+			submittedBySessionHash: string | null,
+		): Promise<Marker | null> {
+			const timestamp = now().toISOString();
+			const [updated] = await db
+				.update(markers)
+				.set({ status: "pending_review", updatedAt: timestamp })
+				.where(
+					and(
+						eq(markers.id, markerId),
+						isActive,
+						isApproved,
+						eq(markers.status, "active"),
+					),
+				)
+				.returning();
+			if (!updated) {
+				return null;
+			}
+			try {
+				await db.insert(markerResolutionReviews).values({
+					...review,
+					markerId,
+					submittedBySessionHash,
+					createdAt: timestamp,
+				});
+			} catch (cause) {
+				await db
+					.update(markers)
+					.set({ status: "active", updatedAt: now().toISOString() })
+					.where(
+						and(
+							eq(markers.id, markerId),
+							eq(markers.status, "pending_review"),
+						),
+					);
+				throw cause;
+			}
+			return updated;
 		},
 		async softDelete(id: string): Promise<boolean> {
 			const timestamp = now().toISOString();
 			const rows = await db
 				.update(markers)
 				.set({ deletedAt: timestamp, updatedAt: timestamp })
-				.where(and(eq(markers.id, id), isActive))
+				.where(
+					and(eq(markers.id, id), isActive, eq(markers.status, "active")),
+				)
 				.returning({ id: markers.id });
 			return rows.length > 0;
 		},

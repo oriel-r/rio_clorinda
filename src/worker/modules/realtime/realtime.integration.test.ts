@@ -78,6 +78,7 @@ afterEach(async () => {
 	await env.DB.prepare(
 		"UPDATE pumping_stations SET status = 'unknown', status_updated_at = NULL",
 	).run();
+	await env.DB.prepare("DELETE FROM marker_resolution_reviews").run();
 	await env.DB.prepare("DELETE FROM marker_images").run();
 	await env.DB.prepare("DELETE FROM markers").run();
 });
@@ -323,8 +324,11 @@ describe("realtime websocket endpoint and hub", () => {
 				`http://example.com/api/markers/${created.id}`,
 				{
 					method: "PATCH",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ status: "resolved" }),
+					headers: {
+						"Content-Type": "application/json",
+						Cookie: cookie ?? "",
+					},
+					body: JSON.stringify({ lng: -57.69, lat: -25.27 }),
 				},
 			);
 			expect(patched.status).toBe(200);
@@ -342,6 +346,47 @@ describe("realtime websocket endpoint and hub", () => {
 				},
 			);
 			expect(deleted.status).toBe(204);
+			expect(await client.nextMessage()).toMatchObject({
+				v: 1,
+				type: "change",
+				resource: "markers",
+			});
+
+			const secondResponse = await SELF.fetch("http://example.com/api/markers", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Cookie: cookie ?? "",
+				},
+				body: JSON.stringify({
+					lng: -57.7,
+					lat: -25.28,
+					type: "arbol-caido",
+				}),
+			});
+			expect(secondResponse.status).toBe(201);
+			const second = (await secondResponse.json()) as { id: string };
+			expect(await client.nextMessage()).toMatchObject({
+				v: 1,
+				type: "change",
+				resource: "markers",
+			});
+
+			const pendingKey = `pending/${crypto.randomUUID()}.webp`;
+			await env.MEDIA.put(pendingKey, "resolution-bytes", {
+				httpMetadata: { contentType: "image/webp" },
+			});
+			const resolved = await SELF.fetch(
+				`http://example.com/api/markers/${second.id}/resolution`,
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						image: { key: pendingKey, contentType: "image/webp" },
+					}),
+				},
+			);
+			expect(resolved.status).toBe(200);
 			expect(await client.nextMessage()).toMatchObject({
 				v: 1,
 				type: "change",
