@@ -103,6 +103,8 @@ jobs:
           MEDIA_BUCKET_NAME: ${{ vars.MEDIA_BUCKET_NAME }}
           IMAGE_MODERATION_QUEUE_NAME: ${{ vars.IMAGE_MODERATION_QUEUE_NAME }}
           IMAGE_MODERATION_DLQ_NAME: ${{ vars.IMAGE_MODERATION_DLQ_NAME }}
+          PUSH_NOTIFICATIONS_QUEUE_NAME: ${{ vars.PUSH_NOTIFICATIONS_QUEUE_NAME }}
+          PUSH_NOTIFICATIONS_DLQ_NAME: ${{ vars.PUSH_NOTIFICATIONS_DLQ_NAME }}
           ACTOR_RATE_LIMIT_NAMESPACE_ID: ${{ vars.ACTOR_RATE_LIMIT_NAMESPACE_ID }}
           IP_RATE_LIMIT_NAMESPACE_ID: ${{ vars.IP_RATE_LIMIT_NAMESPACE_ID }}
         run: >
@@ -149,6 +151,9 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           GOOGLE_VISION_API_KEY: ${{ secrets.GOOGLE_VISION_API_KEY }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
         run: |
           set -euo pipefail
           if [ -z "${SESSION_SECRET:-}" ] || [ -z "${TURNSTILE_SECRET_KEY:-}" ]; then
@@ -183,6 +188,17 @@ jobs:
               secrets.GOOGLE_VISION_API_KEY = process.env.GOOGLE_VISION_API_KEY;
             } else {
               console.log("GOOGLE_VISION_API_KEY not configured; photo moderation stays disabled.");
+            }
+            if (
+              process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PUBLIC_KEY.trim() &&
+              process.env.VAPID_PRIVATE_KEY && process.env.VAPID_PRIVATE_KEY.trim() &&
+              process.env.VAPID_SUBJECT && process.env.VAPID_SUBJECT.trim()
+            ) {
+              secrets.VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY.trim();
+              secrets.VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY.trim();
+              secrets.VAPID_SUBJECT = process.env.VAPID_SUBJECT.trim();
+            } else {
+              console.log("VAPID secrets not fully configured; Web Push stays disabled.");
             }
             fs.writeFileSync(".worker-secrets.json", JSON.stringify(secrets));
           '

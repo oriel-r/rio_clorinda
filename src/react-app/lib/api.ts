@@ -47,6 +47,13 @@ import {
 	REALTIME_FORCE_NETWORK_HEADER,
 	REALTIME_FORCE_NETWORK_HEADER_VALUE,
 } from "../../shared/realtime";
+import {
+	type PushConfigResponse,
+	pushConfigResponseSchema,
+	type PushSubscriptionResponse,
+	pushSubscriptionResponseSchema,
+	type UpsertPushSubscriptionBody,
+} from "../../shared/notifications";
 
 export class ApiClientError extends Error {
 	readonly status: number;
@@ -347,6 +354,40 @@ export async function deleteMarker(id: string): Promise<void> {
 	const response = await fetch(`/api/markers/${encodeURIComponent(id)}`, {
 		method: "DELETE",
 		credentials: "same-origin",
+	});
+	if (!response.ok) {
+		throw await toApiClientError(response);
+	}
+}
+
+export function getNotificationsConfig(
+	signal?: AbortSignal,
+): Promise<PushConfigResponse> {
+	return fetchJson("/api/notifications/config", pushConfigResponseSchema, {
+		signal,
+	});
+}
+
+export function upsertPushSubscription(
+	body: UpsertPushSubscriptionBody,
+): Promise<PushSubscriptionResponse> {
+	return fetchJson(
+		"/api/notifications/subscriptions",
+		pushSubscriptionResponseSchema,
+		{
+			method: "PUT",
+			headers: JSON_HEADERS,
+			body: JSON.stringify(body),
+		},
+	);
+}
+
+export async function deletePushSubscription(endpoint: string): Promise<void> {
+	const response = await fetch("/api/notifications/subscriptions", {
+		method: "DELETE",
+		credentials: "same-origin",
+		headers: JSON_HEADERS,
+		body: JSON.stringify({ endpoint }),
 	});
 	if (!response.ok) {
 		throw await toApiClientError(response);

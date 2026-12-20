@@ -24,7 +24,8 @@
     "staging:seed": "wrangler d1 execute DB --remote --file ./scripts/seed-staging.sql --config ./wrangler.staging.jsonc -y",
     "db:studio": "drizzle-kit studio",
     "map:extract": "node scripts/extract-clorinda-pmtiles.ts",
-    "pwa:icons": "node scripts/generate-pwa-icons.mjs"
+    "pwa:icons": "node scripts/generate-pwa-icons.mjs",
+    "vapid:generate": "node scripts/generate-vapid-keys.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

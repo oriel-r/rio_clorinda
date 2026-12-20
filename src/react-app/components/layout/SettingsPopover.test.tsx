@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { useNotificationsStore } from "@/features/notifications/notifications.store";
 import { usePWAInstallStore } from "@/features/pwa/use-pwa-install";
 import { useFontSizeStore } from "@/stores/font-size.store";
 import { useThemeStore } from "@/stores/theme.store";
@@ -16,6 +17,7 @@ function resetStores() {
 		isIOS: false,
 		bannerSeen: false,
 	});
+	useNotificationsStore.getState().resetForTests();
 }
 
 beforeEach(resetStores);
@@ -42,6 +44,9 @@ describe("SettingsPopover", () => {
 		);
 		expect(
 			screen.getByRole("radio", { name: "Normal" }),
+		).toHaveAttribute("aria-checked", "true");
+		expect(
+			screen.getByRole("switch", { name: /Notificaciones del río/i }),
 		).toHaveAttribute("aria-checked", "true");
 		expect(screen.getByTestId("pwa-install-settings")).toBeInTheDocument();
 	});

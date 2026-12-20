@@ -16,6 +16,10 @@ import {
 	type MediaModule,
 } from "../modules/media/media.module";
 import {
+	createNotificationsModule,
+	type NotificationsModule,
+} from "../modules/notifications/notifications.module";
+import {
 	createPumpingStationsModule,
 	type PumpingStationsModule,
 } from "../modules/pumping-stations/pumping-stations.module";
@@ -34,6 +38,7 @@ import {
 	getR2PresignerConfig,
 } from "../platform/cloudflare/r2-presigner";
 import { createR2MediaStorage } from "../platform/cloudflare/r2-storage";
+import { getVapidConfig } from "../platform/cloudflare/web-push";
 import type { AppEnv, AppServices } from "./types/env";
 
 export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
@@ -43,6 +48,7 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 	let hydrometryModule: HydrometryModule | undefined;
 	let markersModule: MarkersModule | undefined;
 	let mediaModule: MediaModule | undefined;
+	let notificationsModule: NotificationsModule | undefined;
 	let pumpingStationsModule: PumpingStationsModule | undefined;
 	let evacuationCentersModule: EvacuationCentersModule | undefined;
 	let realtimeModule: RealtimeModule | undefined;
@@ -98,6 +104,23 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 					: null,
 			});
 			return mediaModule;
+		},
+		get notifications() {
+			notificationsModule ??= createNotificationsModule({
+				db: getDb(),
+				vapid: getVapidConfig(c.env),
+				queue: c.env.PUSH_NOTIFICATIONS_QUEUE
+					? {
+							send: async (message) => {
+								await c.env.PUSH_NOTIFICATIONS_QUEUE.send(message);
+							},
+							sendBatch: async (messages) => {
+								await c.env.PUSH_NOTIFICATIONS_QUEUE.sendBatch(messages);
+							},
+						}
+					: null,
+			});
+			return notificationsModule;
 		},
 		get realtime() {
 			realtimeModule ??= createRealtimeModule({

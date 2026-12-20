@@ -122,4 +122,5 @@ export type {
 
 export * from "./markers";
 export * from "./media";
+export * from "./notifications";
 export * from "./pumping-stations";

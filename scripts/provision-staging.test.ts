@@ -124,6 +124,17 @@ describe("buildStagingWranglerConfig", () => {
 			max_concurrency: 2,
 			dead_letter_queue: STAGING.moderationDlqName,
 		});
+		expect(config.queues?.producers?.[1]?.queue).toBe(
+			STAGING.pushNotificationsQueueName,
+		);
+		expect(config.queues?.consumers?.[1]).toEqual({
+			queue: STAGING.pushNotificationsQueueName,
+			max_batch_size: 5,
+			max_batch_timeout: 5,
+			max_retries: 4,
+			max_concurrency: 4,
+			dead_letter_queue: STAGING.pushNotificationsDlqName,
+		});
 		expect(config.ratelimits).toEqual([
 			{
 				name: "ACTOR_WRITE_LIMITER",
@@ -224,6 +235,20 @@ describe("planStagingSecrets", () => {
 				databaseId: VALID_UUID,
 			}),
 		).toThrowError(/must be provided together/);
+
+		expect(() =>
+			planStagingSecrets({
+				existingSecretNames: new Set([
+					"CLOUDFLARE_API_TOKEN",
+					"CLOUDFLARE_ACCOUNT_ID",
+					"SESSION_SECRET",
+					"TURNSTILE_SECRET_KEY",
+				]),
+				env: { STAGING_VAPID_PUBLIC_KEY: "only-pub" },
+				accountId: "account-1",
+				databaseId: VALID_UUID,
+			}),
+		).toThrowError(/must be provided together/);
 	});
 
 	it("applies explicit optional overrides without requiring them on later runs", () => {
@@ -242,6 +267,9 @@ describe("planStagingSecrets", () => {
 				STAGING_R2_ACCESS_KEY_ID: "r2-key",
 				STAGING_R2_SECRET_ACCESS_KEY: "r2-secret",
 				STAGING_GOOGLE_VISION_API_KEY: "vision-key",
+				STAGING_VAPID_PUBLIC_KEY: "vapid-pub",
+				STAGING_VAPID_PRIVATE_KEY: "vapid-priv",
+				STAGING_VAPID_SUBJECT: "mailto:ops@example.com",
 			},
 			accountId: "account-1",
 			databaseId: VALID_UUID,
@@ -258,6 +286,9 @@ describe("planStagingSecrets", () => {
 			{ name: "R2_ACCESS_KEY_ID", value: "r2-key" },
 			{ name: "R2_SECRET_ACCESS_KEY", value: "r2-secret" },
 			{ name: "GOOGLE_VISION_API_KEY", value: "vision-key" },
+			{ name: "VAPID_PUBLIC_KEY", value: "vapid-pub" },
+			{ name: "VAPID_PRIVATE_KEY", value: "vapid-priv" },
+			{ name: "VAPID_SUBJECT", value: "mailto:ops@example.com" },
 		]);
 	});
 });
@@ -277,6 +308,8 @@ describe("buildStagingVariables", () => {
 			MEDIA_BUCKET_NAME: STAGING.mediaBucketName,
 			IMAGE_MODERATION_QUEUE_NAME: STAGING.moderationQueueName,
 			IMAGE_MODERATION_DLQ_NAME: STAGING.moderationDlqName,
+			PUSH_NOTIFICATIONS_QUEUE_NAME: STAGING.pushNotificationsQueueName,
+			PUSH_NOTIFICATIONS_DLQ_NAME: STAGING.pushNotificationsDlqName,
 			ACTOR_RATE_LIMIT_NAMESPACE_ID: STAGING.actorRateLimitNamespaceId,
 			IP_RATE_LIMIT_NAMESPACE_ID: STAGING.ipRateLimitNamespaceId,
 			VITE_TURNSTILE_SITE_KEY: STAGING.turnstileSiteKey,

@@ -1,4 +1,9 @@
 import { Suspense } from "react";
+import {
+	NotificationsBridge,
+	PushPermissionBanner,
+	RiverNotificationToast,
+} from "@/features/notifications";
 import { PWAInstallBanner } from "@/features/pwa/components/PWAInstallBanner";
 import { PWAUpdatePrompt } from "@/features/pwa/components/PWAUpdatePrompt";
 import { lazyWithChunkRecovery } from "@/features/pwa/pwa-chunk-recovery";
@@ -35,6 +40,9 @@ export function App() {
 			<Suspense fallback={<MapLoadingFallback />}>
 				<MapExperience />
 			</Suspense>
+			<NotificationsBridge />
+			<RiverNotificationToast />
+			<PushPermissionBanner />
 			<PWAInstallBanner />
 			<PWAUpdatePrompt />
 		</main>
