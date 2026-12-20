@@ -7,8 +7,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HYDROMETRY_SNAPSHOT_QUERY_KEY } from "@/features/hydrometry/use-hydrometry-snapshot";
 import { MARKERS_QUERY_KEY } from "@/features/markers/use-markers";
 import { PUMPING_STATIONS_QUERY_KEY } from "@/features/pumping-stations/use-pumping-stations";
+import { WEATHER_SNAPSHOT_QUERY_KEY } from "@/features/weather/use-weather-snapshot";
 import {
 	getHydrometrySnapshot,
+	getWeatherSnapshot,
 	listMarkers,
 	listPumpingStationHistory,
 	listPumpingStations,
@@ -26,6 +28,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 		listPumpingStations: vi.fn(),
 		listPumpingStationHistory: vi.fn(),
 		getHydrometrySnapshot: vi.fn(),
+		getWeatherSnapshot: vi.fn(),
 	};
 });
 
@@ -172,6 +175,30 @@ describe("realtime active query refresh", () => {
 		);
 		unsubscribe();
 	});
+
+	it("force-refreshes an active weather query through the network-only path", async () => {
+		const queryClient = new QueryClient();
+		const initial = {
+			generatedAt: "2026-12-16T12:00:00.000Z",
+			lastSyncAt: null,
+			lastSuccessfulSyncAt: null,
+			cities: [],
+		};
+		const unsubscribe = activate(
+			queryClient,
+			WEATHER_SNAPSHOT_QUERY_KEY,
+			initial,
+		);
+		vi.mocked(getWeatherSnapshot).mockResolvedValue(initial);
+
+		await refreshRealtimeResource(queryClient, "weather");
+
+		expect(getWeatherSnapshot).toHaveBeenCalledWith(
+			expect.any(AbortSignal),
+			READ_OPTIONS,
+		);
+		unsubscribe();
+	});
 });
 
 describe("realtime refresh scheduler", () => {
@@ -194,6 +221,12 @@ describe("realtime refresh scheduler", () => {
 				upstreamTrends: [],
 				referenceLevels: [],
 			}),
+			activate(queryClient, WEATHER_SNAPSHOT_QUERY_KEY, {
+				generatedAt: "2026-12-16T12:00:00.000Z",
+				lastSyncAt: null,
+				lastSuccessfulSyncAt: null,
+				cities: [],
+			}),
 		];
 		vi.mocked(listMarkers).mockResolvedValue({
 			markers: [],
@@ -207,6 +240,12 @@ describe("realtime refresh scheduler", () => {
 			stations: [],
 			upstreamTrends: [],
 			referenceLevels: [],
+		});
+		vi.mocked(getWeatherSnapshot).mockResolvedValue({
+			generatedAt: "2026-12-16T12:00:00.000Z",
+			lastSyncAt: null,
+			lastSuccessfulSyncAt: null,
+			cities: [],
 		});
 
 		const scheduler = createRealtimeRefreshScheduler(queryClient, {
@@ -223,12 +262,14 @@ describe("realtime refresh scheduler", () => {
 		expect(listMarkers).toHaveBeenCalledTimes(1);
 		expect(listPumpingStations).toHaveBeenCalledTimes(1);
 		expect(getHydrometrySnapshot).not.toHaveBeenCalled();
+		expect(getWeatherSnapshot).not.toHaveBeenCalled();
 
 		scheduler.enqueueAll();
 		await scheduler.flush();
 		expect(listMarkers).toHaveBeenCalledTimes(2);
 		expect(listPumpingStations).toHaveBeenCalledTimes(2);
 		expect(getHydrometrySnapshot).toHaveBeenCalledTimes(1);
+		expect(getWeatherSnapshot).toHaveBeenCalledTimes(1);
 
 		for (const unsubscribe of unsubscribes) {
 			unsubscribe();

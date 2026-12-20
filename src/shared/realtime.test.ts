@@ -12,6 +12,7 @@ describe("realtime shared contract", () => {
 			"markers",
 			"pumping-stations",
 			"hydrometry",
+			"weather",
 		]);
 	});
 

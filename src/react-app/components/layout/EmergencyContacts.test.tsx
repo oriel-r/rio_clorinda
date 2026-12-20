@@ -182,4 +182,28 @@ describe("MobileBottomBar", () => {
 		await user.click(phonesTab);
 		expect(onSelectTab).toHaveBeenCalledWith("phones");
 	});
+
+	it("muestra la pestaña Clima con badge de alerta cuando corresponde", async () => {
+		const user = userEvent.setup();
+		const onSelectTab = vi.fn();
+		render(
+			<MobileBottomBar
+				activeTab={null}
+				onSelectTab={onSelectTab}
+				onAddPoint={vi.fn()}
+				hasWeatherAlert
+				weatherAlertSeverity="orange"
+			/>,
+		);
+
+		const weatherTab = screen.getByRole("button", {
+			name: "Clima (alerta activa)",
+		});
+		expect(
+			screen.getByTestId("mobile-weather-alert-badge"),
+		).toBeInTheDocument();
+
+		await user.click(weatherTab);
+		expect(onSelectTab).toHaveBeenCalledWith("weather");
+	});
 });

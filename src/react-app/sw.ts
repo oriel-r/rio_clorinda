@@ -36,6 +36,7 @@ const ASSET_CACHE = "rio-clorinda-assets";
 const MAP_ASSET_CACHE = "rio-clorinda-map-assets";
 const MEDIA_CACHE = "rio-clorinda-marker-images";
 const HYDROMETRY_CACHE = "rio-clorinda-hydrometry-snapshot";
+const WEATHER_CACHE = "rio-clorinda-weather-snapshot";
 const API_READ_CACHE = "rio-clorinda-api-read";
 const LEGACY_CACHES = [
 	"rio-clorinda-map-chunk",
@@ -179,6 +180,22 @@ registerRoute(
 			new ExpirationPlugin({
 				maxEntries: 2,
 				maxAgeSeconds: 10 * 60,
+			}),
+		],
+	}),
+	"GET",
+);
+
+registerRoute(
+	({ sameOrigin, url }) =>
+		sameOrigin && url.pathname === "/api/weather/snapshot",
+	new NetworkFirst({
+		cacheName: WEATHER_CACHE,
+		networkTimeoutSeconds: 2,
+		plugins: [
+			new ExpirationPlugin({
+				maxEntries: 2,
+				maxAgeSeconds: 15 * 60,
 			}),
 		],
 	}),

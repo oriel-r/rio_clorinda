@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import IconClose from "~icons/material-symbols/close-rounded";
 import IconPhoneInTalk from "~icons/material-symbols/phone-in-talk-rounded";
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,11 @@ import {
 	HERO_STATION_ID,
 } from "@/features/hydrometry/river-levels";
 import { useHydrometrySnapshot } from "@/features/hydrometry/use-hydrometry-snapshot";
+import {
+	useWeatherSnapshot,
+	WeatherCitiesContent,
+	WeatherPanel,
+} from "@/features/weather";
 import { useMapStore, useMapLayerVisibilityStore } from "@/features/map";
 import { useMarkerPlacementStore } from "@/features/markers";
 import { useIsCompactViewport } from "@/lib/use-media-query";
@@ -54,20 +59,40 @@ import {
 	FONT_SIZE_SCALE,
 	useFontSizeStore,
 } from "@/stores/font-size.store";
-import type {
-	HydrometryStationSnapshot,
-	RiverId,
+import {
+	getHighestAlertSeverity,
+	type HydrometryStationSnapshot,
+	type RiverId,
+	type WeatherCityId,
 } from "../../../../shared/api";
 
 export function HydrometryMapOverlay() {
 	const { data: snapshot, isLoading, isError, error } = useHydrometrySnapshot();
+	const weatherQuery = useWeatherSnapshot();
 	const isOnline = useOnlineStatus();
 	const isCompact = useIsCompactViewport();
 	const [measuredHudRect, setMeasuredHudRect] =
 		useState<HudExclusionRect | null>(null);
-	const [isPanelExpanded, setIsPanelExpanded] = useState(!isCompact);
+	const [expandedDesktopPanel, setExpandedDesktopPanel] = useState<
+		"levels" | "weather" | null
+	>(isCompact ? null : "levels");
 	const [activeMobileTab, setActiveMobileTab] = useState<MobileTab | null>(null);
 	const [activeRiver, setActiveRiver] = useState<RiverId>("paraguay");
+	const [activeWeatherCity, setActiveWeatherCity] =
+		useState<WeatherCityId>("clorinda");
+	const desktopRailRef = useRef<HTMLDivElement | null>(null);
+
+	const weatherCities = useMemo(
+		() => weatherQuery.data?.cities ?? [],
+		[weatherQuery.data?.cities],
+	);
+	const highestWeatherAlertSeverity = useMemo(
+		() =>
+			getHighestAlertSeverity(weatherCities.flatMap((city) => city.alerts)),
+		[weatherCities],
+	);
+	const hasWeatherAlert = highestWeatherAlertSeverity !== null;
+	const isPanelExpanded = expandedDesktopPanel !== null;
 
 	const [prevIsCompact, setPrevIsCompact] = useState(isCompact);
 	if (prevIsCompact !== isCompact) {
@@ -207,6 +232,59 @@ export function HydrometryMapOverlay() {
 		});
 	}, []);
 
+	useEffect(() => {
+		if (isCompact) {
+			return;
+		}
+		const rail = desktopRailRef.current;
+		if (!rail) {
+			return;
+		}
+		const reportRailBounds = () => {
+			const rect = rail.getBoundingClientRect();
+			const viewportWidth =
+				typeof window === "undefined" ? 380 : window.innerWidth;
+			const maxPanelWidth = Math.max(380, viewportWidth);
+			const looksLikeMeasuredPanel =
+				Number.isFinite(rect.width) &&
+				Number.isFinite(rect.height) &&
+				rect.width > 0 &&
+				rect.height > 0 &&
+				rect.width <= maxPanelWidth &&
+				!(rect.left === 0 && rect.top === 0 && rect.height >= 450);
+			if (looksLikeMeasuredPanel) {
+				handleHudBoundsChange({
+					left: Math.max(0, Math.floor(rect.left)),
+					top: Math.max(0, Math.floor(rect.top)),
+					right: Math.ceil(rect.right),
+					bottom: Math.ceil(rect.bottom),
+				});
+			} else {
+				handleHudBoundsChange(null);
+			}
+		};
+		reportRailBounds();
+		let observer: ResizeObserver | null = null;
+		if (typeof ResizeObserver !== "undefined") {
+			observer = new ResizeObserver(reportRailBounds);
+			observer.observe(rail);
+		}
+		window.addEventListener("resize", reportRailBounds);
+		return () => {
+			observer?.disconnect();
+			window.removeEventListener("resize", reportRailBounds);
+		};
+	}, [
+		activeRiver,
+		activeWeatherCity,
+		expandedDesktopPanel,
+		handleHudBoundsChange,
+		isCompact,
+		isError,
+		isLoading,
+		weatherCities.length,
+	]);
+
 	const effectiveHudExclusion = useMemo(() => {
 		if (isCompact) {
 			const { width, height } = containerSize;
@@ -341,6 +419,8 @@ export function HydrometryMapOverlay() {
 							onSelectTab={handleSelectMobileTab}
 							onAddPoint={handleAddMarker}
 							isAddingPoint={isPlacingMarker}
+							hasWeatherAlert={hasWeatherAlert}
+							weatherAlertSeverity={highestWeatherAlertSeverity}
 						/>
 					)}
 
@@ -401,6 +481,72 @@ export function HydrometryMapOverlay() {
 											visibleStationIds={visibleStationIds}
 											activeRiver={activeRiver}
 											onActiveRiverChange={setActiveRiver}
+										/>
+									</div>
+									<div
+										aria-hidden="true"
+										className="h-(--mobile-drawer-bottom-clearance) shrink-0"
+									/>
+								</>
+							)}
+						</DrawerContent>
+					</Drawer>
+
+					<Drawer
+						open={activeMobileTab === "weather"}
+						onOpenChange={(open) => {
+							if (!open) {
+								setActiveMobileTab(null);
+							}
+						}}
+						swipeDirection="down"
+						showSwipeHandle
+						modal={true}
+					>
+						<DrawerContent
+							className={MOBILE_DRAWER_CONTENT_CLASS}
+							style={MOBILE_DRAWER_CONTENT_STYLE}
+						>
+							{activeMobileTab === "weather" && (
+								<>
+									<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 px-4 pt-3 pb-1.5 text-left">
+										<div className="min-w-0 flex-1 space-y-1 text-left">
+											<DrawerTitle className="text-base font-semibold text-balance text-foreground">
+												Meteorología
+											</DrawerTitle>
+											<DrawerDescription className="sr-only">
+												Pronóstico, lluvias y alertas para Clorinda y Asunción
+											</DrawerDescription>
+										</div>
+										<DrawerClose
+											render={
+												<Button
+													type="button"
+													variant="ghost"
+													size="icon"
+													aria-label="Cerrar meteorología"
+													className="size-11 shrink-0 touch-manipulation rounded-xl"
+												/>
+											}
+										>
+											<IconClose className="size-5" aria-hidden="true" />
+										</DrawerClose>
+									</DrawerHeader>
+									<div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 pt-1.5 pb-4">
+										<WeatherCitiesContent
+											cities={weatherCities}
+											isLoading={weatherQuery.isLoading}
+											isError={weatherQuery.isError}
+											errorMessage={
+												weatherQuery.error instanceof Error
+													? weatherQuery.error.message
+													: null
+											}
+											lastSuccessfulSyncAt={
+												weatherQuery.data?.lastSuccessfulSyncAt ?? null
+											}
+											activeCity={activeWeatherCity}
+											onActiveCityChange={setActiveWeatherCity}
 										/>
 									</div>
 									<div
@@ -478,23 +624,50 @@ export function HydrometryMapOverlay() {
 					</Drawer>
 				</>
 			) : (
-				<RiverLevelsPanel
-					upstreamTrends={snapshot?.upstreamTrends ?? []}
-					referenceLevels={snapshot?.referenceLevels ?? []}
-					stations={stations}
-					isLoading={isLoading}
-					isError={isError}
-					errorMessage={error instanceof Error ? error.message : null}
-					lastSuccessfulSyncAt={snapshot?.lastSuccessfulSyncAt ?? null}
-					onSelectStation={handleSelectStation}
-					onBoundsChange={handleHudBoundsChange}
-					onExpandedChange={setIsPanelExpanded}
-					compact={false}
-					defaultExpanded
-					visibleStationIds={visibleStationIds}
-					activeRiver={activeRiver}
-					onActiveRiverChange={setActiveRiver}
-				/>
+				<div
+					ref={desktopRailRef}
+					className="pointer-events-none fixed top-[max(0.75rem,env(safe-area-inset-top,0px))] left-[max(0.75rem,env(safe-area-inset-left,0px))] z-20 flex max-h-[calc(100dvh-8rem)] w-80 flex-col gap-2"
+				>
+					<RiverLevelsPanel
+						upstreamTrends={snapshot?.upstreamTrends ?? []}
+						referenceLevels={snapshot?.referenceLevels ?? []}
+						stations={stations}
+						isLoading={isLoading}
+						isError={isError}
+						errorMessage={error instanceof Error ? error.message : null}
+						lastSuccessfulSyncAt={snapshot?.lastSuccessfulSyncAt ?? null}
+						onSelectStation={handleSelectStation}
+						expanded={expandedDesktopPanel === "levels"}
+						onExpandedChange={(open) =>
+							setExpandedDesktopPanel(open ? "levels" : null)
+						}
+						compact={false}
+						stacked
+						visibleStationIds={visibleStationIds}
+						activeRiver={activeRiver}
+						onActiveRiverChange={setActiveRiver}
+					/>
+					<WeatherPanel
+						cities={weatherCities}
+						isLoading={weatherQuery.isLoading}
+						isError={weatherQuery.isError}
+						errorMessage={
+							weatherQuery.error instanceof Error
+								? weatherQuery.error.message
+								: null
+						}
+						lastSuccessfulSyncAt={
+							weatherQuery.data?.lastSuccessfulSyncAt ?? null
+						}
+						expanded={expandedDesktopPanel === "weather"}
+						onExpandedChange={(open) =>
+							setExpandedDesktopPanel(open ? "weather" : null)
+						}
+						stacked
+						activeCity={activeWeatherCity}
+						onActiveCityChange={setActiveWeatherCity}
+					/>
+				</div>
 			)}
 
 			<StationDetailDrawer

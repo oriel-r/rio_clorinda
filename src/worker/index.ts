@@ -16,6 +16,7 @@ import {
 } from "./modules/notifications/notifications.module";
 import { isPushBatchQueueMessage } from "./modules/notifications/notifications.queue";
 import { createRealtimeModule } from "./modules/realtime/realtime.module";
+import { createWeatherModule } from "./modules/weather/weather.module";
 import { createDb, type Database } from "./platform/cloudflare/db";
 import { createLogger } from "./platform/cloudflare/logger";
 import { createR2MediaStorage } from "./platform/cloudflare/r2-storage";
@@ -28,6 +29,7 @@ registerRoutes(app);
 registerErrorHandlers(app);
 
 const cronLogger = createLogger(["hydrometry", "cron"]);
+const weatherCronLogger = createLogger(["weather", "cron"]);
 const moderationLogger = createLogger(["markers", "moderation"]);
 const notificationsLogger = createLogger(["notifications", "worker"]);
 
@@ -82,6 +84,7 @@ const worker = {
 		const db = createDb(env.DB);
 		const hydrometry = createHydrometryModule({ db });
 		const notifications = createWorkerNotificationsModule(env, db);
+		const weather = createWeatherModule({ db });
 		const realtime = createRealtimeModule({
 			namespace: env.REALTIME,
 			waitUntil: (promise) => ctx.waitUntil(promise),
@@ -143,10 +146,43 @@ const worker = {
 				throw error;
 			});
 
+		const weatherSyncPromise = weather
+			.runScheduledSync()
+			.then((result) => {
+				if (result === null) {
+					weatherCronLogger.info(
+						"Scheduled weather sync skipped; no sources due",
+						{
+							cron: controller.cron,
+							scheduledTime: new Date(controller.scheduledTime).toISOString(),
+						},
+					);
+					return;
+				}
+				realtime.publish("weather");
+				weatherCronLogger.info("Scheduled weather sync completed", {
+					cron: controller.cron,
+					scheduledTime: new Date(controller.scheduledTime).toISOString(),
+					status: result.status,
+					succeededCount: result.succeededCount,
+					failedCount: result.failedCount,
+					sourceIds: result.sourceIds,
+				});
+			})
+			.catch((error) => {
+				weatherCronLogger.error("Scheduled weather sync failed", {
+					cron: controller.cron,
+					scheduledTime: new Date(controller.scheduledTime).toISOString(),
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
+
 		ctx.waitUntil(syncPromise);
+		ctx.waitUntil(weatherSyncPromise);
 		ctx.waitUntil(cleanupPromise);
 		ctx.waitUntil(moderationPromise);
 		await syncPromise;
+		await weatherSyncPromise;
 		await cleanupPromise;
 		await moderationPromise;
 	},
