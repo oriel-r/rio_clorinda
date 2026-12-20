@@ -17,6 +17,8 @@ export const STAGING = {
 	mediaBucketName: "clorinda-en-alerta-media-staging",
 	moderationQueueName: "rio-clorinda-image-moderation-staging",
 	moderationDlqName: "rio-clorinda-image-moderation-staging-dlq",
+	pushNotificationsQueueName: "rio-clorinda-push-notifications-staging",
+	pushNotificationsDlqName: "rio-clorinda-push-notifications-staging-dlq",
 	actorRateLimitNamespaceId: "2001",
 	ipRateLimitNamespaceId: "2002",
 	turnstileSiteKey: "1x00000000000000000000AA",
@@ -212,6 +214,8 @@ export function buildStagingWranglerConfig(
 		mediaBucketName: STAGING.mediaBucketName,
 		moderationQueueName: STAGING.moderationQueueName,
 		moderationDlqName: STAGING.moderationDlqName,
+		pushNotificationsQueueName: STAGING.pushNotificationsQueueName,
+		pushNotificationsDlqName: STAGING.pushNotificationsDlqName,
 		actorRateLimitNamespaceId: STAGING.actorRateLimitNamespaceId,
 		ipRateLimitNamespaceId: STAGING.ipRateLimitNamespaceId,
 	});
@@ -321,6 +325,22 @@ export function planStagingSecrets(
 		mutations.push({ name: "GOOGLE_VISION_API_KEY", value: visionApiKey });
 	}
 
+	const vapidPublicKey = readEnv("STAGING_VAPID_PUBLIC_KEY");
+	const vapidPrivateKey = readEnv("STAGING_VAPID_PRIVATE_KEY");
+	const vapidSubject = readEnv("STAGING_VAPID_SUBJECT");
+	if (vapidPublicKey || vapidPrivateKey || vapidSubject) {
+		if (!vapidPublicKey || !vapidPrivateKey || !vapidSubject) {
+			throw new Error(
+				"STAGING_VAPID_PUBLIC_KEY, STAGING_VAPID_PRIVATE_KEY, and STAGING_VAPID_SUBJECT must be provided together.",
+			);
+		}
+		mutations.push(
+			{ name: "VAPID_PUBLIC_KEY", value: vapidPublicKey },
+			{ name: "VAPID_PRIVATE_KEY", value: vapidPrivateKey },
+			{ name: "VAPID_SUBJECT", value: vapidSubject },
+		);
+	}
+
 	return mutations;
 }
 
@@ -334,6 +354,8 @@ export function buildStagingVariables(options: {
 		MEDIA_BUCKET_NAME: STAGING.mediaBucketName,
 		IMAGE_MODERATION_QUEUE_NAME: STAGING.moderationQueueName,
 		IMAGE_MODERATION_DLQ_NAME: STAGING.moderationDlqName,
+		PUSH_NOTIFICATIONS_QUEUE_NAME: STAGING.pushNotificationsQueueName,
+		PUSH_NOTIFICATIONS_DLQ_NAME: STAGING.pushNotificationsDlqName,
 		ACTOR_RATE_LIMIT_NAMESPACE_ID: STAGING.actorRateLimitNamespaceId,
 		IP_RATE_LIMIT_NAMESPACE_ID: STAGING.ipRateLimitNamespaceId,
 		VITE_TURNSTILE_SITE_KEY: STAGING.turnstileSiteKey,
@@ -663,6 +685,8 @@ async function main(): Promise<void> {
 	for (const queueName of [
 		STAGING.moderationDlqName,
 		STAGING.moderationQueueName,
+		STAGING.pushNotificationsDlqName,
+		STAGING.pushNotificationsQueueName,
 	]) {
 		if (!outputContainsName(queueListOutput, queueName)) {
 			console.log(`Creando cola ${queueName}...`);
