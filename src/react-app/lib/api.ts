@@ -9,6 +9,8 @@ import {
 	hydrometrySnapshotResponseSchema,
 	type SystemSettingResponse,
 	systemSettingResponseSchema,
+	type WeatherSnapshotResponse,
+	weatherSnapshotResponseSchema,
 } from "../../shared/api";
 import {
 	type CreateMarkerBody,
@@ -198,6 +200,17 @@ export function getHydrometrySnapshot(
 	return fetchJson(
 		"/api/hydrometry/snapshot",
 		hydrometrySnapshotResponseSchema,
+		buildReadInit(signal, options),
+	);
+}
+
+export function getWeatherSnapshot(
+	signal?: AbortSignal,
+	options?: ApiReadOptions,
+): Promise<WeatherSnapshotResponse> {
+	return fetchJson(
+		"/api/weather/snapshot",
+		weatherSnapshotResponseSchema,
 		buildReadInit(signal, options),
 	);
 }

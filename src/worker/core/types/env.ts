@@ -7,6 +7,7 @@ import type { EvacuationCentersModule } from "../../modules/evacuation-centers/e
 import type { NotificationsModule } from "../../modules/notifications/notifications.module";
 import type { RealtimeModule } from "../../modules/realtime/realtime.module";
 import type { SystemModule } from "../../modules/system/system.module";
+import type { WeatherModule } from "../../modules/weather/weather.module";
 
 export interface MediaBindings {
 	R2_ACCESS_KEY_ID?: string;
@@ -55,6 +56,7 @@ export interface AppServices {
 	readonly media: MediaModule;
 	readonly notifications: NotificationsModule;
 	readonly realtime: RealtimeModule;
+	readonly weather: WeatherModule;
 }
 
 export type AppEnv = {

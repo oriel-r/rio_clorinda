@@ -31,6 +31,10 @@ import {
 	createSystemModule,
 	type SystemModule,
 } from "../modules/system/system.module";
+import {
+	createWeatherModule,
+	type WeatherModule,
+} from "../modules/weather/weather.module";
 import { createActorModule, type ActorModule } from "./actor";
 import { createDb, type Database } from "../platform/cloudflare/db";
 import {
@@ -52,6 +56,7 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 	let pumpingStationsModule: PumpingStationsModule | undefined;
 	let evacuationCentersModule: EvacuationCentersModule | undefined;
 	let realtimeModule: RealtimeModule | undefined;
+	let weatherModule: WeatherModule | undefined;
 
 	const getDb = (): Database => {
 		db ??= createDb(c.env.DB);
@@ -73,6 +78,10 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 		get hydrometry() {
 			hydrometryModule ??= createHydrometryModule({ db: getDb() });
 			return hydrometryModule;
+		},
+		get weather() {
+			weatherModule ??= createWeatherModule({ db: getDb() });
+			return weatherModule;
 		},
 		get markers() {
 			markersModule ??= createMarkersModule({
