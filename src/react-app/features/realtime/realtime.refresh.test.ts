@@ -36,6 +36,8 @@ const MARKER = {
 	status: "active" as const,
 	moderationStatus: "approved" as const,
 	description: null,
+	contactPhone: null,
+	donationCategories: [],
 	lng: -57.7,
 	lat: -25.28,
 	createdAt: "2026-12-16T12:00:00.000Z",
