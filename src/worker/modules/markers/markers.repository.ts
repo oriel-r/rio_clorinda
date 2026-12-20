@@ -124,6 +124,8 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 				moderationStatus,
 				moderatedAt: moderationStatus === "approved" ? timestamp : null,
 				description: input.description ?? null,
+				contactPhone: input.contactPhone ?? null,
+				donationCategories: input.donationCategories ?? null,
 				lng: input.lng,
 				lat: input.lat,
 				createdAt: timestamp,

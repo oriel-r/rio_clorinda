@@ -247,9 +247,96 @@ describe("markers API", () => {
 		}
 	});
 
+	it("creates and lists donation points with normalized phone and categories", async () => {
+		const response = await post({
+			...IN_BOUNDS,
+			type: "punto-de-donaciones",
+			description: "Lunes a viernes de 9 a 18",
+			contactPhone: "03718 15-562269",
+			donationCategories: ["alimentos", "alimentos", "agua-potable"],
+		});
+		expect(response.status).toBe(201);
+		const created = await response.json<MarkerResponse>();
+		expect(created).toMatchObject({
+			type: "punto-de-donaciones",
+			description: "Lunes a viernes de 9 a 18",
+			contactPhone: "+5493718562269",
+			donationCategories: ["alimentos", "agua-potable"],
+			images: [],
+		});
+		expect(await list()).toEqual([created]);
+	});
+
+	it("rejects invalid donation payloads and donation fields on hazard markers", async () => {
+		const pendingKey = await putPendingObject({ contentType: "image/webp" });
+		for (const body of [
+			{ ...IN_BOUNDS, type: "punto-de-donaciones" },
+			{
+				...IN_BOUNDS,
+				type: "punto-de-donaciones",
+				contactPhone: "1234",
+				donationCategories: ["alimentos"],
+			},
+			{
+				...IN_BOUNDS,
+				type: "punto-de-donaciones",
+				contactPhone: "3718 562269",
+			},
+			{
+				...IN_BOUNDS,
+				type: "punto-de-donaciones",
+				contactPhone: "3718 562269",
+				donationCategories: ["alimentos"],
+				images: [{ key: pendingKey, contentType: "image/webp" }],
+			},
+			{
+				...IN_BOUNDS,
+				type: "calle-inundada",
+				contactPhone: "3718 562269",
+			},
+			{
+				...IN_BOUNDS,
+				type: "arbol-caido",
+				donationCategories: ["alimentos"],
+			},
+		]) {
+			expect((await post(body)).status).toBe(400);
+		}
+	});
+
+	it("lists legacy donation points with null phone and empty categories", async () => {
+		const legacyId = crypto.randomUUID();
+		const now = new Date().toISOString();
+		await env.DB.prepare(
+			"INSERT INTO markers (id, type, lng, lat, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+		)
+			.bind(
+				legacyId,
+				"punto-de-donaciones",
+				IN_BOUNDS.lng,
+				IN_BOUNDS.lat,
+				now,
+				now,
+			)
+			.run();
+		const markers = await list();
+		expect(markers).toHaveLength(1);
+		expect(markers[0]).toMatchObject({
+			id: legacyId,
+			type: "punto-de-donaciones",
+			contactPhone: null,
+			donationCategories: [],
+		});
+	});
+
 	it("rejects resolution submissions for non-hazard markers", async () => {
 		const donation = await (
-			await post({ ...IN_BOUNDS, type: "punto-de-donaciones" })
+			await post({
+				...IN_BOUNDS,
+				type: "punto-de-donaciones",
+				contactPhone: "3718 562269",
+				donationCategories: ["alimentos"],
+			})
 		).json<MarkerResponse>();
 		const pendingKey = await putPendingObject({ contentType: "image/webp" });
 		const response = await call(`${BASE}/${donation.id}/resolution`, {
