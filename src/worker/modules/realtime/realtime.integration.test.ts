@@ -81,6 +81,9 @@ afterEach(async () => {
 	await env.DB.prepare("DELETE FROM marker_resolution_reviews").run();
 	await env.DB.prepare("DELETE FROM marker_images").run();
 	await env.DB.prepare("DELETE FROM markers").run();
+	await env.DB.prepare(
+		"DELETE FROM road_closures WHERE id NOT IN ('san-ignacio-de-loyola', 'balsa-puerto-pilcomayo')",
+	).run();
 });
 
 async function expectNoMessage(client: SocketProbe): Promise<void> {
@@ -446,6 +449,82 @@ describe("realtime websocket endpoint and hub", () => {
 				target.GOOGLE_VISION_API_KEY = originalVisionKey;
 			}
 			target.IMAGE_MODERATION_QUEUE = originalQueue;
+		}
+	});
+
+	it("broadcasts road closure changes after authorized POST, PATCH and DELETE", async () => {
+		const response = await connect();
+		const client = probeSocket(response);
+		const authHeaders = {
+			"Content-Type": "application/json",
+			Authorization: "Bearer test-operator-token",
+		};
+		try {
+			expect(await client.nextMessage()).toEqual({ v: 1, type: "hello" });
+
+			const created = await SELF.fetch("http://example.com/api/road-closures", {
+				method: "POST",
+				headers: authHeaders,
+				body: JSON.stringify({
+					id: "rt-corte-test",
+					title: "Corte realtime",
+					lng: -57.71,
+					lat: -25.28,
+				}),
+			});
+			expect(created.status).toBe(201);
+			expect(await client.nextMessage()).toMatchObject({
+				v: 1,
+				type: "change",
+				resource: "road-closures",
+			});
+
+			const patched = await SELF.fetch(
+				"http://example.com/api/road-closures/rt-corte-test",
+				{
+					method: "PATCH",
+					headers: authHeaders,
+					body: JSON.stringify({ title: "Corte realtime editado" }),
+				},
+			);
+			expect(patched.status).toBe(200);
+			expect(await client.nextMessage()).toMatchObject({
+				v: 1,
+				type: "change",
+				resource: "road-closures",
+			});
+
+			const deleted = await SELF.fetch(
+				"http://example.com/api/road-closures/rt-corte-test",
+				{
+					method: "DELETE",
+					headers: { Authorization: "Bearer test-operator-token" },
+				},
+			);
+			expect(deleted.status).toBe(204);
+			expect(await client.nextMessage()).toMatchObject({
+				v: 1,
+				type: "change",
+				resource: "road-closures",
+			});
+
+			const unauthorized = await SELF.fetch(
+				"http://example.com/api/road-closures",
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						id: "rt-corte-sin-permiso",
+						title: "Sin permiso",
+						lng: -57.71,
+						lat: -25.28,
+					}),
+				},
+			);
+			expect(unauthorized.status).toBe(401);
+			await expectNoMessage(client);
+		} finally {
+			client.close();
 		}
 	});
 

@@ -6,6 +6,7 @@ import { mediaRouter } from "../../modules/media/media.routes";
 import { notificationsRouter } from "../../modules/notifications/notifications.routes";
 import { pumpingStationsRouter } from "../../modules/pumping-stations/pumping-stations.routes";
 import { realtimeRouter } from "../../modules/realtime/realtime.routes";
+import { roadClosuresRouter } from "../../modules/road-closures/road-closures.routes";
 import { systemRouter } from "../../modules/system/system.routes";
 import { weatherRouter } from "../../modules/weather/weather.routes";
 import type { AppEnv } from "../types/env";
@@ -18,6 +19,7 @@ export function registerRoutes(app: Hono<AppEnv>) {
 		.route("/api", markersRouter)
 		.route("/api", pumpingStationsRouter)
 		.route("/api", evacuationCentersRouter)
+		.route("/api", roadClosuresRouter)
 		.route("/api", mediaRouter)
 		.route("/api", notificationsRouter)
 		.route("/api", realtimeRouter);

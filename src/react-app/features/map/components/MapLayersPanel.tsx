@@ -1,4 +1,5 @@
 import IconDelete from "~icons/material-symbols/delete-rounded";
+import IconDoNotDisturbOn from "~icons/material-symbols/do-not-disturb-on-rounded";
 import IconDownload from "~icons/material-symbols/download-for-offline-rounded";
 import IconLayers from "~icons/material-symbols/layers-rounded";
 import IconMonitoring from "~icons/material-symbols/monitoring-rounded";
@@ -315,11 +316,17 @@ export function MapLayersPanel() {
 	const evacuationCenters = useMapLayerVisibilityStore(
 		(state) => state.evacuationCenters,
 	);
+	const roadClosures = useMapLayerVisibilityStore(
+		(state) => state.roadClosures,
+	);
 	const setPumpingStationsVisible = useMapLayerVisibilityStore(
 		(state) => state.setPumpingStationsVisible,
 	);
 	const setEvacuationCentersVisible = useMapLayerVisibilityStore(
 		(state) => state.setEvacuationCentersVisible,
+	);
+	const setRoadClosuresVisible = useMapLayerVisibilityStore(
+		(state) => state.setRoadClosuresVisible,
 	);
 	const markerTypes = useMapLayerVisibilityStore(
 		(state) => state.markerTypes,
@@ -355,6 +362,13 @@ export function MapLayersPanel() {
 			icon: IconNightShelter,
 			checked: evacuationCenters,
 			onCheckedChange: setEvacuationCentersVisible,
+		},
+		{
+			id: "map-layer-road-closures",
+			label: "Cortes de circulación",
+			icon: IconDoNotDisturbOn,
+			checked: roadClosures,
+			onCheckedChange: setRoadClosuresVisible,
 		},
 	];
 

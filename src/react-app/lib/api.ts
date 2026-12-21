@@ -40,6 +40,10 @@ import {
 	evacuationCenterListResponseSchema,
 } from "../../shared/evacuation-centers";
 import {
+	type RoadClosureListResponse,
+	roadClosureListResponseSchema,
+} from "../../shared/road-closures";
+import {
 	type PresignedUploadRequest,
 	type PresignedUploadResponse,
 	type PresignedUploadResponseItem,
@@ -333,6 +337,15 @@ export function listEvacuationCenters(
 		evacuationCenterListResponseSchema,
 		{ ...buildReadInit(signal, options) },
 	);
+}
+
+export function listRoadClosures(
+	signal?: AbortSignal,
+	options?: ApiReadOptions,
+): Promise<RoadClosureListResponse> {
+	return fetchJson("/api/road-closures", roadClosureListResponseSchema, {
+		...buildReadInit(signal, options),
+	});
 }
 
 export function requestPresignedUploads(

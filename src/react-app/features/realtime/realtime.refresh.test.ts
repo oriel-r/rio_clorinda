@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HYDROMETRY_SNAPSHOT_QUERY_KEY } from "@/features/hydrometry/use-hydrometry-snapshot";
 import { MARKERS_QUERY_KEY } from "@/features/markers/use-markers";
 import { PUMPING_STATIONS_QUERY_KEY } from "@/features/pumping-stations/use-pumping-stations";
+import { ROAD_CLOSURES_QUERY_KEY } from "@/features/road-closures/use-road-closures";
 import { WEATHER_SNAPSHOT_QUERY_KEY } from "@/features/weather/use-weather-snapshot";
 import {
 	getHydrometrySnapshot,
@@ -14,6 +15,7 @@ import {
 	listMarkers,
 	listPumpingStationHistory,
 	listPumpingStations,
+	listRoadClosures,
 } from "@/lib/api";
 import {
 	createRealtimeRefreshScheduler,
@@ -29,6 +31,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 		listPumpingStationHistory: vi.fn(),
 		getHydrometrySnapshot: vi.fn(),
 		getWeatherSnapshot: vi.fn(),
+		listRoadClosures: vi.fn(),
 	};
 });
 
@@ -201,6 +204,25 @@ describe("realtime active query refresh", () => {
 		);
 		unsubscribe();
 	});
+
+	it("force-refreshes an active road closures query through the network-only path", async () => {
+		const queryClient = new QueryClient();
+		const initial = { roadClosures: [] };
+		const unsubscribe = activate(
+			queryClient,
+			ROAD_CLOSURES_QUERY_KEY,
+			initial,
+		);
+		vi.mocked(listRoadClosures).mockResolvedValue(initial);
+
+		await refreshRealtimeResource(queryClient, "road-closures");
+
+		expect(listRoadClosures).toHaveBeenCalledWith(
+			expect.any(AbortSignal),
+			READ_OPTIONS,
+		);
+		unsubscribe();
+	});
 });
 
 describe("realtime refresh scheduler", () => {
@@ -229,6 +251,9 @@ describe("realtime refresh scheduler", () => {
 				lastSuccessfulSyncAt: null,
 				cities: [],
 			}),
+			activate(queryClient, ROAD_CLOSURES_QUERY_KEY, {
+				roadClosures: [],
+			}),
 		];
 		vi.mocked(listMarkers).mockResolvedValue({
 			markers: [],
@@ -249,6 +274,7 @@ describe("realtime refresh scheduler", () => {
 			lastSuccessfulSyncAt: null,
 			cities: [],
 		});
+		vi.mocked(listRoadClosures).mockResolvedValue({ roadClosures: [] });
 
 		const scheduler = createRealtimeRefreshScheduler(queryClient, {
 			shouldRefresh: () => true,
@@ -265,6 +291,7 @@ describe("realtime refresh scheduler", () => {
 		expect(listPumpingStations).toHaveBeenCalledTimes(1);
 		expect(getHydrometrySnapshot).not.toHaveBeenCalled();
 		expect(getWeatherSnapshot).not.toHaveBeenCalled();
+		expect(listRoadClosures).not.toHaveBeenCalled();
 
 		scheduler.enqueueAll();
 		await scheduler.flush();
@@ -272,6 +299,7 @@ describe("realtime refresh scheduler", () => {
 		expect(listPumpingStations).toHaveBeenCalledTimes(2);
 		expect(getHydrometrySnapshot).toHaveBeenCalledTimes(1);
 		expect(getWeatherSnapshot).toHaveBeenCalledTimes(1);
+		expect(listRoadClosures).toHaveBeenCalledTimes(1);
 
 		for (const unsubscribe of unsubscribes) {
 			unsubscribe();

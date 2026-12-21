@@ -28,6 +28,10 @@ import {
 	type RealtimeModule,
 } from "../modules/realtime/realtime.module";
 import {
+	createRoadClosuresModule,
+	type RoadClosuresModule,
+} from "../modules/road-closures/road-closures.module";
+import {
 	createSystemModule,
 	type SystemModule,
 } from "../modules/system/system.module";
@@ -55,6 +59,7 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 	let notificationsModule: NotificationsModule | undefined;
 	let pumpingStationsModule: PumpingStationsModule | undefined;
 	let evacuationCentersModule: EvacuationCentersModule | undefined;
+	let roadClosuresModule: RoadClosuresModule | undefined;
 	let realtimeModule: RealtimeModule | undefined;
 	let weatherModule: WeatherModule | undefined;
 
@@ -99,6 +104,10 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 		get evacuationCenters() {
 			evacuationCentersModule ??= createEvacuationCentersModule({ db: getDb() });
 			return evacuationCentersModule;
+		},
+		get roadClosures() {
+			roadClosuresModule ??= createRoadClosuresModule({ db: getDb() });
+			return roadClosuresModule;
 		},
 		get media() {
 			const presignerConfig = getR2PresignerConfig({

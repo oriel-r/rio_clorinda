@@ -6,6 +6,7 @@ import type { PumpingStationsModule } from "../../modules/pumping-stations/pumpi
 import type { EvacuationCentersModule } from "../../modules/evacuation-centers/evacuation-centers.module";
 import type { NotificationsModule } from "../../modules/notifications/notifications.module";
 import type { RealtimeModule } from "../../modules/realtime/realtime.module";
+import type { RoadClosuresModule } from "../../modules/road-closures/road-closures.module";
 import type { SystemModule } from "../../modules/system/system.module";
 import type { WeatherModule } from "../../modules/weather/weather.module";
 
@@ -53,6 +54,7 @@ export interface AppServices {
 	readonly markers: MarkersModule;
 	readonly pumpingStations: PumpingStationsModule;
 	readonly evacuationCenters: EvacuationCentersModule;
+	readonly roadClosures: RoadClosuresModule;
 	readonly media: MediaModule;
 	readonly notifications: NotificationsModule;
 	readonly realtime: RealtimeModule;
