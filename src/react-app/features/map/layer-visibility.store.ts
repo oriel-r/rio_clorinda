@@ -13,11 +13,13 @@ interface LayerVisibilityState {
 	hydrometryStations: boolean;
 	pumpingStations: boolean;
 	evacuationCenters: boolean;
+	roadClosures: boolean;
 	markerTypes: MarkerTypeVisibility;
 	setHydrometryVisible: (visible: boolean) => void;
 	toggleHydrometryVisible: () => void;
 	setPumpingStationsVisible: (visible: boolean) => void;
 	setEvacuationCentersVisible: (visible: boolean) => void;
+	setRoadClosuresVisible: (visible: boolean) => void;
 	setMarkerTypeVisible: (type: MarkerType, visible: boolean) => void;
 	toggleMarkerTypeVisible: (type: MarkerType) => void;
 	resetLayerVisibility: () => void;
@@ -27,6 +29,7 @@ interface PersistedLayerVisibility {
 	hydrometryStations: boolean;
 	pumpingStations: boolean;
 	evacuationCenters: boolean;
+	roadClosures: boolean;
 	markerTypes: MarkerTypeVisibility;
 }
 
@@ -66,6 +69,7 @@ export const useMapLayerVisibilityStore = create<LayerVisibilityState>()(
 			hydrometryStations: true,
 			pumpingStations: true,
 			evacuationCenters: true,
+			roadClosures: true,
 			markerTypes: { ...DEFAULT_MARKER_TYPES },
 			setHydrometryVisible: (visible) =>
 				set((state) =>
@@ -88,6 +92,10 @@ export const useMapLayerVisibilityStore = create<LayerVisibilityState>()(
 					state.evacuationCenters === visible
 						? state
 						: { evacuationCenters: visible },
+				),
+			setRoadClosuresVisible: (visible) =>
+				set((state) =>
+					state.roadClosures === visible ? state : { roadClosures: visible },
 				),
 			setMarkerTypeVisible: (type, visible) =>
 				set((state) =>
@@ -112,6 +120,7 @@ export const useMapLayerVisibilityStore = create<LayerVisibilityState>()(
 					hydrometryStations: true,
 					pumpingStations: true,
 					evacuationCenters: true,
+					roadClosures: true,
 					markerTypes: { ...DEFAULT_MARKER_TYPES },
 				}),
 		}),
@@ -122,6 +131,7 @@ export const useMapLayerVisibilityStore = create<LayerVisibilityState>()(
 				hydrometryStations: state.hydrometryStations,
 				pumpingStations: state.pumpingStations,
 				evacuationCenters: state.evacuationCenters,
+				roadClosures: state.roadClosures,
 				markerTypes: { ...state.markerTypes },
 			}),
 			merge: (persistedState, currentState) => {
@@ -137,6 +147,7 @@ export const useMapLayerVisibilityStore = create<LayerVisibilityState>()(
 					),
 					pumpingStations: sanitizeLayerFlag(persisted?.pumpingStations),
 					evacuationCenters: sanitizeLayerFlag(persisted?.evacuationCenters),
+					roadClosures: sanitizeLayerFlag(persisted?.roadClosures),
 					markerTypes: sanitizeMarkerTypes(persisted?.markerTypes),
 				};
 			},
