@@ -75,6 +75,11 @@ describe("pumping stations API", () => {
 			lng: -57.712094,
 			lat: -25.278333,
 		});
+		expect(stations.find((s) => s.id === "espana-y-barrera")).toMatchObject({
+			name: "Estación de Bombeo Ytororó",
+			lng: -57.70625,
+			lat: -25.295728,
+		});
 	});
 
 	it("updates the status and persists it", async () => {

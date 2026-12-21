@@ -137,7 +137,7 @@ INSERT INTO pumping_stations (
 VALUES
 	('zanjon-centrico', 'Estación de Bombeo - Zanjón Céntrico', -57.713882, -25.285045, 'running', '2026-12-01T12:30:00.000Z', '2026-12-15T22:58:44.000Z', '2026-12-01T12:30:00.000Z'),
 	('los-andes-y-barrera', 'Estación de Bombeo Los Andes y Barrera', -57.719688, -25.277974, 'stopped', '2026-12-01T12:31:00.000Z', '2026-12-15T22:58:44.000Z', '2026-12-01T12:31:00.000Z'),
-	('espana-y-barrera', 'Estación de Bombeo España y Barrera', -57.70625, -25.295728, 'unknown', NULL, '2026-12-15T22:58:44.000Z', '2026-12-15T22:58:44.000Z'),
+	('espana-y-barrera', 'Estación de Bombeo Ytororó', -57.70625, -25.295728, 'unknown', NULL, '2026-12-15T22:58:44.000Z', '2026-12-15T22:58:44.000Z'),
 	('loyola', 'Estación de Bombeo Loyola', -57.725422, -25.263653, 'running', '2026-12-01T12:32:00.000Z', '2026-12-17T00:20:36.000Z', '2026-12-01T12:32:00.000Z'),
 	('libertad', 'Estación de Bombeo Libertad', -57.712094, -25.278333, 'unknown', NULL, '2026-12-21T18:35:37.000Z', '2026-12-21T18:35:37.000Z')
 ON CONFLICT(id) DO UPDATE SET
