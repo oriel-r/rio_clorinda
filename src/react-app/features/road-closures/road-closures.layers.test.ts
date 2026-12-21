@@ -12,8 +12,8 @@ const baseClosure = {
 	id: "san-ignacio-de-loyola",
 	title: "Paso Internacional San Ignacio de Loyola",
 	description: "Circulación cortada en el paso internacional.",
-	lng: -57.724472,
-	lat: -25.264306,
+	lng: -57.727228,
+	lat: -25.265117,
 	startsAt: "2026-12-21T03:00:00.000Z",
 	endsAt: "2026-12-22T03:00:00.000Z",
 	createdAt: "2026-12-20T21:35:00.000Z",
@@ -33,7 +33,7 @@ describe("road closures layers", () => {
 				{
 					type: "Feature",
 					id: "san-ignacio-de-loyola",
-					geometry: { type: "Point", coordinates: [-57.724472, -25.264306] },
+					geometry: { type: "Point", coordinates: [-57.727228, -25.265117] },
 					properties: {
 						roadClosureId: "san-ignacio-de-loyola",
 						state: "scheduled",
@@ -53,7 +53,7 @@ describe("road closures layers", () => {
 				{
 					type: "Feature",
 					id: "san-ignacio-de-loyola",
-					geometry: { type: "Point", coordinates: [-57.724472, -25.264306] },
+					geometry: { type: "Point", coordinates: [-57.727228, -25.265117] },
 					properties: {
 						roadClosureId: "san-ignacio-de-loyola",
 						state: "active",

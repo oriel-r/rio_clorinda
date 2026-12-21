@@ -28,8 +28,8 @@ describe("road closures shared contracts", () => {
 			id: "san-ignacio-de-loyola",
 			title: "  Paso Internacional San Ignacio de Loyola  ",
 			description: "   ",
-			lng: -57.724472,
-			lat: -25.264306,
+			lng: -57.727228,
+			lat: -25.265117,
 			startsAt: "2026-12-21T00:00:00-03:00",
 			endsAt: "2026-12-22T06:00:00-03:00",
 		});
@@ -38,8 +38,8 @@ describe("road closures shared contracts", () => {
 			id: "san-ignacio-de-loyola",
 			title: "Paso Internacional San Ignacio de Loyola",
 			description: null,
-			lng: -57.724472,
-			lat: -25.264306,
+			lng: -57.727228,
+			lat: -25.265117,
 			startsAt: "2026-12-21T03:00:00.000Z",
 			endsAt: "2026-12-22T09:00:00.000Z",
 		});
