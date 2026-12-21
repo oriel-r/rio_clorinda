@@ -24,6 +24,7 @@ import {
 	reportPreflightResponseSchema,
 	type ReportPreflightRequest,
 	type ReportPreflightResponse,
+	type RespondMarkerFollowUpBody,
 	type SubmitMarkerResolutionBody,
 } from "../../shared/markers";
 import {
@@ -39,6 +40,10 @@ import {
 	type EvacuationCenterListResponse,
 	evacuationCenterListResponseSchema,
 } from "../../shared/evacuation-centers";
+import {
+	type RoadClosureListResponse,
+	roadClosureListResponseSchema,
+} from "../../shared/road-closures";
 import {
 	type PresignedUploadRequest,
 	type PresignedUploadResponse,
@@ -286,6 +291,21 @@ export function submitMarkerResolution(
 	);
 }
 
+export function respondMarkerFollowUp(
+	id: string,
+	input: RespondMarkerFollowUpBody,
+): Promise<MarkerResponse> {
+	return fetchJson(
+		`/api/markers/${encodeURIComponent(id)}/follow-up`,
+		markerResponseSchema,
+		{
+			method: "POST",
+			headers: JSON_HEADERS,
+			body: JSON.stringify(input),
+		},
+	);
+}
+
 export function listPumpingStations(
 	signal?: AbortSignal,
 	options?: ApiReadOptions,
@@ -333,6 +353,15 @@ export function listEvacuationCenters(
 		evacuationCenterListResponseSchema,
 		{ ...buildReadInit(signal, options) },
 	);
+}
+
+export function listRoadClosures(
+	signal?: AbortSignal,
+	options?: ApiReadOptions,
+): Promise<RoadClosureListResponse> {
+	return fetchJson("/api/road-closures", roadClosureListResponseSchema, {
+		...buildReadInit(signal, options),
+	});
 }
 
 export function requestPresignedUploads(

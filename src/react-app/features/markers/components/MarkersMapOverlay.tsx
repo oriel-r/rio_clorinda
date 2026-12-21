@@ -26,13 +26,22 @@ import {
 	useHumanVerification,
 	useMarkers,
 	useMoveMarker,
+	useRespondMarkerFollowUp,
 	useSubmitMarkerResolution,
 } from "@/features/markers/use-markers";
+import {
+	useNotificationsActions,
+	useNotificationsStore,
+} from "@/features/notifications";
+import { usePWAInstallStore } from "@/features/pwa/use-pwa-install";
 import {
 	getCurrentUserMarkerPosition,
 	UserLocationError,
 } from "@/features/markers/user-location";
-import { MarkerCreateSheet } from "@/features/markers/components/MarkerCreateSheet";
+import {
+	MarkerCreateSheet,
+	type MarkerCreateSubmission,
+} from "@/features/markers/components/MarkerCreateSheet";
 import { MarkerDetailDrawer } from "@/features/markers/components/MarkerDetailDrawer";
 import { useMarkerPlacementStore } from "@/features/markers/marker-placement.store";
 import { useIsCompactViewport } from "@/lib/use-media-query";
@@ -63,13 +72,37 @@ export function MarkersMapOverlay() {
 		string | null
 	>(null);
 	const saveAttemptNoticeIdRef = useRef(0);
-	const pendingSaveRef = useRef<{
-		description: string;
-		photos: File[];
-	} | null>(null);
+	const pendingSaveRef = useRef<MarkerCreateSubmission | null>(null);
 	const moveMutation = useMoveMarker();
 	const deleteMutation = useDeleteMarker();
 	const resolutionMutation = useSubmitMarkerResolution();
+	const followUpMutation = useRespondMarkerFollowUp();
+	const [followUpFeedback, setFollowUpFeedback] = useState<{
+		markerId: string;
+		message: string;
+	} | null>(null);
+	const pushSupported = useNotificationsStore((state) => state.pushSupported);
+	const pushServerEnabled = useNotificationsStore(
+		(state) => state.pushServerEnabled,
+	);
+	const pushPermission = useNotificationsStore((state) => state.permission);
+	const isPushSubscribed = useNotificationsStore((state) => state.isSubscribed);
+	const isSyncingPush = useNotificationsStore((state) => state.isSyncingPush);
+	const notificationsEnabled = useNotificationsStore((state) => state.enabled);
+	const markerFollowUpsEnabled = useNotificationsStore(
+		(state) => state.markerFollowUpsEnabled,
+	);
+	const isIOS = usePWAInstallStore((state) => state.isIOS);
+	const installed = usePWAInstallStore((state) => state.installed);
+	const { enableDevicePush } = useNotificationsActions();
+	const showPushFollowUpOptIn =
+		notificationsEnabled &&
+		markerFollowUpsEnabled &&
+		pushSupported &&
+		pushServerEnabled &&
+		pushPermission === "default" &&
+		!isPushSubscribed &&
+		!(isIOS && !installed);
 	const [needsResolutionVerification, setNeedsResolutionVerification] =
 		useState(false);
 	const [resolutionVerificationError, setResolutionVerificationError] =
@@ -161,11 +194,17 @@ export function MarkersMapOverlay() {
 				status: "active",
 				moderationStatus: "approved",
 				description: null,
+				contactPhone: null,
+				donationCategories: [],
 				lng: draft.position.lng,
 				lat: draft.position.lat,
 				createdAt: EPOCH_ISO,
 				updatedAt: EPOCH_ISO,
 				images: [],
+				isOwner: true,
+				followUpPending: false,
+				followUpMuted: false,
+				lastConfirmedActiveAt: null,
 			},
 		];
 	}, [draft, list]);
@@ -326,8 +365,7 @@ export function MarkersMapOverlay() {
 
 	const handleSave = useCallback(
 		(
-			descriptionText: string,
-			photos: File[],
+			submission: MarkerCreateSubmission,
 			options: { humanVerified?: boolean } = {},
 		) => {
 			if (!draft?.type) {
@@ -342,15 +380,17 @@ export function MarkersMapOverlay() {
 				return;
 			}
 			const position = draft.position;
-			const description = descriptionText.trim();
-			pendingSaveRef.current = { description: descriptionText, photos };
+			const description = submission.description.trim();
+			pendingSaveRef.current = submission;
 			createMutation.mutate(
 				{
 					lng: position.lng,
 					lat: position.lat,
 					type: draft.type,
 					description: description ? description : undefined,
-					photos,
+					contactPhone: submission.contactPhone,
+					donationCategories: submission.donationCategories,
+					photos: submission.photos,
 					humanVerified: options.humanVerified,
 				},
 				{
@@ -404,7 +444,7 @@ export function MarkersMapOverlay() {
 					setHumanVerificationError(null);
 					setTurnstileAttempt(0);
 					if (pending) {
-						handleSave(pending.description, pending.photos, {
+						handleSave(pending, {
 							humanVerified: true,
 						});
 					}
@@ -575,10 +615,32 @@ export function MarkersMapOverlay() {
 		resolutionMutation.reset();
 	}, [resolutionMutation]);
 
-	const handleClose = useCallback(
-		() => setSelectedFeature(null),
-		[setSelectedFeature],
+	const handleRespondFollowUp = useCallback(
+		(id: string, action: "still_active" | "mute") => {
+			setFollowUpFeedback(null);
+			followUpMutation.mutate(
+				{ id, action },
+				{
+					onSuccess: () => {
+						setFollowUpFeedback({
+							markerId: id,
+							message:
+								action === "mute"
+									? "Listo, no te vamos a volver a consultar por este punto."
+									: "Gracias por confirmar. Te volvemos a consultar más adelante.",
+						});
+					},
+				},
+			);
+		},
+		[followUpMutation],
 	);
+
+	const handleClose = useCallback(() => {
+		setFollowUpFeedback(null);
+		followUpMutation.reset();
+		setSelectedFeature(null);
+	}, [followUpMutation, setSelectedFeature]);
 
 	const hasSaveAttemptNotice = Boolean(saveAttemptNotice && !hasDraftPosition);
 	const hasTopNotices =
@@ -659,7 +721,7 @@ export function MarkersMapOverlay() {
 				onSelectType={handleSelectType}
 				onBackToTypePicker={handleBackToTypePicker}
 				onCancel={handleCancelPlacing}
-				onSave={(description, photos) => handleSave(description, photos)}
+				onSave={(submission) => handleSave(submission)}
 				onHumanToken={handleHumanToken}
 				onHumanVerificationFailure={() => setHumanVerificationError(null)}
 			/>
@@ -685,6 +747,25 @@ export function MarkersMapOverlay() {
 					setResolutionVerificationError(null)
 				}
 				onResolutionFlowReset={handleResolutionFlowReset}
+				onRespondFollowUp={handleRespondFollowUp}
+				isRespondingFollowUp={followUpMutation.isPending}
+				followUpError={
+					followUpMutation.isError && followUpMutation.error
+						? followUpMutation.error.message
+						: null
+				}
+				followUpFeedback={
+					followUpFeedback !== null &&
+					selectedMarker !== null &&
+					followUpFeedback.markerId === selectedMarker.id
+						? followUpFeedback.message
+						: null
+				}
+				showPushFollowUpOptIn={showPushFollowUpOptIn}
+				isEnablingPush={isSyncingPush}
+				onEnablePush={() => {
+					void enableDevicePush();
+				}}
 				compact={isCompact}
 			/>
 		</>

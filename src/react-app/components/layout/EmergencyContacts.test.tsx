@@ -206,4 +206,31 @@ describe("MobileBottomBar", () => {
 		await user.click(weatherTab);
 		expect(onSelectTab).toHaveBeenCalledWith("weather");
 	});
+
+	it("mantiene el botón + centrado en una grilla simétrica de 3 columnas", () => {
+		render(
+			<MobileBottomBar
+				activeTab={null}
+				onSelectTab={vi.fn()}
+				onAddPoint={vi.fn()}
+			/>,
+		);
+
+		const bar = screen.getByTestId("mobile-bottom-bar");
+		const grid = bar.firstElementChild as HTMLElement;
+		expect(grid.className).toContain("grid-cols-[1fr_auto_1fr]");
+		expect(grid.children).toHaveLength(3);
+		expect(grid.children[0]).toContainElement(
+			screen.getByRole("button", { name: "Niveles" }),
+		);
+		expect(grid.children[0]).toContainElement(
+			screen.getByRole("button", { name: "Clima" }),
+		);
+		expect(grid.children[1]).toBe(
+			screen.getByRole("button", { name: "Agregar punto en el mapa" }),
+		);
+		expect(grid.children[2]).toContainElement(
+			screen.getByRole("button", { name: "Teléfonos útiles" }),
+		);
+	});
 });

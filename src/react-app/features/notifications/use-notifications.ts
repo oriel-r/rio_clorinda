@@ -18,10 +18,14 @@ import {
 
 async function registerExistingOrNewSubscription(
 	vapidPublicKey: string,
+	markerFollowUpsEnabled: boolean,
 ): Promise<boolean> {
 	const subscription = await subscribeBrowserToPush(vapidPublicKey);
 	const serialized = serializePushSubscription(subscription);
-	await upsertPushSubscription(serialized);
+	await upsertPushSubscription({
+		...serialized,
+		markerFollowUpsEnabled,
+	});
 	return true;
 }
 
@@ -56,7 +60,10 @@ export async function syncNotificationsPushState(): Promise<void> {
 		try {
 			const subscription =
 				existing ?? (await subscribeBrowserToPush(vapidPublicKey));
-			await upsertPushSubscription(serializePushSubscription(subscription));
+			await upsertPushSubscription({
+				...serializePushSubscription(subscription),
+				markerFollowUpsEnabled: store.markerFollowUpsEnabled,
+			});
 			store.setPushRuntimeState({ isSubscribed: true, pushError: null });
 		} catch {
 			store.setPushRuntimeState({ isSubscribed: existing !== null });
@@ -119,7 +126,10 @@ export async function enableDevicePushNotifications(): Promise<boolean> {
 			return false;
 		}
 
-		await registerExistingOrNewSubscription(vapidPublicKey);
+		await registerExistingOrNewSubscription(
+			vapidPublicKey,
+			useNotificationsStore.getState().markerFollowUpsEnabled,
+		);
 		store.setPushPromptDismissed(true);
 		store.setPushRuntimeState({ isSubscribed: true, pushError: null });
 		return true;
@@ -168,6 +178,31 @@ export function useNotificationsActions() {
 		}
 	}, []);
 
+	const setMarkerFollowUpsEnabled = useCallback(async (nextEnabled: boolean) => {
+		const store = useNotificationsStore.getState();
+		store.setMarkerFollowUpsEnabled(nextEnabled);
+		if (!isPushSupported() || !store.isSubscribed) {
+			return;
+		}
+		store.setPushRuntimeState({ isSyncingPush: true, pushError: null });
+		try {
+			const existing = await getExistingPushSubscription();
+			if (existing) {
+				await upsertPushSubscription({
+					...serializePushSubscription(existing),
+					markerFollowUpsEnabled: nextEnabled,
+				});
+			}
+		} catch {
+			store.setPushRuntimeState({
+				pushError:
+					"No se pudo guardar la preferencia de seguimiento en este dispositivo.",
+			});
+		} finally {
+			store.setPushRuntimeState({ isSyncingPush: false });
+		}
+	}, []);
+
 	const enableDevicePush = useCallback(async () => {
 		return enableDevicePushNotifications();
 	}, []);
@@ -182,6 +217,7 @@ export function useNotificationsActions() {
 
 	return {
 		setNotificationsEnabled,
+		setMarkerFollowUpsEnabled,
 		enableDevicePush,
 		dismissPushPrompt,
 		dismissInAppNotice,

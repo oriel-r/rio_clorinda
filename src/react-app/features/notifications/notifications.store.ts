@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import {
 	encodeBase64Url,
-	type HydrometryNotificationPayload,
 	type NotificationDispatchState,
+	type PushNotificationPayload,
 } from "../../../shared/notifications";
 
 export const NOTIFICATIONS_PREFERENCES_KEY = "rio-clorinda:notifications:v1";
@@ -15,8 +15,10 @@ export type BrowserNotificationPermission =
 
 export interface PersistedNotificationPreferences {
 	enabled: boolean;
+	markerFollowUpsEnabled: boolean;
 	pushPromptDismissed: boolean;
 	lastSeenReading: NotificationDispatchState | null;
+	dismissedFollowUps: Record<string, string>;
 }
 
 interface StorageLike {
@@ -26,8 +28,10 @@ interface StorageLike {
 
 const DEFAULT_PREFERENCES: PersistedNotificationPreferences = {
 	enabled: true,
+	markerFollowUpsEnabled: true,
 	pushPromptDismissed: false,
 	lastSeenReading: null,
+	dismissedFollowUps: {},
 };
 
 function getSafeStorage(storage?: StorageLike): StorageLike | undefined {
@@ -63,10 +67,28 @@ export function loadNotificationPreferences(
 			typeof lastSeen.dispatchedAt === "string"
 				? lastSeen
 				: null;
+		const rawDismissed = parsed.dismissedFollowUps;
+		const dismissedFollowUps: Record<string, string> = {};
+		if (
+			rawDismissed &&
+			typeof rawDismissed === "object" &&
+			!Array.isArray(rawDismissed)
+		) {
+			for (const [markerId, timestamp] of Object.entries(rawDismissed)) {
+				if (typeof markerId === "string" && typeof timestamp === "string") {
+					dismissedFollowUps[markerId] = timestamp;
+				}
+			}
+		}
 		return {
 			enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : true,
+			markerFollowUpsEnabled:
+				typeof parsed.markerFollowUpsEnabled === "boolean"
+					? parsed.markerFollowUpsEnabled
+					: true,
 			pushPromptDismissed: parsed.pushPromptDismissed === true,
 			lastSeenReading: validLastSeen,
+			dismissedFollowUps,
 		};
 	} catch {
 		return { ...DEFAULT_PREFERENCES };
@@ -99,10 +121,12 @@ export interface NotificationsStoreState extends PersistedNotificationPreference
 	isSubscribed: boolean;
 	isSyncingPush: boolean;
 	pushError: string | null;
-	inAppNotice: HydrometryNotificationPayload | null;
+	inAppNotice: PushNotificationPayload | null;
 	setEnabled: (enabled: boolean) => void;
+	setMarkerFollowUpsEnabled: (enabled: boolean) => void;
 	setPushPromptDismissed: (dismissed: boolean) => void;
 	setLastSeenReading: (reading: NotificationDispatchState | null) => void;
+	dismissMarkerFollowUpNotice: (markerId: string, nowIso?: string) => void;
 	setPushRuntimeState: (
 		partial: Partial<
 			Pick<
@@ -117,7 +141,7 @@ export interface NotificationsStoreState extends PersistedNotificationPreference
 			>
 		>,
 	) => void;
-	setInAppNotice: (notice: HydrometryNotificationPayload | null) => void;
+	setInAppNotice: (notice: PushNotificationPayload | null) => void;
 	hydrateFromStorage: (storage?: StorageLike) => void;
 	resetForTests: () => void;
 }
@@ -127,8 +151,10 @@ const initialPreferences = loadNotificationPreferences();
 function persistFromState(state: NotificationsStoreState): void {
 	saveNotificationPreferences({
 		enabled: state.enabled,
+		markerFollowUpsEnabled: state.markerFollowUpsEnabled,
 		pushPromptDismissed: state.pushPromptDismissed,
 		lastSeenReading: state.lastSeenReading,
+		dismissedFollowUps: state.dismissedFollowUps,
 	});
 }
 
@@ -151,6 +177,18 @@ export const useNotificationsStore = create<NotificationsStoreState>(
 			}));
 			persistFromState(get());
 		},
+		setMarkerFollowUpsEnabled: (markerFollowUpsEnabled) => {
+			set((state) => ({
+				markerFollowUpsEnabled,
+				pushError: null,
+				inAppNotice:
+					!markerFollowUpsEnabled &&
+					state.inAppNotice?.type === "marker-follow-up"
+						? null
+						: state.inAppNotice,
+			}));
+			persistFromState(get());
+		},
 		setPushPromptDismissed: (pushPromptDismissed) => {
 			set({ pushPromptDismissed });
 			persistFromState(get());
@@ -159,19 +197,31 @@ export const useNotificationsStore = create<NotificationsStoreState>(
 			set({ lastSeenReading });
 			persistFromState(get());
 		},
+		dismissMarkerFollowUpNotice: (markerId, nowIso = new Date().toISOString()) => {
+			set((state) => ({
+				dismissedFollowUps: {
+					...state.dismissedFollowUps,
+					[markerId]: nowIso,
+				},
+			}));
+			persistFromState(get());
+		},
 		setPushRuntimeState: (partial) => set(partial),
 		setInAppNotice: (inAppNotice) => set({ inAppNotice }),
 		hydrateFromStorage: (storage) => {
 			const loaded = loadNotificationPreferences(storage);
 			set({
 				enabled: loaded.enabled,
+				markerFollowUpsEnabled: loaded.markerFollowUpsEnabled,
 				pushPromptDismissed: loaded.pushPromptDismissed,
 				lastSeenReading: loaded.lastSeenReading,
+				dismissedFollowUps: loaded.dismissedFollowUps,
 			});
 		},
 		resetForTests: () => {
 			set({
 				...DEFAULT_PREFERENCES,
+				dismissedFollowUps: {},
 				pushSupported: false,
 				permission: "unsupported",
 				pushServerEnabled: false,

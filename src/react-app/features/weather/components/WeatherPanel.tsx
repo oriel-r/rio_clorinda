@@ -278,6 +278,7 @@ export function WeatherCitiesContent({
 }: WeatherCitiesContentProps) {
 	const [uncontrolledCity, setUncontrolledCity] =
 		useState<WeatherCityId>("clorinda");
+	const [transitionDirection, setTransitionDirection] = useState(1);
 	const activeCity = controlledCity ?? uncontrolledCity;
 	const tabsBaseId = useId().replace(/:/g, "");
 	const tabRefs = useRef(new Map<WeatherCityId, HTMLButtonElement | null>());
@@ -291,6 +292,12 @@ export function WeatherCitiesContent({
 		orderedCities[0]?.id;
 
 	const handleSelectCity = (cityId: WeatherCityId) => {
+		const ids = orderedCities.map((city) => city.id);
+		const currentIndex = effectiveCityId ? ids.indexOf(effectiveCityId) : -1;
+		const nextIndex = ids.indexOf(cityId);
+		if (currentIndex >= 0 && nextIndex >= 0 && nextIndex !== currentIndex) {
+			setTransitionDirection(nextIndex > currentIndex ? 1 : -1);
+		}
 		setUncontrolledCity(cityId);
 		onActiveCityChange?.(cityId);
 	};
@@ -358,7 +365,7 @@ export function WeatherCitiesContent({
 	}
 
 	return (
-		<div className="space-y-2">
+		<div className="space-y-1.5">
 			{lastSuccessfulSyncAt && (
 				<p
 					data-testid="weather-last-sync"
@@ -388,13 +395,14 @@ export function WeatherCitiesContent({
 							id={`${tabsBaseId}-tab-${city.id}`}
 							data-testid={`weather-tab-${city.id}`}
 							aria-selected={isSelected}
+							aria-controls={`${tabsBaseId}-panel-${city.id}`}
 							tabIndex={isSelected ? 0 : -1}
 							onClick={() => handleSelectCity(city.id)}
 							className={cn(
-								"relative inline-flex min-h-11 touch-manipulation items-center justify-center gap-1.5 rounded-full border-b-2 px-3 py-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 motion-safe:transition-[color,background-color,box-shadow,border-color] motion-safe:duration-200",
+								"inline-flex min-h-11 touch-manipulation items-center justify-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 motion-safe:transition-[color,background-color,box-shadow] motion-safe:duration-200 motion-safe:ease-out",
 								isSelected
-									? "border-primary bg-background text-foreground shadow-sm"
-									: "border-transparent text-muted-foreground hover:text-foreground",
+									? "bg-background text-foreground shadow-sm"
+									: "text-muted-foreground hover:text-foreground",
 							)}
 						>
 							<span>{WEATHER_CITY_LABELS[city.id]}</span>
@@ -421,9 +429,21 @@ export function WeatherCitiesContent({
 							role="tabpanel"
 							id={`${tabsBaseId}-panel-${city.id}`}
 							data-testid={`weather-panel-${city.id}`}
+							data-state={isSelected ? "active" : "inactive"}
 							aria-labelledby={`${tabsBaseId}-tab-${city.id}`}
-							hidden={!isSelected}
-							className="col-start-1 row-start-1"
+							aria-hidden={!isSelected}
+							inert={!isSelected}
+							className={cn(
+								"col-start-1 row-start-1 motion-safe:transition-[opacity,transform,visibility] motion-safe:duration-300 motion-safe:ease-out",
+								isSelected
+									? "visible translate-x-0 opacity-100"
+									: cn(
+											"pointer-events-none invisible opacity-0",
+											transitionDirection > 0
+												? "translate-x-3"
+												: "-translate-x-3",
+										),
+							)}
 						>
 							<CityWeatherBody city={city} />
 						</div>
@@ -541,7 +561,7 @@ export function WeatherPanel({
 			{expanded && (
 				<div
 					id={contentId}
-					className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 [scrollbar-width:thin]"
+					className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] [scrollbar-width:thin]"
 				>
 					<WeatherCitiesContent
 						cities={cities}

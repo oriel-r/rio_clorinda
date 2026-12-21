@@ -1,15 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { HydrometryReading, HydrometryStationSnapshot } from "./hydrometry";
 import {
+	computeNextFollowUpAt,
 	encodeBase64Url,
 	formatHydrometryNotification,
+	formatMarkerFollowUpNotification,
+	formatMarkerFollowUpTag,
 	HYDROMETRY_PUSH_TAG,
 	isFloodStatusEscalation,
 	isValidP256PublicKey,
 	isValidPushAuthSecret,
 	isValidPushEndpointUrl,
+	isWithinMarkerFollowUpHours,
+	MARKER_FOLLOW_UP_INTERVALS_MS,
+	MAX_MARKER_FOLLOW_UPS,
 	NOTIFICATION_FALLBACK_STATION_ID,
 	NOTIFICATION_HERO_STATION_ID,
+	pushNotificationPayloadSchema,
 	SAT_FALLBACK_COOLDOWN_MS,
 	selectNotificationHeroStation,
 	shouldDispatchRiverNotification,
@@ -129,6 +136,7 @@ describe("push endpoint & key validation", () => {
 				endpoint: "https://fcm.googleapis.com/fcm/send/abc",
 				expirationTime: null,
 				keys: { p256dh: validKey, auth: validAuth },
+				markerFollowUpsEnabled: false,
 			}).success,
 		).toBe(true);
 	});
@@ -336,5 +344,73 @@ describe("formatHydrometryNotification", () => {
 		expect(payload.body).toContain("Alerta");
 		expect(payload.body).toContain("Escala SAT");
 		expect(payload.url).toBe("/?station=ina-puerto-pilcomayo-sat");
+	});
+});
+
+describe("marker follow-up notifications", () => {
+	const markerId = "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60";
+
+	it("formats RFC 8030-compatible Topic tags <= 32 URL-safe chars", () => {
+		const tag = formatMarkerFollowUpTag(markerId);
+		expect(tag.length).toBeLessThanOrEqual(32);
+		expect(tag).toMatch(/^[A-Za-z0-9_-]+$/);
+		expect(tag).toBe("mfu-7b8c0f6e5d2a4b7e9d0a1c2b");
+	});
+
+	it("enforces Buenos Aires active hours [09:00, 21:00) ART (UTC-3)", () => {
+		expect(
+			isWithinMarkerFollowUpHours(new Date("2026-12-20T11:59:59.000Z")),
+		).toBe(false);
+		expect(
+			isWithinMarkerFollowUpHours(new Date("2026-12-20T12:00:00.000Z")),
+		).toBe(true);
+		expect(
+			isWithinMarkerFollowUpHours(new Date("2026-12-20T23:59:59.000Z")),
+		).toBe(true);
+		expect(
+			isWithinMarkerFollowUpHours(new Date("2026-12-21T00:00:00.000Z")),
+		).toBe(false);
+	});
+
+	it("computes progressive 24h / +48h / +72h intervals and stops after max count", () => {
+		const baseMs = Date.parse("2026-12-20T15:00:00.000Z");
+		expect(computeNextFollowUpAt(baseMs, 0)).toBe(
+			new Date(baseMs + MARKER_FOLLOW_UP_INTERVALS_MS[0]).toISOString(),
+		);
+		expect(computeNextFollowUpAt(baseMs, 1)).toBe(
+			new Date(baseMs + MARKER_FOLLOW_UP_INTERVALS_MS[1]).toISOString(),
+		);
+		expect(computeNextFollowUpAt(baseMs, 2)).toBe(
+			new Date(baseMs + MARKER_FOLLOW_UP_INTERVALS_MS[2]).toISOString(),
+		);
+		expect(computeNextFollowUpAt(baseMs, MAX_MARKER_FOLLOW_UPS)).toBeNull();
+		expect(computeNextFollowUpAt(baseMs, -1)).toBeNull();
+	});
+
+	it("formats hazard and donation payloads and validates through the union schema", () => {
+		const hazard = formatMarkerFollowUpNotification({
+			markerId,
+			markerType: "calle-inundada",
+			description: "   Agua hasta la vereda en San Martín y Sarmiento, imposible pasar con auto  ",
+			followUpNumber: 1,
+		});
+		expect(hazard.title).toBe("¿Ya se solucionó tu reporte?");
+		expect(hazard.body).toContain("Calle inundada");
+		expect(hazard.body).toContain("…");
+		expect(hazard.url).toBe(`/?marker=${encodeURIComponent(markerId)}&followup=1`);
+		expect(hazard.tag.length).toBeLessThanOrEqual(32);
+		expect(pushNotificationPayloadSchema.safeParse(hazard).success).toBe(true);
+
+		const donation = formatMarkerFollowUpNotification({
+			markerId,
+			markerType: "punto-de-donaciones",
+			description: null,
+			followUpNumber: 2,
+		});
+		expect(donation.title).toBe("¿Sigue activo tu punto de donaciones?");
+		expect(donation.body).toBe(
+			"Tocá para confirmar si sigue recibiendo donaciones.",
+		);
+		expect(pushNotificationPayloadSchema.safeParse(donation).success).toBe(true);
 	});
 });

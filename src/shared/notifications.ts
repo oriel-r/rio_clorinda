@@ -8,6 +8,10 @@ import {
 	type TimePrecision,
 	timePrecisionSchema,
 } from "./hydrometry";
+import {
+	type CreatableMarkerType,
+	creatableMarkerTypeSchema,
+} from "./markers";
 
 export const NOTIFICATION_HERO_STATION_ID = "ina-puerto-pilcomayo-pna" as const;
 export const NOTIFICATION_FALLBACK_STATION_ID =
@@ -17,6 +21,31 @@ export const HYDROMETRY_DISPATCH_STATE_KEY =
 	"hydrometry:puerto-pilcomayo" as const;
 export const SAT_FALLBACK_COOLDOWN_MS = 3 * 60 * 60 * 1000;
 export const PUSH_ENDPOINT_MAX_LENGTH = 2048;
+
+export const MARKER_FOLLOW_UP_INTERVALS_MS = [
+	24 * 60 * 60 * 1000,
+	48 * 60 * 60 * 1000,
+	72 * 60 * 60 * 1000,
+] as const;
+export const MAX_MARKER_FOLLOW_UPS = MARKER_FOLLOW_UP_INTERVALS_MS.length;
+export const MARKER_FOLLOW_UP_QUIET_START_HOUR = 9;
+export const MARKER_FOLLOW_UP_QUIET_END_HOUR = 21;
+export const MARKER_FOLLOW_UP_ACTOR_COOLDOWN_MS = 20 * 60 * 60 * 1000;
+export const MARKER_FOLLOW_UP_IN_APP_DISMISS_MS = 20 * 60 * 60 * 1000;
+const MARKER_FOLLOW_UP_SNIPPET_MAX_LENGTH = 60;
+
+const BUENOS_AIRES_HOUR_FORMATTER = new Intl.DateTimeFormat("en-US", {
+	timeZone: "America/Argentina/Buenos_Aires",
+	hour: "numeric",
+	hourCycle: "h23",
+});
+
+const MARKER_FOLLOW_UP_TYPE_LABELS: Record<CreatableMarkerType, string> = {
+	"calle-inundada": "Calle inundada",
+	"arbol-caido": "Árbol caído",
+	"poste-caido": "Poste caído",
+	"punto-de-donaciones": "Punto de donaciones",
+};
 
 const IPV4_LITERAL_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+={0,2}$/;
@@ -170,6 +199,7 @@ export const upsertPushSubscriptionBodySchema = z.strictObject({
 		}),
 	expirationTime: z.number().finite().nullable().optional(),
 	keys: pushSubscriptionKeysSchema,
+	markerFollowUpsEnabled: z.boolean().optional(),
 });
 export type UpsertPushSubscriptionBody = z.infer<
 	typeof upsertPushSubscriptionBodySchema
@@ -222,6 +252,117 @@ export const hydrometryNotificationPayloadSchema = z.strictObject({
 export type HydrometryNotificationPayload = z.infer<
 	typeof hydrometryNotificationPayloadSchema
 >;
+
+export const markerFollowUpNotificationPayloadSchema = z.strictObject({
+	type: z.literal("marker-follow-up"),
+	markerId: z.uuid(),
+	markerType: creatableMarkerTypeSchema,
+	followUpNumber: z.number().int().min(1).max(MAX_MARKER_FOLLOW_UPS),
+	title: z.string().min(1),
+	body: z.string().min(1),
+	tag: z.string().min(1),
+	url: z.string().min(1),
+});
+export type MarkerFollowUpNotificationPayload = z.infer<
+	typeof markerFollowUpNotificationPayloadSchema
+>;
+
+export const pushNotificationPayloadSchema = z.discriminatedUnion("type", [
+	hydrometryNotificationPayloadSchema,
+	markerFollowUpNotificationPayloadSchema,
+]);
+export type PushNotificationPayload = z.infer<
+	typeof pushNotificationPayloadSchema
+>;
+
+export function formatMarkerFollowUpTag(markerId: string): string {
+	// Keep RFC 8030 Web Push Topic header <= 32 URL-safe chars.
+	return `mfu-${markerId.replace(/-/g, "").slice(0, 24)}`;
+}
+
+export function isWithinMarkerFollowUpHours(date: Date): boolean {
+	if (Number.isNaN(date.getTime())) {
+		return false;
+	}
+	const rawHour = Number(BUENOS_AIRES_HOUR_FORMATTER.format(date));
+	if (!Number.isFinite(rawHour)) {
+		return false;
+	}
+	const hour = rawHour === 24 ? 0 : rawHour;
+	return (
+		hour >= MARKER_FOLLOW_UP_QUIET_START_HOUR &&
+		hour < MARKER_FOLLOW_UP_QUIET_END_HOUR
+	);
+}
+
+export function computeNextFollowUpAt(
+	baseMs: number,
+	currentFollowUpCount: number,
+): string | null {
+	if (
+		!Number.isFinite(baseMs) ||
+		!Number.isInteger(currentFollowUpCount) ||
+		currentFollowUpCount < 0 ||
+		currentFollowUpCount >= MAX_MARKER_FOLLOW_UPS
+	) {
+		return null;
+	}
+	const intervalMs = MARKER_FOLLOW_UP_INTERVALS_MS[currentFollowUpCount];
+	return new Date(baseMs + intervalMs).toISOString();
+}
+
+function truncateFollowUpSnippet(description: string | null): string | null {
+	const trimmed = description?.trim();
+	if (!trimmed) {
+		return null;
+	}
+	if (trimmed.length <= MARKER_FOLLOW_UP_SNIPPET_MAX_LENGTH) {
+		return trimmed;
+	}
+	return `${trimmed.slice(0, MARKER_FOLLOW_UP_SNIPPET_MAX_LENGTH - 1).trimEnd()}…`;
+}
+
+export interface FormatMarkerFollowUpNotificationInput {
+	markerId: string;
+	markerType: CreatableMarkerType;
+	description: string | null;
+	followUpNumber: number;
+}
+
+export function formatMarkerFollowUpNotification(
+	input: FormatMarkerFollowUpNotificationInput,
+): MarkerFollowUpNotificationPayload {
+	const snippet = truncateFollowUpSnippet(input.description);
+	const isDonation = input.markerType === "punto-de-donaciones";
+	const label = MARKER_FOLLOW_UP_TYPE_LABELS[input.markerType];
+	const clampedFollowUp = Math.min(
+		MAX_MARKER_FOLLOW_UPS,
+		Math.max(1, Math.trunc(input.followUpNumber)),
+	);
+
+	const title = isDonation
+		? "¿Sigue activo tu punto de donaciones?"
+		: "¿Ya se solucionó tu reporte?";
+
+	const body = isDonation
+		? snippet
+			? `"${snippet}" · Tocá para confirmar si sigue recibiendo donaciones.`
+			: "Tocá para confirmar si sigue recibiendo donaciones."
+		: snippet
+			? `${label}: "${snippet}" · Tocá para actualizar el estado.`
+			: `${label} · Tocá para actualizar el estado.`;
+
+	return markerFollowUpNotificationPayloadSchema.parse({
+		type: "marker-follow-up",
+		markerId: input.markerId,
+		markerType: input.markerType,
+		followUpNumber: clampedFollowUp,
+		title,
+		body,
+		tag: formatMarkerFollowUpTag(input.markerId),
+		url: `/?marker=${encodeURIComponent(input.markerId)}&followup=1`,
+	});
+}
 
 export interface NotificationDispatchState {
 	stationId: string;

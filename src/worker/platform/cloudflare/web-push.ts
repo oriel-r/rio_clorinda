@@ -1,11 +1,12 @@
 import {
 	decodeBase64Url,
 	encodeBase64Url,
-	type HydrometryNotificationPayload,
+	type PushNotificationPayload,
 } from "../../../shared/notifications";
 
 const VAPID_TOKEN_TTL_SECONDS = 12 * 60 * 60;
 const PUSH_MESSAGE_TTL_SECONDS = 6 * 60 * 60;
+const MARKER_FOLLOW_UP_TTL_SECONDS = 4 * 60 * 60;
 const PUSH_FETCH_TIMEOUT_MS = 10_000;
 const RECORD_SIZE = 4096;
 const SALT_LENGTH = 16;
@@ -45,7 +46,7 @@ export type WebPushSendResult =
 export interface WebPushSender {
 	send(
 		subscription: WebPushSubscriptionTarget,
-		payload: HydrometryNotificationPayload,
+		payload: PushNotificationPayload,
 	): Promise<WebPushSendResult>;
 }
 
@@ -325,10 +326,15 @@ export function createWebPushSender(
 			]);
 
 			const urgency =
-				payload.floodStatus === "alert" ||
-				payload.floodStatus === "evacuation"
+				payload.type === "hydrometry-reading" &&
+				(payload.floodStatus === "alert" ||
+					payload.floodStatus === "evacuation")
 					? "high"
 					: "normal";
+			const ttlSeconds =
+				payload.type === "marker-follow-up"
+					? MARKER_FOLLOW_UP_TTL_SECONDS
+					: PUSH_MESSAGE_TTL_SECONDS;
 
 			const controller = new AbortController();
 			const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -339,7 +345,7 @@ export function createWebPushSender(
 						Authorization: authorization,
 						"Content-Encoding": "aes128gcm",
 						"Content-Type": "application/octet-stream",
-						TTL: String(PUSH_MESSAGE_TTL_SECONDS),
+						TTL: String(ttlSeconds),
 						Urgency: urgency,
 						Topic: payload.tag,
 					},

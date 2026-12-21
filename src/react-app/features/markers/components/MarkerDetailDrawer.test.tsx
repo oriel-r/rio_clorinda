@@ -31,11 +31,17 @@ const marker: MarkerResponse = {
 	status: "active",
 	moderationStatus: "approved",
 	description: "Agua hasta la vereda, no pasan autos",
+	contactPhone: null,
+	donationCategories: [],
 	lng: -57.7,
 	lat: -25.28,
 	createdAt: "2026-12-14T00:00:00.000Z",
 	updatedAt: "2026-12-14T00:00:00.000Z",
 	images: [],
+	isOwner: false,
+	followUpPending: false,
+	followUpMuted: false,
+	lastConfirmedActiveAt: null,
 };
 
 function image(id: string, sortOrder: number) {
@@ -280,6 +286,52 @@ describe("MarkerDetailDrawer", () => {
 		expect(
 			screen.queryByRole("button", { name: "Marcar como solucionado" }),
 		).not.toBeInTheDocument();
+		expect(
+			screen.queryByTestId("marker-donation-categories"),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByTestId("marker-contact-phone"),
+		).not.toBeInTheDocument();
+	});
+
+	it("shows donation categories and Call / WhatsApp links for donation points", () => {
+		render(
+			<MarkerDetailDrawer
+				marker={{
+					...marker,
+					type: "punto-de-donaciones",
+					description: "Lunes a viernes de 9 a 18",
+					contactPhone: "+5493718562269",
+					donationCategories: ["alimentos", "agua-potable", "otros"],
+				}}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+			/>,
+		);
+
+		const categories = screen.getByTestId("marker-donation-categories");
+		expect(categories).toHaveTextContent("Qué se recibe");
+		expect(categories).toHaveTextContent("Alimentos");
+		expect(categories).toHaveTextContent("Agua potable");
+		expect(categories).toHaveTextContent("Otros");
+
+		const phoneCard = screen.getByTestId("marker-contact-phone");
+		expect(phoneCard).toHaveTextContent("+54 9 3718 562269");
+
+		const callLink = screen.getByRole("link", {
+			name: "Llamar al +54 9 3718 562269",
+		});
+		expect(callLink).toHaveAttribute("href", "tel:+5493718562269");
+
+		const whatsappLink = screen.getByRole("link", {
+			name: "Escribir por WhatsApp al +54 9 3718 562269",
+		});
+		expect(whatsappLink).toHaveAttribute(
+			"href",
+			"https://wa.me/5493718562269",
+		);
+		expect(whatsappLink).toHaveAttribute("target", "_blank");
+		expect(whatsappLink).toHaveAttribute("rel", "noreferrer noopener");
 	});
 
 	it("shows resolution errors and Turnstile verification inside the resolution flow", async () => {
@@ -379,5 +431,93 @@ describe("MarkerDetailDrawer", () => {
 		expect(
 			screen.getByRole("button", { name: "Cómo llegar a Calle inundada" }),
 		).toBeInTheDocument();
+	});
+
+	it("renders the hazard follow-up card and wires resolution, still_active, and mute actions", async () => {
+		const onRespondFollowUp = vi.fn();
+		const user = userEvent.setup();
+		render(
+			<MarkerDetailDrawer
+				marker={{
+					...marker,
+					isOwner: true,
+					followUpPending: true,
+					lastConfirmedActiveAt: "2026-12-15T12:00:00.000Z",
+				}}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				onSubmitResolution={vi.fn()}
+				onRespondFollowUp={onRespondFollowUp}
+			/>,
+		);
+
+		expect(screen.getByText(/Confirmado activo el/i)).toBeInTheDocument();
+		const card = screen.getByTestId("marker-follow-up-card");
+		expect(card).toHaveTextContent("¿Ya se solucionó este punto?");
+
+		await user.click(screen.getByRole("button", { name: "Sigue igual" }));
+		expect(onRespondFollowUp).toHaveBeenCalledWith(marker.id, "still_active");
+
+		await user.click(
+			screen.getByRole("button", { name: "No volver a preguntar" }),
+		);
+		expect(onRespondFollowUp).toHaveBeenCalledWith(marker.id, "mute");
+
+		await user.click(screen.getByRole("button", { name: "Sí, se solucionó" }));
+		expect(
+			screen.getByRole("button", { name: "Enviar a revisión" }),
+		).toBeInTheDocument();
+	});
+
+	it("renders the donation follow-up card and opens delete confirmation on Ya no recibe", async () => {
+		const onRespondFollowUp = vi.fn();
+		const user = userEvent.setup();
+		render(
+			<MarkerDetailDrawer
+				marker={{
+					...marker,
+					type: "punto-de-donaciones",
+					isOwner: true,
+					followUpPending: true,
+				}}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				onRespondFollowUp={onRespondFollowUp}
+			/>,
+		);
+
+		const card = screen.getByTestId("marker-follow-up-card");
+		expect(card).toHaveTextContent("¿Sigue activo este punto de donaciones?");
+
+		await user.click(screen.getByRole("button", { name: "Sí, sigue activo" }));
+		expect(onRespondFollowUp).toHaveBeenCalledWith(marker.id, "still_active");
+
+		await user.click(screen.getByRole("button", { name: "Ya no recibe" }));
+		expect(
+			screen.getByRole("button", { name: "Confirmar eliminación" }),
+		).toBeInTheDocument();
+	});
+
+	it("shows push opt-in for owners when enabled and triggers callback", async () => {
+		const onEnablePush = vi.fn();
+		const user = userEvent.setup();
+		render(
+			<MarkerDetailDrawer
+				marker={{
+					...marker,
+					isOwner: true,
+					followUpPending: false,
+					followUpMuted: false,
+				}}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				showPushFollowUpOptIn
+				onEnablePush={onEnablePush}
+			/>,
+		);
+
+		expect(screen.getByTestId("marker-push-opt-in")).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Activar avisos" }));
+		expect(onEnablePush).toHaveBeenCalledTimes(1);
 	});
 });

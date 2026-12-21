@@ -4,6 +4,19 @@ import {
 	markerImageInputSchema,
 	markerImageResponseSchema,
 } from "./media";
+import {
+	buildMarkerPhoneLinks,
+	formatMarkerPhone,
+	MAX_MARKER_PHONE_INPUT_LENGTH,
+	normalizeMarkerPhone,
+} from "./phone";
+
+export {
+	buildMarkerPhoneLinks,
+	formatMarkerPhone,
+	MAX_MARKER_PHONE_INPUT_LENGTH,
+	normalizeMarkerPhone,
+};
 
 export const MARKER_BOUNDS = {
 	minLng: -57.86,
@@ -66,6 +79,26 @@ export function isHazardMarkerType(type: MarkerType): type is HazardMarkerType {
 	return (HAZARD_MARKER_TYPES as readonly MarkerType[]).includes(type);
 }
 
+export const DONATION_CATEGORIES = [
+	"alimentos",
+	"agua-potable",
+	"ropa-y-calzado",
+	"colchones-y-frazadas",
+	"higiene-y-limpieza",
+	"medicamentos",
+	"alimento-para-mascotas",
+	"otros",
+] as const;
+
+export const donationCategorySchema = z.enum(DONATION_CATEGORIES);
+export type DonationCategory = z.infer<typeof donationCategorySchema>;
+
+export function isDonationMarkerType(
+	type: MarkerType,
+): type is "punto-de-donaciones" {
+	return type === "punto-de-donaciones";
+}
+
 export const markerPositionSchema = z.object({
 	lng: z.number().min(MARKER_BOUNDS.minLng).max(MARKER_BOUNDS.maxLng),
 	lat: z.number().min(MARKER_BOUNDS.minLat).max(MARKER_BOUNDS.maxLat),
@@ -87,20 +120,102 @@ export const markerDescriptionSchema = z
 	.optional()
 	.transform((value) => (value && value.length > 0 ? value : undefined));
 
-export const createMarkerBodySchema = markerPositionSchema.extend({
-	type: creatableMarkerTypeSchema,
-	description: markerDescriptionSchema,
-	images: z
-		.array(markerImageInputSchema)
-		.max(MAX_MARKER_IMAGES)
-		.optional()
-		.transform((value) => (value && value.length > 0 ? value : undefined)),
-});
+export const markerContactPhoneSchema = z
+	.string()
+	.trim()
+	.max(MAX_MARKER_PHONE_INPUT_LENGTH)
+	.transform((value, ctx) => {
+		if (value.length === 0) {
+			return undefined;
+		}
+		const normalized = normalizeMarkerPhone(value);
+		if (!normalized) {
+			ctx.addIssue({
+				code: "custom",
+				message:
+					"Ingresá un teléfono válido con código de área (ej. 3718 562269 o +595 981 123456).",
+			});
+			return z.NEVER;
+		}
+		return normalized;
+	})
+	.optional();
+
+export const markerDonationCategoriesSchema = z
+	.array(donationCategorySchema)
+	.transform((value) =>
+		value.length > 0 ? Array.from(new Set(value)) : undefined,
+	)
+	.optional();
+
+export const createMarkerBodySchema = markerPositionSchema
+	.extend({
+		type: creatableMarkerTypeSchema,
+		description: markerDescriptionSchema,
+		contactPhone: markerContactPhoneSchema,
+		donationCategories: markerDonationCategoriesSchema,
+		images: z
+			.array(markerImageInputSchema)
+			.max(MAX_MARKER_IMAGES)
+			.optional()
+			.transform((value) => (value && value.length > 0 ? value : undefined)),
+	})
+	.superRefine((data, ctx) => {
+		if (data.type === "punto-de-donaciones") {
+			if (!data.contactPhone) {
+				ctx.addIssue({
+					code: "custom",
+					path: ["contactPhone"],
+					message: "Ingresá un teléfono de contacto.",
+				});
+			}
+			if (!data.donationCategories || data.donationCategories.length === 0) {
+				ctx.addIssue({
+					code: "custom",
+					path: ["donationCategories"],
+					message: "Elegí al menos una categoría.",
+				});
+			}
+			if (data.images && data.images.length > 0) {
+				ctx.addIssue({
+					code: "custom",
+					path: ["images"],
+					message: "Los puntos de donaciones no admiten fotos.",
+				});
+			}
+			return;
+		}
+		if (data.contactPhone !== undefined) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["contactPhone"],
+				message: "El teléfono solo corresponde a puntos de donaciones.",
+			});
+		}
+		if (data.donationCategories !== undefined) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["donationCategories"],
+				message: "Las categorías solo corresponden a puntos de donaciones.",
+			});
+		}
+	});
 export const updateMarkerBodySchema = markerPositionSchema;
 
 export const submitMarkerResolutionBodySchema = z.object({
 	image: markerImageInputSchema,
 });
+
+export const MARKER_FOLLOW_UP_ACTIONS = ["still_active", "mute"] as const;
+export const markerFollowUpActionSchema = z.enum(MARKER_FOLLOW_UP_ACTIONS);
+export type MarkerFollowUpAction = z.infer<typeof markerFollowUpActionSchema>;
+
+export const respondMarkerFollowUpBodySchema = z.strictObject({
+	action: markerFollowUpActionSchema,
+});
+export type RespondMarkerFollowUpBody = z.infer<
+	typeof respondMarkerFollowUpBodySchema
+>;
 
 export type CreateMarkerBody = z.infer<typeof createMarkerBodySchema>;
 export type UpdateMarkerBody = z.infer<typeof updateMarkerBodySchema>;
@@ -114,11 +229,17 @@ export const markerResponseSchema = z.object({
 	status: markerStatusSchema,
 	moderationStatus: markerModerationStatusSchema.default("approved"),
 	description: z.string().nullable(),
+	contactPhone: z.string().nullable().default(null),
+	donationCategories: z.array(donationCategorySchema).default([]),
 	lng: z.number(),
 	lat: z.number(),
 	createdAt: z.iso.datetime(),
 	updatedAt: z.iso.datetime(),
 	images: z.array(markerImageResponseSchema).default([]),
+	isOwner: z.boolean().default(false),
+	followUpPending: z.boolean().default(false),
+	followUpMuted: z.boolean().default(false),
+	lastConfirmedActiveAt: z.iso.datetime().nullable().default(null),
 });
 
 export type MarkerResponse = z.infer<typeof markerResponseSchema>;

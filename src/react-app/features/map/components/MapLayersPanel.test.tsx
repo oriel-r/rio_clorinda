@@ -99,7 +99,7 @@ describe("MapLayersPanel", () => {
 		).not.toBeInTheDocument();
 	});
 
-	it("shows hydrometry stations only on the Indicadores tab", async () => {
+	it("shows indicator toggles including road closures only on the Indicadores tab", async () => {
 		const user = userEvent.setup();
 		render(<MapLayersPanel />);
 
@@ -112,8 +112,37 @@ describe("MapLayersPanel", () => {
 			}),
 		).toHaveAttribute("aria-checked", "true");
 		expect(
+			screen.getByRole("switch", {
+				name: "Cortes de circulación",
+			}),
+		).toHaveAttribute("aria-checked", "true");
+		expect(
 			screen.queryByRole("switch", { name: "Calle inundada" }),
 		).not.toBeInTheDocument();
+	});
+
+	it("toggles road closures from the Indicadores tab and persists the choice", async () => {
+		const user = userEvent.setup();
+		render(<MapLayersPanel />);
+
+		await user.click(screen.getByRole("button", { name: "Capas" }));
+		await user.click(screen.getByRole("tab", { name: "Indicadores" }));
+		const closuresSwitch = await screen.findByRole("switch", {
+			name: "Cortes de circulación",
+		});
+		await user.click(closuresSwitch);
+
+		expect(closuresSwitch).toHaveAttribute("aria-checked", "false");
+		expect(useMapLayerVisibilityStore.getState().roadClosures).toBe(false);
+
+		const raw = window.localStorage.getItem(
+			MAP_LAYER_VISIBILITY_STORAGE_KEY,
+		);
+		expect(raw).toBeTruthy();
+		const persisted = JSON.parse(raw ?? "{}") as {
+			state: { roadClosures: boolean };
+		};
+		expect(persisted.state.roadClosures).toBe(false);
 	});
 
 	it("moves between tabs with arrow, Home and End keys", async () => {

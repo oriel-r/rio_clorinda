@@ -17,6 +17,11 @@ export const pushSubscriptions = sqliteTable(
 		expirationTime: text("expiration_time"),
 		actorSessionHash: text("actor_session_hash"),
 		userAgent: text("user_agent"),
+		markerFollowUpsEnabled: integer("marker_follow_ups_enabled", {
+			mode: "boolean",
+		})
+			.notNull()
+			.default(true),
 		createdAt: text("created_at").notNull(),
 		updatedAt: text("updated_at").notNull(),
 		lastNotifiedAt: text("last_notified_at"),
@@ -25,6 +30,9 @@ export const pushSubscriptions = sqliteTable(
 	(table) => [
 		uniqueIndex("push_subscriptions_endpoint_uidx").on(table.endpoint),
 		index("push_subscriptions_created_at_idx").on(table.createdAt),
+		index("push_subscriptions_actor_session_hash_idx").on(
+			table.actorSessionHash,
+		),
 	],
 );
 

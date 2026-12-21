@@ -1,4 +1,10 @@
-import { type CSSProperties, useId, useRef, useState } from "react";
+import {
+	type CSSProperties,
+	type FormEvent,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import IconCheck from "~icons/material-symbols/check-rounded";
 import IconClose from "~icons/material-symbols/close-rounded";
 import IconPhotoCamera from "~icons/material-symbols/photo-camera-rounded";
@@ -21,6 +27,7 @@ import {
 } from "@/features/media/process-image";
 import {
 	CREATABLE_MARKER_TYPE_META,
+	DONATION_CATEGORY_OPTIONS,
 	getMarkerTypeMeta,
 	MARKER_GROUP_LABELS,
 	type MarkerTypeMeta,
@@ -28,8 +35,12 @@ import {
 import type { MarkerDraft } from "@/features/markers/marker-placement.store";
 import { MAX_MARKER_IMAGES } from "../../../../shared/media";
 import {
+	isDonationMarkerType,
 	MAX_MARKER_DESCRIPTION_LENGTH,
+	MAX_MARKER_PHONE_INPUT_LENGTH,
+	normalizeMarkerPhone,
 	type CreatableMarkerType,
+	type DonationCategory,
 } from "../../../../shared/markers";
 
 const COMPACT_SHEET_STYLE = {
@@ -52,6 +63,13 @@ const STEP_PANEL_BASE_CLASS =
 
 type CreateStep = "type" | "details";
 
+export interface MarkerCreateSubmission {
+	description: string;
+	photos: File[];
+	contactPhone?: string;
+	donationCategories?: DonationCategory[];
+}
+
 export interface MarkerCreateSheetProps {
 	isPlacing: boolean;
 	draft: MarkerDraft | null;
@@ -65,7 +83,7 @@ export interface MarkerCreateSheetProps {
 	onSelectType: (type: CreatableMarkerType) => void;
 	onBackToTypePicker: () => void;
 	onCancel: () => void;
-	onSave: (description: string, photos: File[]) => void;
+	onSave: (submission: MarkerCreateSubmission) => void;
 	onHumanToken?: (token: string) => void;
 	onHumanVerificationFailure?: () => void;
 }
@@ -131,12 +149,24 @@ export function MarkerCreateSheet({
 	onHumanVerificationFailure,
 }: MarkerCreateSheetProps) {
 	const [description, setDescription] = useState("");
+	const [contactPhone, setContactPhone] = useState("");
+	const [donationCategories, setDonationCategories] = useState<
+		DonationCategory[]
+	>([]);
+	const [phoneTouched, setPhoneTouched] = useState(false);
+	const [submitAttempted, setSubmitAttempted] = useState(false);
 	const [photos, setPhotos] = useState<PhotoDraft[]>([]);
 	const [photoError, setPhotoError] = useState<string | null>(null);
 	const cameraInputRef = useRef<HTMLInputElement>(null);
 	const galleryInputRef = useRef<HTMLInputElement>(null);
+	const phoneInputRef = useRef<HTMLInputElement>(null);
+	const firstCategoryInputRef = useRef<HTMLInputElement>(null);
 	const descriptionId = useId();
 	const counterId = useId();
+	const phoneId = useId();
+	const phoneHintId = useId();
+	const phoneErrorId = useId();
+	const categoriesErrorId = useId();
 
 	const [lastOpenDraft, setLastOpenDraft] = useState<MarkerDraft | null>(draft);
 	if (isPlacing && draft !== lastOpenDraft) {
@@ -145,6 +175,10 @@ export function MarkerCreateSheet({
 
 	const clearForm = () => {
 		setDescription("");
+		setContactPhone("");
+		setDonationCategories([]);
+		setPhoneTouched(false);
+		setSubmitAttempted(false);
 		setPhotoError(null);
 		setPhotos((current) => {
 			if (current.length === 0) {
@@ -254,6 +288,53 @@ export function MarkerCreateSheet({
 	const hasPhotos = photos.length > 0;
 	const isProcessingPhoto = photos.some((photo) => photo.status === "processing");
 	const photoFailure = photos.find((photo) => photo.status === "error")?.error;
+	const isDonationPoint = detailsMeta
+		? isDonationMarkerType(detailsMeta.id)
+		: false;
+	const normalizedPhone = normalizeMarkerPhone(contactPhone);
+	const phoneError = !contactPhone.trim()
+		? "Ingresá un teléfono de contacto."
+		: !normalizedPhone
+			? "Ingresá un teléfono válido con código de área (ej. 3718 562269 o +595 981 123456)."
+			: null;
+	const showPhoneError = Boolean(phoneError && (submitAttempted || phoneTouched));
+	const showCategoriesError =
+		submitAttempted && donationCategories.length === 0;
+	const fieldsDisabled = needsHumanVerification || isSaving;
+
+	const toggleDonationCategory = (category: DonationCategory) => {
+		setDonationCategories((current) =>
+			current.includes(category)
+				? current.filter((item) => item !== category)
+				: [...current, category],
+		);
+	};
+
+	const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+		event.preventDefault();
+		if (isDonationPoint) {
+			setSubmitAttempted(true);
+			if (!normalizedPhone) {
+				phoneInputRef.current?.focus();
+				return;
+			}
+			if (donationCategories.length === 0) {
+				firstCategoryInputRef.current?.focus();
+				return;
+			}
+			onSave({
+				description,
+				photos: [],
+				contactPhone: normalizedPhone,
+				donationCategories,
+			});
+			return;
+		}
+		if (hasPhotoIssues) {
+			return;
+		}
+		onSave({ description, photos: readyPhotos });
+	};
 
 	return (
 		<Drawer
@@ -396,7 +477,9 @@ export function MarkerCreateSheet({
 										{detailsMeta.label}
 									</DrawerTitle>
 									<DrawerDescription className="sr-only">
-										Completá los datos opcionales y guardá el punto.
+										{isDonationPoint
+											? "Completá el teléfono, qué se recibe y guardá el punto."
+											: "Completá los datos opcionales y guardá el punto."}
 									</DrawerDescription>
 								</div>
 							</div>
@@ -426,148 +509,274 @@ export function MarkerCreateSheet({
 							</div>
 						</DrawerHeader>
 
-						<div className="flex min-h-0 flex-1 flex-col space-y-3 overflow-y-auto overscroll-contain px-4 pt-2 pb-4">
-							<div>
-								<div className="flex items-baseline justify-between gap-2">
-									<span className="text-sm leading-tight font-medium">
-										Fotos{" "}
-										<span className="font-normal text-muted-foreground">
-											(opcional)
+						<form
+							noValidate
+							onSubmit={handleSubmit}
+							className="flex min-h-0 flex-1 flex-col space-y-3 overflow-y-auto overscroll-contain px-4 pt-2 pb-4"
+						>
+							{isDonationPoint ? (
+								<>
+									<div>
+										<label
+											htmlFor={phoneId}
+											className="block text-sm leading-tight font-medium"
+										>
+											Teléfono de contacto{" "}
+											<span aria-hidden="true" className="text-destructive">
+												*
+											</span>
+										</label>
+										<p
+											id={phoneHintId}
+											className="mt-0.5 text-xs leading-snug text-muted-foreground"
+										>
+											Se muestra en el mapa para llamar o escribir por WhatsApp. Ej.: 3718 562269 o +595 981 123456
+										</p>
+										<input
+											ref={phoneInputRef}
+											id={phoneId}
+											name="contactPhone"
+											type="tel"
+											inputMode="tel"
+											autoComplete="tel"
+											enterKeyHint="next"
+											required
+											maxLength={MAX_MARKER_PHONE_INPUT_LENGTH}
+											value={contactPhone}
+											onChange={(event) => setContactPhone(event.target.value)}
+											onBlur={() => {
+												if (contactPhone.trim().length > 0) {
+													setPhoneTouched(true);
+												}
+											}}
+											disabled={fieldsDisabled}
+											placeholder="Ej.: 3718 562269"
+											aria-invalid={showPhoneError ? "true" : "false"}
+											aria-describedby={
+												showPhoneError
+													? `${phoneHintId} ${phoneErrorId}`
+													: phoneHintId
+											}
+											className={cn(
+												"mt-2 min-h-11 w-full rounded-xl border bg-background px-3 py-2 text-base leading-tight text-foreground placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60",
+												showPhoneError ? "border-destructive" : "border-input",
+											)}
+										/>
+										{showPhoneError && (
+											<p
+												id={phoneErrorId}
+												role="alert"
+												className="mt-1 text-xs text-destructive"
+											>
+												{phoneError}
+											</p>
+										)}
+									</div>
+
+									<fieldset
+										className="min-w-0"
+										aria-describedby={
+											showCategoriesError ? categoriesErrorId : undefined
+										}
+									>
+										<legend className="text-sm leading-tight font-medium">
+											¿Qué se recibe?{" "}
+											<span aria-hidden="true" className="text-destructive">
+												*
+											</span>
+										</legend>
+										<p className="mt-0.5 text-xs text-muted-foreground">
+											Elegí una o más opciones
+										</p>
+										<div className="mt-2 flex flex-wrap gap-2">
+											{DONATION_CATEGORY_OPTIONS.map((option, index) => {
+												const checked = donationCategories.includes(option.id);
+												return (
+													<label
+														key={option.id}
+														className={cn(
+															"inline-flex min-h-11 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full border px-3 py-2 text-sm leading-tight font-medium transition-colors select-none has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring has-[:focus-visible]:outline-offset-2",
+															checked
+																? "border-emerald-700 bg-emerald-500/15 text-emerald-950 dark:border-emerald-400 dark:bg-emerald-500/20 dark:text-emerald-100"
+																: "border-input bg-background text-foreground hover:bg-muted/60",
+															fieldsDisabled && "pointer-events-none opacity-60",
+														)}
+													>
+														<input
+															ref={index === 0 ? firstCategoryInputRef : undefined}
+															type="checkbox"
+															name="donationCategories"
+															value={option.id}
+															checked={checked}
+															disabled={fieldsDisabled}
+															onChange={() => toggleDonationCategory(option.id)}
+															className="sr-only"
+														/>
+														{checked && (
+															<IconCheck
+																className="size-4 shrink-0"
+																aria-hidden="true"
+															/>
+														)}
+														<span>{option.label}</span>
+													</label>
+												);
+											})}
+										</div>
+										{showCategoriesError && (
+											<p
+												id={categoriesErrorId}
+												role="alert"
+												className="mt-1.5 text-xs text-destructive"
+											>
+												Elegí al menos una categoría.
+											</p>
+										)}
+									</fieldset>
+								</>
+							) : (
+								<div>
+									<div className="flex items-baseline justify-between gap-2">
+										<span className="text-sm leading-tight font-medium">
+											Fotos{" "}
+											<span className="font-normal text-muted-foreground">
+												(opcional)
+											</span>
 										</span>
-									</span>
-									{isProcessingPhoto ? (
-										<span role="status" className="shrink-0 text-xs text-muted-foreground">
-											Procesando…
-										</span>
-									) : (
-										<span className="shrink-0 text-xs text-muted-foreground tabular-nums" aria-hidden="true">
-											{photos.length}/{MAX_MARKER_IMAGES}
-										</span>
+										{isProcessingPhoto ? (
+											<span role="status" className="shrink-0 text-xs text-muted-foreground">
+												Procesando…
+											</span>
+										) : (
+											<span className="shrink-0 text-xs text-muted-foreground tabular-nums" aria-hidden="true">
+												{photos.length}/{MAX_MARKER_IMAGES}
+											</span>
+										)}
+									</div>
+
+									<input
+										ref={cameraInputRef}
+										type="file"
+										accept="image/*"
+										capture="environment"
+										disabled={fieldsDisabled}
+										className="sr-only"
+										tabIndex={-1}
+										aria-hidden="true"
+										onChange={(event) => {
+											const files = Array.from(event.target.files ?? []);
+											event.target.value = "";
+											void handlePhotoFiles(files);
+										}}
+									/>
+									<input
+										ref={galleryInputRef}
+										type="file"
+										accept="image/*"
+										multiple
+										disabled={fieldsDisabled}
+										className="sr-only"
+										tabIndex={-1}
+										aria-hidden="true"
+										onChange={(event) => {
+											const files = Array.from(event.target.files ?? []);
+											event.target.value = "";
+											void handlePhotoFiles(files);
+										}}
+									/>
+
+									<div className="mt-2 grid grid-cols-2 gap-4">
+										<button
+											type="button"
+											aria-label="Tomar foto"
+											onClick={() => cameraInputRef.current?.click()}
+											disabled={photoActionsDisabled}
+											className={cn(
+												"flex touch-manipulation flex-col items-center justify-center gap-0.5 rounded-2xl bg-primary px-2 py-1 text-center text-primary-foreground transition-[transform,background-color] hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-95 active:bg-primary/80 disabled:pointer-events-none disabled:opacity-50",
+												hasPhotos ? "min-h-16" : "aspect-square",
+											)}
+										>
+											<span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary-foreground/15">
+												<IconPhotoCamera className="size-5" aria-hidden="true" />
+											</span>
+											<span className="text-sm leading-tight font-semibold">
+												Tomar foto
+											</span>
+											{!hasPhotos && (
+												<span className="text-xs leading-tight text-primary-foreground/80">
+													Usá la cámara
+												</span>
+											)}
+										</button>
+										<button
+											type="button"
+											aria-label="Elegir de la galería"
+											onClick={() => galleryInputRef.current?.click()}
+											disabled={photoActionsDisabled}
+											className={cn(
+												"flex touch-manipulation flex-col items-center justify-center gap-0.5 rounded-2xl bg-surface-tint px-2 py-1 text-center text-surface-tint-foreground transition-[transform,background-color] hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-95 active:bg-foreground/10 disabled:pointer-events-none disabled:opacity-50",
+												hasPhotos ? "min-h-16" : "aspect-square",
+											)}
+										>
+											<span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-background/70 text-primary">
+												<IconPhotoLibrary className="size-5" aria-hidden="true" />
+											</span>
+											<span className="text-sm leading-tight font-semibold text-foreground">
+												Elegir de la galería
+											</span>
+											{!hasPhotos && (
+												<span className="text-xs leading-tight text-muted-foreground">
+													Hasta {MAX_MARKER_IMAGES} fotos
+												</span>
+											)}
+										</button>
+									</div>
+
+									{hasPhotos && (
+										<ul className="mt-2 flex items-center gap-2">
+											{photos.map((photo) => (
+												<li
+													key={photo.id}
+													className="relative shrink-0"
+													aria-busy={photo.status === "processing"}
+												>
+													<img
+														src={photo.previewUrl}
+														alt="Foto agregada al marcador"
+														className={cn(
+															"size-10 rounded-lg object-cover",
+															photo.status === "error" && "ring-2 ring-destructive",
+														)}
+													/>
+													<Button
+														type="button"
+														variant="outline"
+														size="icon"
+														aria-label="Quitar foto"
+														onClick={() => handleRemovePhoto(photo.id)}
+														disabled={fieldsDisabled}
+														className="absolute -top-1.5 -right-1.5 size-6 touch-manipulation rounded-full bg-background/95 shadow-sm after:absolute after:-inset-2.5 after:rounded-full"
+													>
+														<IconClose className="size-3.5" aria-hidden="true" />
+													</Button>
+												</li>
+											))}
+										</ul>
+									)}
+
+									{photoFailure && (
+										<p role="alert" className="mt-1 text-xs text-destructive">
+											{photoFailure}
+										</p>
+									)}
+
+									{photoError && (
+										<p role="alert" className="mt-2 text-sm text-destructive">
+											{photoError}
+										</p>
 									)}
 								</div>
-
-								<input
-									ref={cameraInputRef}
-									type="file"
-									accept="image/*"
-									capture="environment"
-									disabled={needsHumanVerification || isSaving}
-									className="sr-only"
-									tabIndex={-1}
-									aria-hidden="true"
-									onChange={(event) => {
-										const files = Array.from(event.target.files ?? []);
-										event.target.value = "";
-										void handlePhotoFiles(files);
-									}}
-								/>
-								<input
-									ref={galleryInputRef}
-									type="file"
-									accept="image/*"
-									multiple
-									disabled={needsHumanVerification || isSaving}
-									className="sr-only"
-									tabIndex={-1}
-									aria-hidden="true"
-									onChange={(event) => {
-										const files = Array.from(event.target.files ?? []);
-										event.target.value = "";
-										void handlePhotoFiles(files);
-									}}
-								/>
-
-								<div className="mt-2 grid grid-cols-2 gap-4">
-									<button
-										type="button"
-										aria-label="Tomar foto"
-										onClick={() => cameraInputRef.current?.click()}
-										disabled={photoActionsDisabled}
-										className={cn(
-											"flex touch-manipulation flex-col items-center justify-center gap-0.5 rounded-2xl bg-primary px-2 py-1 text-center text-primary-foreground transition-[transform,background-color] hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-95 active:bg-primary/80 disabled:pointer-events-none disabled:opacity-50",
-											hasPhotos ? "min-h-16" : "aspect-square",
-										)}
-									>
-										<span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary-foreground/15">
-											<IconPhotoCamera className="size-5" aria-hidden="true" />
-										</span>
-										<span className="text-sm leading-tight font-semibold">
-											Tomar foto
-										</span>
-										{!hasPhotos && (
-											<span className="text-xs leading-tight text-primary-foreground/80">
-												Usá la cámara
-											</span>
-										)}
-									</button>
-									<button
-										type="button"
-										aria-label="Elegir de la galería"
-										onClick={() => galleryInputRef.current?.click()}
-										disabled={photoActionsDisabled}
-										className={cn(
-											"flex touch-manipulation flex-col items-center justify-center gap-0.5 rounded-2xl bg-surface-tint px-2 py-1 text-center text-surface-tint-foreground transition-[transform,background-color] hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-95 active:bg-foreground/10 disabled:pointer-events-none disabled:opacity-50",
-											hasPhotos ? "min-h-16" : "aspect-square",
-										)}
-									>
-										<span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-background/70 text-primary">
-											<IconPhotoLibrary className="size-5" aria-hidden="true" />
-										</span>
-										<span className="text-sm leading-tight font-semibold text-foreground">
-											Elegir de la galería
-										</span>
-										{!hasPhotos && (
-											<span className="text-xs leading-tight text-muted-foreground">
-												Hasta {MAX_MARKER_IMAGES} fotos
-											</span>
-										)}
-									</button>
-								</div>
-
-								{hasPhotos && (
-									<ul className="mt-2 flex items-center gap-2">
-										{photos.map((photo) => (
-											<li
-												key={photo.id}
-												className="relative shrink-0"
-												aria-busy={photo.status === "processing"}
-											>
-												<img
-													src={photo.previewUrl}
-													alt="Foto agregada al marcador"
-													className={cn(
-														"size-10 rounded-lg object-cover",
-														photo.status === "error" && "ring-2 ring-destructive",
-													)}
-												/>
-												<Button
-													type="button"
-													variant="outline"
-													size="icon"
-													aria-label="Quitar foto"
-													onClick={() => handleRemovePhoto(photo.id)}
-													disabled={needsHumanVerification || isSaving}
-													className="absolute -top-1.5 -right-1.5 size-6 touch-manipulation rounded-full bg-background/95 shadow-sm after:absolute after:-inset-2.5 after:rounded-full"
-												>
-													<IconClose className="size-3.5" aria-hidden="true" />
-												</Button>
-											</li>
-										))}
-									</ul>
-								)}
-
-								{photoFailure && (
-									<p role="alert" className="mt-1 text-xs text-destructive">
-										{photoFailure}
-									</p>
-								)}
-
-								{photoError && (
-									<p role="alert" className="mt-2 text-sm text-destructive">
-										{photoError}
-									</p>
-								)}
-							</div>
+							)}
 
 							<div>
 								<div className="flex items-baseline justify-between gap-2">
@@ -587,7 +796,7 @@ export function MarkerCreateSheet({
 									id={descriptionId}
 									value={description}
 									onChange={(event) => setDescription(event.target.value)}
-									disabled={needsHumanVerification || isSaving}
+									disabled={fieldsDisabled}
 									placeholder={detailsMeta.descriptionPlaceholder}
 									rows={2}
 									maxLength={MAX_MARKER_DESCRIPTION_LENGTH}
@@ -640,11 +849,10 @@ export function MarkerCreateSheet({
 									Cancelar
 								</Button>
 								<Button
-									type="button"
-									onClick={() => onSave(description, readyPhotos)}
+									type="submit"
 									disabled={
 										isSaving ||
-										hasPhotoIssues ||
+										(!isDonationPoint && hasPhotoIssues) ||
 										needsHumanVerification ||
 										isVerifyingHuman
 									}
@@ -660,7 +868,7 @@ export function MarkerCreateSheet({
 												: "Guardar punto"}
 								</Button>
 							</div>
-						</div>
+						</form>
 
 						<div
 							aria-hidden="true"

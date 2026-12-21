@@ -1,9 +1,28 @@
-import { and, asc, count, eq, inArray, isNull, lt } from "drizzle-orm";
-import type {
-	CreateMarkerBody,
-	MarkerModerationStatus,
-	UpdateMarkerBody,
+import {
+	and,
+	asc,
+	count,
+	eq,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	lt,
+	lte,
+} from "drizzle-orm";
+import {
+	CREATABLE_MARKER_TYPES,
+	type CreatableMarkerType,
+	type CreateMarkerBody,
+	LEGACY_MARKER_TYPE,
+	type MarkerFollowUpAction,
+	type MarkerModerationStatus,
+	type UpdateMarkerBody,
 } from "../../../shared/markers";
+import {
+	computeNextFollowUpAt,
+	MAX_MARKER_FOLLOW_UPS,
+} from "../../../shared/notifications";
 import type { Database } from "../../platform/cloudflare/db";
 import {
 	type Marker,
@@ -37,6 +56,15 @@ export interface PreparedResolutionReview {
 export interface ModerationMarkerRecord {
 	marker: Marker;
 	images: MarkerImage[];
+}
+
+export interface DueMarkerFollowUpCandidate {
+	id: string;
+	type: CreatableMarkerType;
+	description: string | null;
+	createdBySessionHash: string;
+	followUpCount: number;
+	nextFollowUpAt: string;
 }
 
 export function createMarkersRepository(options: MarkersRepositoryOptions) {
@@ -116,7 +144,12 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 			ownerSessionHash: string | null = null,
 			moderationStatus: MarkerModerationStatus = "approved",
 		): Promise<{ marker: Marker; images: MarkerImage[] }> {
-			const timestamp = now().toISOString();
+			const createdDate = now();
+			const timestamp = createdDate.toISOString();
+			const nextFollowUpAt =
+				(input.type as string) === LEGACY_MARKER_TYPE
+					? null
+					: computeNextFollowUpAt(createdDate.getTime(), 0);
 			const marker: Marker = {
 				id: markerId,
 				type: input.type,
@@ -124,11 +157,18 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 				moderationStatus,
 				moderatedAt: moderationStatus === "approved" ? timestamp : null,
 				description: input.description ?? null,
+				contactPhone: input.contactPhone ?? null,
+				donationCategories: input.donationCategories ?? null,
 				lng: input.lng,
 				lat: input.lat,
 				createdAt: timestamp,
 				updatedAt: timestamp,
 				createdBySessionHash: ownerSessionHash,
+				followUpCount: 0,
+				lastFollowUpSentAt: null,
+				nextFollowUpAt,
+				followUpMutedAt: null,
+				lastConfirmedActiveAt: null,
 				deletedAt: null,
 			};
 			const imageRows: MarkerImage[] = images.map((image) => ({
@@ -170,7 +210,11 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 			const timestamp = now().toISOString();
 			const [updated] = await db
 				.update(markers)
-				.set({ status: "pending_review", updatedAt: timestamp })
+				.set({
+					status: "pending_review",
+					nextFollowUpAt: null,
+					updatedAt: timestamp,
+				})
 				.where(
 					and(
 						eq(markers.id, markerId),
@@ -208,12 +252,215 @@ export function createMarkersRepository(options: MarkersRepositoryOptions) {
 			const timestamp = now().toISOString();
 			const rows = await db
 				.update(markers)
-				.set({ deletedAt: timestamp, updatedAt: timestamp })
+				.set({
+					deletedAt: timestamp,
+					nextFollowUpAt: null,
+					updatedAt: timestamp,
+				})
 				.where(
 					and(eq(markers.id, id), isActive, eq(markers.status, "active")),
 				)
 				.returning({ id: markers.id });
 			return rows.length > 0;
+		},
+		async listDueFollowUpCandidates(
+			nowIso: string,
+			cooldownSinceIso: string,
+		): Promise<DueMarkerFollowUpCandidate[]> {
+			const [dueRows, cooldownRows] = await Promise.all([
+				db
+					.select({
+						id: markers.id,
+						type: markers.type,
+						description: markers.description,
+						createdBySessionHash: markers.createdBySessionHash,
+						followUpCount: markers.followUpCount,
+						nextFollowUpAt: markers.nextFollowUpAt,
+					})
+					.from(markers)
+					.where(
+						and(
+							isActive,
+							eq(markers.status, "active"),
+							isApproved,
+							isNull(markers.followUpMutedAt),
+							isNotNull(markers.createdBySessionHash),
+							isNotNull(markers.nextFollowUpAt),
+							lte(markers.nextFollowUpAt, nowIso),
+							lt(markers.followUpCount, MAX_MARKER_FOLLOW_UPS),
+							inArray(markers.type, [...CREATABLE_MARKER_TYPES]),
+						),
+					)
+					.orderBy(asc(markers.nextFollowUpAt), asc(markers.createdAt)),
+				db
+					.selectDistinct({
+						createdBySessionHash: markers.createdBySessionHash,
+					})
+					.from(markers)
+					.where(
+						and(
+							isActive,
+							isNotNull(markers.createdBySessionHash),
+							isNotNull(markers.lastFollowUpSentAt),
+							gte(markers.lastFollowUpSentAt, cooldownSinceIso),
+						),
+					),
+			]);
+
+			const cooledDownActors = new Set<string>();
+			for (const row of cooldownRows) {
+				if (row.createdBySessionHash) {
+					cooledDownActors.add(row.createdBySessionHash);
+				}
+			}
+
+			const selectedByActor = new Set<string>();
+			const candidates: DueMarkerFollowUpCandidate[] = [];
+			for (const row of dueRows) {
+				const sessionHash = row.createdBySessionHash;
+				const nextFollowUpAt = row.nextFollowUpAt;
+				if (
+					!sessionHash ||
+					!nextFollowUpAt ||
+					row.type === LEGACY_MARKER_TYPE ||
+					cooledDownActors.has(sessionHash) ||
+					selectedByActor.has(sessionHash)
+				) {
+					continue;
+				}
+				selectedByActor.add(sessionHash);
+				candidates.push({
+					id: row.id,
+					type: row.type,
+					description: row.description,
+					createdBySessionHash: sessionHash,
+					followUpCount: row.followUpCount,
+					nextFollowUpAt,
+				});
+			}
+			return candidates;
+		},
+		async claimFollowUpDispatch(
+			markerId: string,
+			expectedFollowUpCount: number,
+			nowIso: string,
+		): Promise<boolean> {
+			const nextCount = expectedFollowUpCount + 1;
+			const nextFollowUpAt = computeNextFollowUpAt(
+				Date.parse(nowIso),
+				nextCount,
+			);
+			const rows = await db
+				.update(markers)
+				.set({
+					followUpCount: nextCount,
+					lastFollowUpSentAt: nowIso,
+					nextFollowUpAt,
+					updatedAt: nowIso,
+				})
+				.where(
+					and(
+						eq(markers.id, markerId),
+						isActive,
+						eq(markers.status, "active"),
+						isApproved,
+						isNull(markers.followUpMutedAt),
+						eq(markers.followUpCount, expectedFollowUpCount),
+						isNotNull(markers.nextFollowUpAt),
+						lte(markers.nextFollowUpAt, nowIso),
+					),
+				)
+				.returning({ id: markers.id });
+			return rows.length > 0;
+		},
+		async recordFollowUpResponse(
+			markerId: string,
+			action: MarkerFollowUpAction,
+			nowIso: string,
+		): Promise<Marker | null> {
+			const existing = await db
+				.select()
+				.from(markers)
+				.where(
+					and(
+						eq(markers.id, markerId),
+						isActive,
+						eq(markers.status, "active"),
+						isApproved,
+					),
+				)
+				.limit(1)
+				.then((rows) => rows[0] ?? null);
+			if (!existing) {
+				return null;
+			}
+
+			if (action === "mute") {
+				const [updated] = await db
+					.update(markers)
+					.set({
+						followUpMutedAt: nowIso,
+						nextFollowUpAt: null,
+						updatedAt: nowIso,
+					})
+					.where(
+						and(
+							eq(markers.id, markerId),
+							isActive,
+							eq(markers.status, "active"),
+							isApproved,
+						),
+					)
+					.returning();
+				return updated ?? null;
+			}
+
+			const nowMs = Date.parse(nowIso);
+			const isDue =
+				existing.nextFollowUpAt !== null && existing.nextFollowUpAt <= nowIso;
+			let nextCount = existing.followUpCount;
+			let nextFollowUpSentAt = existing.lastFollowUpSentAt;
+			let nextFollowUpAt: string | null = null;
+
+			if (isDue) {
+				nextCount = Math.min(MAX_MARKER_FOLLOW_UPS, existing.followUpCount + 1);
+				nextFollowUpSentAt = nowIso;
+				nextFollowUpAt = existing.followUpMutedAt
+					? null
+					: computeNextFollowUpAt(nowMs, nextCount);
+			} else if (!existing.followUpMutedAt) {
+				const computed = computeNextFollowUpAt(nowMs, existing.followUpCount);
+				if (computed === null) {
+					nextFollowUpAt = null;
+				} else if (
+					existing.nextFollowUpAt === null ||
+					computed > existing.nextFollowUpAt
+				) {
+					nextFollowUpAt = computed;
+				} else {
+					nextFollowUpAt = existing.nextFollowUpAt;
+				}
+			}
+
+			const [updated] = await db
+				.update(markers)
+				.set({
+					followUpCount: nextCount,
+					lastFollowUpSentAt: nextFollowUpSentAt,
+					lastConfirmedActiveAt: nowIso,
+					nextFollowUpAt,
+					updatedAt: nowIso,
+				})
+				.where(
+					and(
+						eq(markers.id, markerId),
+						isActive,
+						eq(markers.status, "active"),
+						isApproved,
+					),
+				)
+				.returning();
+			return updated ?? null;
 		},
 		async countPendingForSession(sessionHash: string): Promise<number> {
 			const [row] = await db

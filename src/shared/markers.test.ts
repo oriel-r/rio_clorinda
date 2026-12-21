@@ -1,15 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
 	createMarkerBodySchema,
+	isDonationMarkerType,
 	isHazardMarkerType,
 	MAX_MARKER_DESCRIPTION_LENGTH,
 	markerListResponseSchema,
 	markerResponseSchema,
+	respondMarkerFollowUpBodySchema,
 	submitMarkerResolutionBodySchema,
 	updateMarkerBodySchema,
 } from "./markers";
 
 const POSITION = { lng: -57.7, lat: -25.28 };
+const DONATION_PAYLOAD = {
+	...POSITION,
+	type: "punto-de-donaciones" as const,
+	contactPhone: "3718 562269",
+	donationCategories: ["alimentos" as const, "agua-potable" as const],
+};
 
 describe("createMarkerBodySchema", () => {
 	it("accepts each creatable marker type", () => {
@@ -17,12 +25,14 @@ describe("createMarkerBodySchema", () => {
 			"calle-inundada",
 			"arbol-caido",
 			"poste-caido",
-			"punto-de-donaciones",
 		] as const) {
 			expect(createMarkerBodySchema.safeParse({ ...POSITION, type }).success).toBe(
 				true,
 			);
 		}
+		expect(createMarkerBodySchema.safeParse(DONATION_PAYLOAD).success).toBe(
+			true,
+		);
 	});
 
 	it("rejects unknown, missing and legacy types", () => {
@@ -119,6 +129,69 @@ describe("createMarkerBodySchema images", () => {
 			}).images,
 		).toEqual([{ key: PENDING_KEY, contentType: "image/webp" }]);
 	});
+
+	it("rejects images on donation points", () => {
+		const result = createMarkerBodySchema.safeParse({
+			...DONATION_PAYLOAD,
+			images: [{ key: PENDING_KEY, contentType: "image/webp" }],
+		});
+		expect(result.success).toBe(false);
+		expect(result.error?.issues.map((issue) => issue.path.join("."))).toContain(
+			"images",
+		);
+	});
+});
+
+describe("createMarkerBodySchema donation fields", () => {
+	it("normalizes contactPhone and deduplicates donationCategories", () => {
+		const parsed = createMarkerBodySchema.parse({
+			...DONATION_PAYLOAD,
+			contactPhone: "03718 15-562269",
+			donationCategories: ["alimentos", "alimentos", "ropa-y-calzado"],
+		});
+		expect(parsed.contactPhone).toBe("+5493718562269");
+		expect(parsed.donationCategories).toEqual(["alimentos", "ropa-y-calzado"]);
+	});
+
+	it("requires contactPhone and at least one donation category", () => {
+		const missingBoth = createMarkerBodySchema.safeParse({
+			...POSITION,
+			type: "punto-de-donaciones",
+		});
+		expect(missingBoth.success).toBe(false);
+		const paths = missingBoth.error?.issues.map((issue) => issue.path.join("."));
+		expect(paths).toContain("contactPhone");
+		expect(paths).toContain("donationCategories");
+
+		const emptyCategories = createMarkerBodySchema.safeParse({
+			...DONATION_PAYLOAD,
+			donationCategories: [],
+		});
+		expect(emptyCategories.success).toBe(false);
+
+		const invalidPhone = createMarkerBodySchema.safeParse({
+			...DONATION_PAYLOAD,
+			contactPhone: "1234",
+		});
+		expect(invalidPhone.success).toBe(false);
+	});
+
+	it("rejects contactPhone and donationCategories on hazard markers", () => {
+		expect(
+			createMarkerBodySchema.safeParse({
+				...POSITION,
+				type: "calle-inundada",
+				contactPhone: "3718 562269",
+			}).success,
+		).toBe(false);
+		expect(
+			createMarkerBodySchema.safeParse({
+				...POSITION,
+				type: "arbol-caido",
+				donationCategories: ["alimentos"],
+			}).success,
+		).toBe(false);
+	});
 });
 
 describe("updateMarkerBodySchema", () => {
@@ -203,6 +276,14 @@ describe("isHazardMarkerType", () => {
 	});
 });
 
+describe("isDonationMarkerType", () => {
+	it("returns true only for punto-de-donaciones", () => {
+		expect(isDonationMarkerType("punto-de-donaciones")).toBe(true);
+		expect(isDonationMarkerType("calle-inundada")).toBe(false);
+		expect(isDonationMarkerType("sin-clasificar")).toBe(false);
+	});
+});
+
 describe("markerResponseSchema", () => {
 	it("requires a type and allows a null description", () => {
 		const base = {
@@ -246,6 +327,31 @@ describe("markerResponseSchema", () => {
 		});
 		expect(parsed.images).toEqual([]);
 		expect(parsed.moderationStatus).toBe("approved");
+		expect(parsed.contactPhone).toBeNull();
+		expect(parsed.donationCategories).toEqual([]);
+		expect(parsed.isOwner).toBe(false);
+		expect(parsed.followUpPending).toBe(false);
+		expect(parsed.followUpMuted).toBe(false);
+		expect(parsed.lastConfirmedActiveAt).toBeNull();
+	});
+
+	it("validates respondMarkerFollowUpBodySchema strictly", () => {
+		expect(
+			respondMarkerFollowUpBodySchema.safeParse({ action: "still_active" })
+				.success,
+		).toBe(true);
+		expect(
+			respondMarkerFollowUpBodySchema.safeParse({ action: "mute" }).success,
+		).toBe(true);
+		expect(
+			respondMarkerFollowUpBodySchema.safeParse({ action: "resolved" }).success,
+		).toBe(false);
+		expect(
+			respondMarkerFollowUpBodySchema.safeParse({
+				action: "mute",
+				extra: true,
+			}).success,
+		).toBe(false);
 	});
 
 	it("accepts pending_review status", () => {
