@@ -52,6 +52,7 @@ describe("pumping stations API", () => {
 		const stations = await list();
 		expect(stations.map((station) => station.id).sort()).toEqual([
 			"espana-y-barrera",
+			"libertad",
 			"los-andes-y-barrera",
 			"loyola",
 			"zanjon-centrico",
@@ -66,8 +67,13 @@ describe("pumping stations API", () => {
 		});
 		expect(stations.find((s) => s.id === "loyola")).toMatchObject({
 			name: "Estación de Bombeo Loyola",
-			lng: -57.724803,
-			lat: -25.264276,
+			lng: -57.725422,
+			lat: -25.263653,
+		});
+		expect(stations.find((s) => s.id === "libertad")).toMatchObject({
+			name: "Estación de Bombeo Libertad",
+			lng: -57.712094,
+			lat: -25.278333,
 		});
 	});
 
