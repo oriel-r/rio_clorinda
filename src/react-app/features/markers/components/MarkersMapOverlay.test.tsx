@@ -14,6 +14,7 @@ import {
 	moveMarker,
 	preflightMarker,
 	requestPresignedUploads,
+	respondMarkerFollowUp,
 	submitMarkerResolution,
 	uploadImageToR2,
 	verifyHuman,
@@ -74,6 +75,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 		createMarker: vi.fn(),
 		deleteMarker: vi.fn(),
 		moveMarker: vi.fn(),
+		respondMarkerFollowUp: vi.fn(),
 		submitMarkerResolution: vi.fn(),
 		requestPresignedUploads: vi.fn(),
 		uploadImageToR2: vi.fn(),
@@ -225,6 +227,10 @@ beforeEach(() => {
 		createdAt: "2026-12-14T00:00:00.000Z",
 		updatedAt: "2026-12-14T00:00:00.000Z",
 		images: [],
+		isOwner: false,
+		followUpPending: false,
+		followUpMuted: false,
+		lastConfirmedActiveAt: null,
 	}));
 	vi.mocked(moveMarker).mockImplementation(async (id, position) => ({
 		id,
@@ -239,6 +245,10 @@ beforeEach(() => {
 		createdAt: "2026-12-14T00:00:00.000Z",
 		updatedAt: "2026-12-14T00:00:00.000Z",
 		images: [],
+		isOwner: false,
+		followUpPending: false,
+		followUpMuted: false,
+		lastConfirmedActiveAt: null,
 	}));
 	vi.mocked(deleteMarker).mockResolvedValue(undefined);
 	vi.mocked(preflightMarker).mockResolvedValue({ action: "allow" });
@@ -258,6 +268,29 @@ beforeEach(() => {
 		createdAt: "2026-12-14T00:00:00.000Z",
 		updatedAt: "2026-12-14T00:00:00.000Z",
 		images: [],
+		isOwner: false,
+		followUpPending: false,
+		followUpMuted: false,
+		lastConfirmedActiveAt: null,
+	}));
+	vi.mocked(respondMarkerFollowUp).mockImplementation(async (id, body) => ({
+		id,
+		type: "calle-inundada",
+		status: "active",
+		moderationStatus: "approved",
+		description: null,
+		contactPhone: null,
+		donationCategories: [],
+		lng: -57.7,
+		lat: -25.28,
+		createdAt: "2026-12-14T00:00:00.000Z",
+		updatedAt: "2026-12-14T00:00:00.000Z",
+		images: [],
+		isOwner: true,
+		followUpPending: false,
+		followUpMuted: body.action === "mute",
+		lastConfirmedActiveAt:
+			body.action === "still_active" ? "2026-12-15T12:00:00.000Z" : null,
 	}));
 
 	fakeMap = {
@@ -435,6 +468,10 @@ describe("MarkersMapOverlay typed draft creation", () => {
 			createdAt: "2026-12-14T00:00:00.000Z",
 			updatedAt: "2026-12-14T00:00:00.000Z",
 			images: [],
+			isOwner: false,
+			followUpPending: false,
+			followUpMuted: false,
+			lastConfirmedActiveAt: null,
 		});
 		renderOverlay();
 		const user = await startPlacingAndPickType(/Calle inundada/);
@@ -635,6 +672,10 @@ describe("MarkersMapOverlay typed draft creation", () => {
 				createdAt: "2026-12-14T00:00:00.000Z",
 				updatedAt: "2026-12-14T00:00:00.000Z",
 				images: [],
+				isOwner: false,
+				followUpPending: false,
+				followUpMuted: false,
+				lastConfirmedActiveAt: null,
 			}));
 		renderOverlay();
 		const user = await startPlacingAndPickType(/Calle inundada/);
@@ -739,6 +780,10 @@ describe("MarkersMapOverlay typed draft creation", () => {
 					createdAt: "2026-12-14T00:00:00.000Z",
 					updatedAt: "2026-12-14T00:00:00.000Z",
 					images: [],
+					isOwner: false,
+					followUpPending: false,
+					followUpMuted: false,
+					lastConfirmedActiveAt: null,
 				},
 				{
 					id: "arbol-marker-id",
@@ -753,6 +798,10 @@ describe("MarkersMapOverlay typed draft creation", () => {
 					createdAt: "2026-12-14T00:00:00.000Z",
 					updatedAt: "2026-12-14T00:00:00.000Z",
 					images: [],
+					isOwner: false,
+					followUpPending: false,
+					followUpMuted: false,
+					lastConfirmedActiveAt: null,
 				},
 			],
 		});
@@ -800,6 +849,10 @@ describe("MarkersMapOverlay typed draft creation", () => {
 					createdAt: "2026-12-14T00:00:00.000Z",
 					updatedAt: "2026-12-14T00:00:00.000Z",
 					images: [],
+					isOwner: false,
+					followUpPending: false,
+					followUpMuted: false,
+					lastConfirmedActiveAt: null,
 				},
 			],
 		});
@@ -1038,6 +1091,10 @@ describe("MarkersMapOverlay resolution review flow", () => {
 			createdAt: "2026-12-14T00:00:00.000Z",
 			updatedAt: "2026-12-14T00:00:00.000Z",
 			images: [],
+			isOwner: false,
+			followUpPending: false,
+			followUpMuted: false,
+			lastConfirmedActiveAt: null,
 		};
 		let markerState: Omit<typeof activeMarker, "status"> & {
 			status: "active" | "pending_review";
@@ -1113,6 +1170,10 @@ describe("MarkersMapOverlay resolution review flow", () => {
 			createdAt: "2026-12-14T00:00:00.000Z",
 			updatedAt: "2026-12-14T00:00:00.000Z",
 			images: [],
+			isOwner: false,
+			followUpPending: false,
+			followUpMuted: false,
+			lastConfirmedActiveAt: null,
 		};
 		let markerState: Omit<typeof activeMarker, "status"> & {
 			status: "active" | "pending_review";

@@ -1,47 +1,40 @@
 import { useEffect, useRef } from "react";
-import {
-	HYDROMETRY_CIRCLE_LAYER_ID,
-	HYDROMETRY_LAYER_ID,
-} from "@/features/hydrometry/hydrometry.layers";
 import { useHydrometrySnapshot } from "@/features/hydrometry/use-hydrometry-snapshot";
-import { useMapStore } from "@/features/map/map.store";
+import { useMarkers } from "@/features/markers/use-markers";
 import type { HydrometryStationSnapshot } from "../../../shared/hydrometry";
 import {
+	LEGACY_MARKER_TYPE,
+	type MarkerResponse,
+} from "../../../shared/markers";
+import {
 	formatHydrometryNotification,
+	formatMarkerFollowUpNotification,
+	MARKER_FOLLOW_UP_IN_APP_DISMISS_MS,
 	selectNotificationHeroStation,
 	shouldDispatchRiverNotification,
 } from "../../../shared/notifications";
+import {
+	selectMarkerOnMap,
+	selectStationOnMap,
+} from "./notification-navigation";
 import { useNotificationsStore } from "./notifications.store";
 import { syncNotificationsPushState } from "./use-notifications";
 
-function selectStationOnMap(
-	stations: readonly HydrometryStationSnapshot[],
-	stationId: string,
-): boolean {
-	const station = stations.find((entry) => entry.id === stationId);
-	if (!station) {
-		return false;
-	}
-	useMapStore.getState().setSelectedFeature({
-		layerId: HYDROMETRY_LAYER_ID,
-		mapLayerId: HYDROMETRY_CIRCLE_LAYER_ID,
-		lngLat: [station.coordinates[0], station.coordinates[1]],
-		properties: {
-			stationId: station.id,
-		},
-		featureId: station.id,
-	});
-	return true;
-}
-
 export function NotificationsBridge(): null {
 	const { data: snapshot } = useHydrometrySnapshot();
+	const { data: markers } = useMarkers();
 	const pendingDeepLinkRef = useRef<string | null>(null);
+	const pendingMarkerDeepLinkRef = useRef<string | null>(null);
 	const stationsRef = useRef<readonly HydrometryStationSnapshot[]>([]);
+	const markersRef = useRef<readonly MarkerResponse[]>([]);
 
 	useEffect(() => {
 		stationsRef.current = snapshot?.stations ?? [];
 	}, [snapshot?.stations]);
+
+	useEffect(() => {
+		markersRef.current = markers ?? [];
+	}, [markers]);
 
 	useEffect(() => {
 		void syncNotificationsPushState();
@@ -55,6 +48,10 @@ export function NotificationsBridge(): null {
 		const stationParam = url.searchParams.get("station");
 		if (stationParam) {
 			pendingDeepLinkRef.current = stationParam;
+		}
+		const markerParam = url.searchParams.get("marker");
+		if (markerParam) {
+			pendingMarkerDeepLinkRef.current = markerParam;
 		}
 	}, []);
 
@@ -75,11 +72,32 @@ export function NotificationsBridge(): null {
 	}, [snapshot]);
 
 	useEffect(() => {
+		if (!markers || !pendingMarkerDeepLinkRef.current) {
+			return;
+		}
+		const markerId = pendingMarkerDeepLinkRef.current;
+		if (selectMarkerOnMap(markers, markerId)) {
+			pendingMarkerDeepLinkRef.current = null;
+			if (typeof window !== "undefined") {
+				const url = new URL(window.location.href);
+				url.searchParams.delete("marker");
+				url.searchParams.delete("followup");
+				const next = `${url.pathname}${url.search}${url.hash}`;
+				window.history.replaceState(window.history.state, "", next);
+			}
+		}
+	}, [markers]);
+
+	useEffect(() => {
 		if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
 			return;
 		}
 		const handleMessage = (event: MessageEvent) => {
-			const data = event.data as { type?: unknown; stationId?: unknown } | null;
+			const data = event.data as {
+				type?: unknown;
+				stationId?: unknown;
+				markerId?: unknown;
+			} | null;
 			if (
 				data?.type === "OPEN_STATION" &&
 				typeof data.stationId === "string" &&
@@ -87,6 +105,16 @@ export function NotificationsBridge(): null {
 			) {
 				if (!selectStationOnMap(stationsRef.current, data.stationId)) {
 					pendingDeepLinkRef.current = data.stationId;
+				}
+				return;
+			}
+			if (
+				data?.type === "OPEN_MARKER_FOLLOW_UP" &&
+				typeof data.markerId === "string" &&
+				data.markerId.length > 0
+			) {
+				if (!selectMarkerOnMap(markersRef.current, data.markerId)) {
+					pendingMarkerDeepLinkRef.current = data.markerId;
 				}
 			}
 		};
@@ -145,6 +173,65 @@ export function NotificationsBridge(): null {
 			);
 		}
 	}, [snapshot]);
+
+	const enabled = useNotificationsStore((state) => state.enabled);
+	const markerFollowUpsEnabled = useNotificationsStore(
+		(state) => state.markerFollowUpsEnabled,
+	);
+	const inAppNotice = useNotificationsStore((state) => state.inAppNotice);
+	const dismissedFollowUps = useNotificationsStore(
+		(state) => state.dismissedFollowUps,
+	);
+
+	useEffect(() => {
+		if (!markers) {
+			return;
+		}
+		const store = useNotificationsStore.getState();
+		const currentNotice = store.inAppNotice;
+		if (currentNotice?.type === "marker-follow-up") {
+			const matching = markers.find(
+				(entry) => entry.id === currentNotice.markerId,
+			);
+			if (!matching || !matching.followUpPending || matching.status !== "active") {
+				store.setInAppNotice(null);
+			}
+			return;
+		}
+		if (!enabled || !markerFollowUpsEnabled || currentNotice !== null) {
+			return;
+		}
+		const nowMs = Date.now();
+		const candidate = markers.find((marker) => {
+			if (
+				!marker.followUpPending ||
+				marker.status !== "active" ||
+				marker.type === LEGACY_MARKER_TYPE
+			) {
+				return false;
+			}
+			const dismissedAt = dismissedFollowUps[marker.id];
+			if (!dismissedAt) {
+				return true;
+			}
+			const dismissedMs = Date.parse(dismissedAt);
+			return (
+				!Number.isFinite(dismissedMs) ||
+				nowMs - dismissedMs >= MARKER_FOLLOW_UP_IN_APP_DISMISS_MS
+			);
+		});
+		if (!candidate || candidate.type === LEGACY_MARKER_TYPE) {
+			return;
+		}
+		store.setInAppNotice(
+			formatMarkerFollowUpNotification({
+				markerId: candidate.id,
+				markerType: candidate.type,
+				description: candidate.description,
+				followUpNumber: 1,
+			}),
+		);
+	}, [dismissedFollowUps, enabled, inAppNotice, markerFollowUpsEnabled, markers]);
 
 	return null;
 }

@@ -901,3 +901,150 @@ describe("media presign API", () => {
 		expect(response.status).toBe(400);
 	});
 });
+
+describe("marker follow-up lifecycle API", () => {
+	afterEach(async () => {
+		cookie = "";
+		await env.DB.prepare("DELETE FROM actor_activity").run();
+		await env.DB.prepare("DELETE FROM actor_sessions").run();
+		await env.DB.prepare("DELETE FROM marker_resolution_reviews").run();
+		await env.DB.prepare("DELETE FROM marker_images").run();
+		await env.DB.prepare("DELETE FROM markers").run();
+	});
+
+	it("initializes next_follow_up_at on create and exposes isOwner/followUpPending per actor", async () => {
+		const createdRes = await post({
+			...IN_BOUNDS,
+			description: "Esquina inundada",
+		});
+		expect(createdRes.status).toBe(201);
+		const created = await createdRes.json<MarkerResponse>();
+		expect(created.isOwner).toBe(true);
+		expect(created.followUpPending).toBe(false);
+		expect(created.followUpMuted).toBe(false);
+		expect(created.lastConfirmedActiveAt).toBeNull();
+
+		const stored = await env.DB.prepare(
+			"SELECT next_follow_up_at, follow_up_count FROM markers WHERE id = ?",
+		)
+			.bind(created.id)
+			.first<{ next_follow_up_at: string | null; follow_up_count: number }>();
+		expect(stored?.follow_up_count).toBe(0);
+		expect(stored?.next_follow_up_at).toBeTruthy();
+
+		const pastIso = new Date(Date.now() - 60_000).toISOString();
+		await env.DB.prepare(
+			"UPDATE markers SET next_follow_up_at = ? WHERE id = ?",
+		)
+			.bind(pastIso, created.id)
+			.run();
+
+		const ownerList = await list();
+		expect(ownerList.find((m) => m.id === created.id)?.followUpPending).toBe(
+			true,
+		);
+
+		const ownerCookie = cookie;
+		cookie = "";
+		const otherList = await list();
+		const otherView = otherList.find((m) => m.id === created.id);
+		expect(otherView?.isOwner).toBe(false);
+		expect(otherView?.followUpPending).toBe(false);
+
+		const forbidden = await call(`${BASE}/${created.id}/follow-up`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ action: "still_active" }),
+		});
+		expect(forbidden.status).toBe(403);
+
+		cookie = ownerCookie;
+		const confirmRes = await call(`${BASE}/${created.id}/follow-up`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ action: "still_active" }),
+		});
+		expect(confirmRes.status).toBe(200);
+		const confirmed = await confirmRes.json<MarkerResponse>();
+		expect(confirmed.followUpPending).toBe(false);
+		expect(confirmed.lastConfirmedActiveAt).toBeTruthy();
+
+		const afterConfirm = await env.DB.prepare(
+			"SELECT next_follow_up_at, follow_up_count FROM markers WHERE id = ?",
+		)
+			.bind(created.id)
+			.first<{ next_follow_up_at: string | null; follow_up_count: number }>();
+		expect(afterConfirm?.follow_up_count).toBe(1);
+		expect(
+			afterConfirm?.next_follow_up_at
+				? Date.parse(afterConfirm.next_follow_up_at) > Date.now()
+				: false,
+		).toBe(true);
+
+		const muteRes = await call(`${BASE}/${created.id}/follow-up`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ action: "mute" }),
+		});
+		expect(muteRes.status).toBe(200);
+		const muted = await muteRes.json<MarkerResponse>();
+		expect(muted.followUpMuted).toBe(true);
+		expect(muted.followUpPending).toBe(false);
+
+		const afterMute = await env.DB.prepare(
+			"SELECT next_follow_up_at, follow_up_muted_at FROM markers WHERE id = ?",
+		)
+			.bind(created.id)
+			.first<{
+				next_follow_up_at: string | null;
+				follow_up_muted_at: string | null;
+			}>();
+		expect(afterMute?.next_follow_up_at).toBeNull();
+		expect(afterMute?.follow_up_muted_at).toBeTruthy();
+	});
+
+	it("clears next_follow_up_at and rejects follow-up response on pending_review or deleted markers", async () => {
+		const createdRes = await post({ ...IN_BOUNDS });
+		const created = await createdRes.json<MarkerResponse>();
+		const pendingKey = await putPendingObject({ contentType: "image/webp" });
+
+		const resRes = await call(`${BASE}/${created.id}/resolution`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				image: { key: pendingKey, contentType: "image/webp" },
+			}),
+		});
+		expect(resRes.status).toBe(200);
+
+		const stored = await env.DB.prepare(
+			"SELECT next_follow_up_at FROM markers WHERE id = ?",
+		)
+			.bind(created.id)
+			.first<{ next_follow_up_at: string | null }>();
+		expect(stored?.next_follow_up_at).toBeNull();
+
+		const conflict = await call(`${BASE}/${created.id}/follow-up`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ action: "still_active" }),
+		});
+		expect(conflict.status).toBe(409);
+
+		const secondRes = await post({
+			...IN_BOUNDS,
+			type: "punto-de-donaciones",
+			contactPhone: "3718 562269",
+			donationCategories: ["alimentos"],
+		});
+		const second = await secondRes.json<MarkerResponse>();
+		const delRes = await call(`${BASE}/${second.id}`, { method: "DELETE" });
+		expect(delRes.status).toBe(204);
+		const deletedRow = await env.DB.prepare(
+			"SELECT next_follow_up_at FROM markers WHERE id = ?",
+		)
+			.bind(second.id)
+			.first<{ next_follow_up_at: string | null }>();
+		expect(deletedRow?.next_follow_up_at).toBeNull();
+	});
+});

@@ -1,7 +1,10 @@
 import type { HydrometrySnapshotResponse } from "../../../shared/hydrometry";
+import type { CreatableMarkerType } from "../../../shared/markers";
 import {
 	formatHydrometryNotification,
+	formatMarkerFollowUpNotification,
 	HYDROMETRY_DISPATCH_STATE_KEY,
+	isWithinMarkerFollowUpHours,
 	type PushConfigResponse,
 	type PushSubscriptionResponse,
 	selectNotificationHeroStation,
@@ -66,6 +69,21 @@ export interface SubscriptionContext {
 	userAgent: string | null;
 }
 
+export interface MarkerFollowUpCandidate {
+	id: string;
+	type: CreatableMarkerType;
+	description: string | null;
+	createdBySessionHash: string;
+	followUpCount: number;
+}
+
+export interface DispatchMarkerFollowUpsResult {
+	dispatchedMarkers: number;
+	enqueuedBatches: number;
+	enqueuedSubscriptions: number;
+	skippedReason?: "push_disabled" | "quiet_hours" | "no_candidates";
+}
+
 export function createNotificationsService(
 	options: NotificationsServiceOptions,
 ) {
@@ -110,6 +128,7 @@ export function createNotificationsService(
 				expirationTime,
 				actorSessionHash: context.actorSessionHash,
 				userAgent,
+				markerFollowUpsEnabled: body.markerFollowUpsEnabled,
 				nowIso,
 			});
 
@@ -264,6 +283,142 @@ export function createNotificationsService(
 			};
 		},
 
+		async dispatchMarkerFollowUps(
+			candidates: readonly MarkerFollowUpCandidate[],
+			claimCandidate: (
+				candidate: MarkerFollowUpCandidate,
+				nowIso: string,
+			) => Promise<boolean>,
+		): Promise<DispatchMarkerFollowUpsResult> {
+			if (!isPushConfigured() || !queue) {
+				return {
+					dispatchedMarkers: 0,
+					enqueuedBatches: 0,
+					enqueuedSubscriptions: 0,
+					skippedReason: "push_disabled",
+				};
+			}
+
+			const nowDate = nowFn();
+			if (!isWithinMarkerFollowUpHours(nowDate)) {
+				return {
+					dispatchedMarkers: 0,
+					enqueuedBatches: 0,
+					enqueuedSubscriptions: 0,
+					skippedReason: "quiet_hours",
+				};
+			}
+
+			if (candidates.length === 0) {
+				return {
+					dispatchedMarkers: 0,
+					enqueuedBatches: 0,
+					enqueuedSubscriptions: 0,
+					skippedReason: "no_candidates",
+				};
+			}
+
+			const uniqueByActor: MarkerFollowUpCandidate[] = [];
+			const seenActors = new Set<string>();
+			for (const candidate of candidates) {
+				if (
+					!candidate.createdBySessionHash ||
+					seenActors.has(candidate.createdBySessionHash)
+				) {
+					continue;
+				}
+				seenActors.add(candidate.createdBySessionHash);
+				uniqueByActor.push(candidate);
+			}
+
+			if (uniqueByActor.length === 0) {
+				return {
+					dispatchedMarkers: 0,
+					enqueuedBatches: 0,
+					enqueuedSubscriptions: 0,
+					skippedReason: "no_candidates",
+				};
+			}
+
+			const subscriptionIdsByActor =
+				await repository.listFollowUpSubscriptionIdsBySessionHashes(
+					uniqueByActor.map((candidate) => candidate.createdBySessionHash),
+				);
+
+			const nowIso = nowDate.toISOString();
+			let dispatchedMarkers = 0;
+			let enqueuedBatches = 0;
+			let enqueuedSubscriptions = 0;
+			let pendingMessages: Array<{ body: PushBatchQueueMessage }> = [];
+
+			const flushMessages = async () => {
+				if (pendingMessages.length === 0) {
+					return;
+				}
+				await queue.sendBatch(pendingMessages);
+				enqueuedBatches += pendingMessages.length;
+				pendingMessages = [];
+			};
+
+			for (const candidate of uniqueByActor) {
+				const subscriptionIds = subscriptionIdsByActor.get(
+					candidate.createdBySessionHash,
+				);
+				if (!subscriptionIds || subscriptionIds.length === 0) {
+					continue;
+				}
+				const claimed = await claimCandidate(candidate, nowIso);
+				if (!claimed) {
+					continue;
+				}
+				dispatchedMarkers += 1;
+				const payload = formatMarkerFollowUpNotification({
+					markerId: candidate.id,
+					markerType: candidate.type,
+					description: candidate.description,
+					followUpNumber: candidate.followUpCount + 1,
+				});
+				for (
+					let offset = 0;
+					offset < subscriptionIds.length;
+					offset += PUSH_SUBSCRIPTION_BATCH_SIZE
+				) {
+					const chunk = subscriptionIds.slice(
+						offset,
+						offset + PUSH_SUBSCRIPTION_BATCH_SIZE,
+					);
+					enqueuedSubscriptions += chunk.length;
+					pendingMessages.push({
+						body: {
+							kind: PUSH_BATCH_MESSAGE_KIND,
+							subscriptionIds: chunk,
+							payload,
+							attempt: 0,
+						},
+					});
+					if (pendingMessages.length >= PUSH_MAX_SEND_BATCH_MESSAGES) {
+						await flushMessages();
+					}
+				}
+			}
+
+			await flushMessages();
+
+			if (dispatchedMarkers > 0) {
+				logger.info("Enqueued marker follow-up push notification batches", {
+					dispatchedMarkers,
+					enqueuedBatches,
+					enqueuedSubscriptions,
+				});
+			}
+
+			return {
+				dispatchedMarkers,
+				enqueuedBatches,
+				enqueuedSubscriptions,
+			};
+		},
+
 		async processPushBatch(
 			message: PushBatchQueueMessage,
 		): Promise<ProcessPushBatchResult> {
@@ -371,9 +526,21 @@ export function createNotificationsService(
 				}
 			}
 
+			const targetFields =
+				message.payload.type === "hydrometry-reading"
+					? {
+							payloadType: message.payload.type,
+							stationId: message.payload.stationId,
+							observedAt: message.payload.observedAt,
+						}
+					: {
+							payloadType: message.payload.type,
+							markerId: message.payload.markerId,
+							followUpNumber: message.payload.followUpNumber,
+						};
+
 			logger.info("Processed push notification batch", {
-				stationId: message.payload.stationId,
-				observedAt: message.payload.observedAt,
+				...targetFields,
 				sent: sentIds.length,
 				gone: goneIds.length,
 				failed: failedIds.length,

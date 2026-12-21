@@ -20,15 +20,22 @@ describe("notifications store", () => {
 		const prefs = loadNotificationPreferences(window.localStorage);
 		expect(prefs).toEqual({
 			enabled: true,
+			markerFollowUpsEnabled: true,
 			pushPromptDismissed: false,
 			lastSeenReading: null,
+			dismissedFollowUps: {},
 		});
 		expect(useNotificationsStore.getState().enabled).toBe(true);
+		expect(useNotificationsStore.getState().markerFollowUpsEnabled).toBe(true);
 	});
 
-	it("persists enabled, dismissal, and lastSeenReading changes", () => {
+	it("persists enabled, dismissal, follow-up preferences, and lastSeenReading changes", () => {
 		useNotificationsStore.getState().setEnabled(false);
+		useNotificationsStore.getState().setMarkerFollowUpsEnabled(false);
 		useNotificationsStore.getState().setPushPromptDismissed(true);
+		useNotificationsStore
+			.getState()
+			.dismissMarkerFollowUpNotice("marker-1", "2026-12-20T16:00:00.000Z");
 		useNotificationsStore.getState().setLastSeenReading({
 			stationId: "ina-puerto-pilcomayo-pna",
 			observedAt: "2026-12-20T15:00:00.000Z",
@@ -40,12 +47,16 @@ describe("notifications store", () => {
 		expect(raw).not.toBeNull();
 		expect(loadNotificationPreferences(window.localStorage)).toEqual({
 			enabled: false,
+			markerFollowUpsEnabled: false,
 			pushPromptDismissed: true,
 			lastSeenReading: {
 				stationId: "ina-puerto-pilcomayo-pna",
 				observedAt: "2026-12-20T15:00:00.000Z",
 				floodStatus: "normal",
 				dispatchedAt: "2026-12-20T15:05:00.000Z",
+			},
+			dismissedFollowUps: {
+				"marker-1": "2026-12-20T16:00:00.000Z",
 			},
 		});
 	});
@@ -54,8 +65,10 @@ describe("notifications store", () => {
 		window.localStorage.setItem(NOTIFICATIONS_PREFERENCES_KEY, "{not-json");
 		expect(loadNotificationPreferences(window.localStorage)).toEqual({
 			enabled: true,
+			markerFollowUpsEnabled: true,
 			pushPromptDismissed: false,
 			lastSeenReading: null,
+			dismissedFollowUps: {},
 		});
 	});
 });

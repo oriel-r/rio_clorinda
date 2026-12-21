@@ -12,17 +12,26 @@ import {
 	type DonationCategory,
 	donationCategorySchema,
 	isHazardMarkerType,
+	LEGACY_MARKER_TYPE,
 	MAX_ACTIVE_MARKERS,
+	type MarkerFollowUpAction,
 	type MarkerListResponse,
 	type MarkerResponse,
 	type SubmitMarkerResolutionBody,
 	type UpdateMarkerBody,
 } from "../../../shared/markers";
+import {
+	MARKER_FOLLOW_UP_ACTOR_COOLDOWN_MS,
+	MAX_MARKER_FOLLOW_UPS,
+} from "../../../shared/notifications";
 import type {
 	MediaStorage,
 	StoredObject,
 } from "../../platform/cloudflare/r2-storage";
-import type { MarkersRepository } from "./markers.repository";
+import type {
+	DueMarkerFollowUpCandidate,
+	MarkersRepository,
+} from "./markers.repository";
 import type { Marker, MarkerImage } from "./markers.schema";
 
 export class MarkerLimitReachedError extends Error {
@@ -66,6 +75,44 @@ export interface MarkersServiceOptions {
 	generateId?: () => string;
 	/** When true, markers with photos stay hidden until the moderation worker approves them. */
 	moderationEnabled?: boolean;
+	now?: () => Date;
+}
+
+export function isMarkerFollowUpPending(
+	marker: Pick<
+		Marker,
+		| "type"
+		| "status"
+		| "moderationStatus"
+		| "createdBySessionHash"
+		| "followUpMutedAt"
+		| "followUpCount"
+		| "lastFollowUpSentAt"
+		| "nextFollowUpAt"
+		| "lastConfirmedActiveAt"
+	>,
+	actorSessionHash: string | null | undefined,
+	nowIso: string,
+): boolean {
+	if (
+		!actorSessionHash ||
+		marker.createdBySessionHash !== actorSessionHash ||
+		marker.status !== "active" ||
+		marker.moderationStatus !== "approved" ||
+		marker.followUpMutedAt !== null ||
+		marker.type === LEGACY_MARKER_TYPE
+	) {
+		return false;
+	}
+	const awaitingPushReply =
+		marker.lastFollowUpSentAt !== null &&
+		(marker.lastConfirmedActiveAt === null ||
+			marker.lastConfirmedActiveAt < marker.lastFollowUpSentAt);
+	const dueBySchedule =
+		marker.nextFollowUpAt !== null &&
+		marker.nextFollowUpAt <= nowIso &&
+		marker.followUpCount < MAX_MARKER_FOLLOW_UPS;
+	return awaitingPushReply || dueBySchedule;
 }
 
 export function resolveMarkerImageUrl(
@@ -108,9 +155,14 @@ function toDonationCategories(
 function toResponse(
 	marker: Marker,
 	images: MarkerImage[],
-	publicMediaBaseUrl?: string,
+	publicMediaBaseUrl: string | undefined,
+	actorSessionHash: string | null,
+	nowIso: string,
 ): MarkerResponse {
 	const isPending = marker.moderationStatus === "pending";
+	const isOwner =
+		Boolean(actorSessionHash) &&
+		marker.createdBySessionHash === actorSessionHash;
 	return {
 		id: marker.id,
 		type: marker.type,
@@ -127,6 +179,10 @@ function toResponse(
 		images: isPending
 			? []
 			: images.map((image) => toImageResponse(image, publicMediaBaseUrl)),
+		isOwner,
+		followUpPending: isMarkerFollowUpPending(marker, actorSessionHash, nowIso),
+		followUpMuted: isOwner && marker.followUpMutedAt !== null,
+		lastConfirmedActiveAt: marker.lastConfirmedActiveAt ?? null,
 	};
 }
 
@@ -146,6 +202,7 @@ export function createMarkersService(
 	const { storage } = options;
 	const generateId = options.generateId ?? (() => crypto.randomUUID());
 	const publicMediaBaseUrl = options.publicMediaBaseUrl;
+	const nowFn = options.now ?? (() => new Date());
 
 	async function validatePendingImage(
 		pending: MarkerImageInput,
@@ -247,6 +304,7 @@ export function createMarkersService(
 
 	return {
 		async list(actorSessionHash: string): Promise<MarkerListResponse> {
+			const nowIso = nowFn().toISOString();
 			const [rows, pendingModerationCount] = await Promise.all([
 				repository.listActive(),
 				repository.countPendingForSession(actorSessionHash),
@@ -266,6 +324,8 @@ export function createMarkersService(
 						marker,
 						imagesByMarkerId.get(marker.id) ?? [],
 						publicMediaBaseUrl,
+						actorSessionHash,
+						nowIso,
 					),
 				),
 				pendingModerationCount,
@@ -301,7 +361,13 @@ export function createMarkersService(
 			if (!moderationPending) {
 				await deletePendingImages(prepared);
 			}
-			return toResponse(marker, images, publicMediaBaseUrl);
+			return toResponse(
+				marker,
+				images,
+				publicMediaBaseUrl,
+				ownerSessionHash,
+				nowFn().toISOString(),
+			);
 		},
 		async update(
 			id: string,
@@ -327,7 +393,13 @@ export function createMarkersService(
 				);
 			}
 			const images = await repository.listImagesForMarkers([updated.id]);
-			return toResponse(updated, images, publicMediaBaseUrl);
+			return toResponse(
+				updated,
+				images,
+				publicMediaBaseUrl,
+				actorSessionHash,
+				nowFn().toISOString(),
+			);
 		},
 		async submitResolution(
 			id: string,
@@ -377,7 +449,75 @@ export function createMarkersService(
 			}
 			await storage.delete(input.image.key).catch(() => undefined);
 			const images = await repository.listImagesForMarkers([updated.id]);
-			return toResponse(updated, images, publicMediaBaseUrl);
+			return toResponse(
+				updated,
+				images,
+				publicMediaBaseUrl,
+				actorSessionHash,
+				nowFn().toISOString(),
+			);
+		},
+		async respondFollowUp(
+			id: string,
+			action: MarkerFollowUpAction,
+			actorSessionHash: string,
+		): Promise<MarkerResponse | null> {
+			const existing = await repository.findActiveById(id);
+			if (!existing || existing.moderationStatus !== "approved") {
+				return null;
+			}
+			if (existing.createdBySessionHash !== actorSessionHash) {
+				throw new MarkerNotOwnedError(
+					"Solo quien creó el punto puede responder el seguimiento.",
+				);
+			}
+			if (existing.status !== "active") {
+				throw new MarkerInReviewError(
+					existing.status === "resolved"
+						? "Este punto ya fue solucionado."
+						: "Este punto está en revisión.",
+				);
+			}
+			const nowIso = nowFn().toISOString();
+			const updated = await repository.recordFollowUpResponse(
+				id,
+				action,
+				nowIso,
+			);
+			if (!updated) {
+				throw new MarkerInReviewError(
+					"No se puede actualizar un punto que ya no está activo.",
+				);
+			}
+			const images = await repository.listImagesForMarkers([updated.id]);
+			return toResponse(
+				updated,
+				images,
+				publicMediaBaseUrl,
+				actorSessionHash,
+				nowIso,
+			);
+		},
+		async listDueFollowUpCandidates(
+			nowDate: Date = nowFn(),
+		): Promise<DueMarkerFollowUpCandidate[]> {
+			const nowMs = nowDate.getTime();
+			const nowIso = nowDate.toISOString();
+			const cooldownSinceIso = new Date(
+				nowMs - MARKER_FOLLOW_UP_ACTOR_COOLDOWN_MS,
+			).toISOString();
+			return repository.listDueFollowUpCandidates(nowIso, cooldownSinceIso);
+		},
+		async claimFollowUpDispatch(
+			markerId: string,
+			expectedFollowUpCount: number,
+			nowIso: string,
+		): Promise<boolean> {
+			return repository.claimFollowUpDispatch(
+				markerId,
+				expectedFollowUpCount,
+				nowIso,
+			);
 		},
 		async remove(id: string, actorSessionHash: string): Promise<boolean> {
 			const existing = await repository.findActiveById(id);

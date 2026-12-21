@@ -7,6 +7,9 @@ import { useNotificationsActions } from "../use-notifications";
 
 export function NotificationsSettingsPanel() {
 	const enabled = useNotificationsStore((state) => state.enabled);
+	const markerFollowUpsEnabled = useNotificationsStore(
+		(state) => state.markerFollowUpsEnabled,
+	);
 	const pushSupported = useNotificationsStore((state) => state.pushSupported);
 	const pushServerEnabled = useNotificationsStore(
 		(state) => state.pushServerEnabled,
@@ -19,8 +22,11 @@ export function NotificationsSettingsPanel() {
 	const isIOS = usePWAInstallStore((state) => state.isIOS);
 	const installed = usePWAInstallStore((state) => state.installed);
 
-	const { setNotificationsEnabled, enableDevicePush } =
-		useNotificationsActions();
+	const {
+		setNotificationsEnabled,
+		setMarkerFollowUpsEnabled,
+		enableDevicePush,
+	} = useNotificationsActions();
 
 	const iosNeedsInstall = isIOS && !installed;
 	const showEnableDeviceButton =
@@ -78,6 +84,30 @@ export function NotificationsSettingsPanel() {
 					}}
 				/>
 			</div>
+			{enabled && (
+				<div className="flex min-h-11 items-center gap-3 border-t border-border/60 pt-2.5">
+					<label
+						htmlFor="marker-follow-ups-switch"
+						className="min-w-0 flex-1 cursor-pointer pl-9"
+					>
+						<span className="block text-sm font-medium">
+							Seguimiento de mis puntos
+						</span>
+						<span className="block text-xs text-muted-foreground">
+							Te consultamos de forma espaciada si tus puntos se solucionaron o
+							siguen activos
+						</span>
+					</label>
+					<Switch
+						id="marker-follow-ups-switch"
+						checked={markerFollowUpsEnabled}
+						disabled={isSyncingPush}
+						onCheckedChange={(checked) => {
+							void setMarkerFollowUpsEnabled(checked);
+						}}
+					/>
+				</div>
+			)}
 			{showEnableDeviceButton && (
 				<Button
 					type="button"

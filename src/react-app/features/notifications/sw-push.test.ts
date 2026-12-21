@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
 	formatHydrometryNotification,
+	formatMarkerFollowUpNotification,
 	HYDROMETRY_PUSH_TAG,
 	NOTIFICATION_HERO_STATION_ID,
 } from "../../../shared/notifications";
@@ -26,6 +27,7 @@ describe("Service Worker push helpers", () => {
 		});
 
 		expect(parsePushEventPayload(JSON.stringify(valid))).toEqual({
+			type: "hydrometry-reading",
 			title: valid.title,
 			body: valid.body,
 			tag: HYDROMETRY_PUSH_TAG,
@@ -133,6 +135,81 @@ describe("Service Worker push helpers", () => {
 		expect(close).toHaveBeenCalledTimes(1);
 		expect(openWindow).toHaveBeenCalledWith(
 			"https://clorinda.example/?station=ina-puerto-pilcomayo-pna",
+		);
+	});
+
+	it("parses, displays, and routes marker follow-up notifications", async () => {
+		const markerId = "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60";
+		const payload = formatMarkerFollowUpNotification({
+			markerId,
+			markerType: "calle-inundada",
+			description: "Agua en la esquina",
+			followUpNumber: 1,
+		});
+		const parsed = parsePushEventPayload(JSON.stringify(payload));
+		expect(parsed).toEqual({
+			type: "marker-follow-up",
+			title: payload.title,
+			body: payload.body,
+			tag: payload.tag,
+			url: payload.url,
+			markerId,
+		});
+
+		const showNotification = vi.fn(async () => undefined);
+		await showPushNotification(
+			{
+				data: { text: () => JSON.stringify(payload) },
+				waitUntil: vi.fn(),
+			},
+			{ showNotification },
+		);
+		expect(showNotification).toHaveBeenCalledWith(payload.title, {
+			body: payload.body,
+			icon: "/icons/icon-192.png",
+			badge: "/icons/icon-192.png",
+			tag: payload.tag,
+			renotify: true,
+			data: {
+				type: "marker-follow-up",
+				url: payload.url,
+				markerId,
+			},
+		});
+
+		const postMessage = vi.fn();
+		const focus = vi.fn(async () => undefined);
+		const close = vi.fn();
+		await focusOrOpenNotificationTarget(
+			{
+				data: { type: "marker-follow-up", url: payload.url, markerId },
+				close,
+			},
+			{
+				matchAll: async () => [
+					{ url: "https://clorinda.example/", focus, postMessage },
+				],
+				openWindow: vi.fn(),
+			},
+			"https://clorinda.example",
+		);
+		expect(postMessage).toHaveBeenCalledWith({
+			type: "OPEN_MARKER_FOLLOW_UP",
+			markerId,
+		});
+		expect(focus).toHaveBeenCalledTimes(1);
+
+		const openWindow = vi.fn(async () => undefined);
+		await focusOrOpenNotificationTarget(
+			{
+				data: { type: "marker-follow-up", url: payload.url, markerId },
+				close: vi.fn(),
+			},
+			{ matchAll: async () => [], openWindow },
+			"https://clorinda.example",
+		);
+		expect(openWindow).toHaveBeenCalledWith(
+			`https://clorinda.example/?marker=${encodeURIComponent(markerId)}&followup=1`,
 		);
 	});
 });

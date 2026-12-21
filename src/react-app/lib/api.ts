@@ -24,6 +24,7 @@ import {
 	reportPreflightResponseSchema,
 	type ReportPreflightRequest,
 	type ReportPreflightResponse,
+	type RespondMarkerFollowUpBody,
 	type SubmitMarkerResolutionBody,
 } from "../../shared/markers";
 import {
@@ -281,6 +282,21 @@ export function submitMarkerResolution(
 ): Promise<MarkerResponse> {
 	return fetchJson(
 		`/api/markers/${encodeURIComponent(id)}/resolution`,
+		markerResponseSchema,
+		{
+			method: "POST",
+			headers: JSON_HEADERS,
+			body: JSON.stringify(input),
+		},
+	);
+}
+
+export function respondMarkerFollowUp(
+	id: string,
+	input: RespondMarkerFollowUpBody,
+): Promise<MarkerResponse> {
+	return fetchJson(
+		`/api/markers/${encodeURIComponent(id)}/follow-up`,
 		markerResponseSchema,
 		{
 			method: "POST",

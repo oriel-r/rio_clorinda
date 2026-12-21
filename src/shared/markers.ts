@@ -206,6 +206,17 @@ export const submitMarkerResolutionBodySchema = z.object({
 	image: markerImageInputSchema,
 });
 
+export const MARKER_FOLLOW_UP_ACTIONS = ["still_active", "mute"] as const;
+export const markerFollowUpActionSchema = z.enum(MARKER_FOLLOW_UP_ACTIONS);
+export type MarkerFollowUpAction = z.infer<typeof markerFollowUpActionSchema>;
+
+export const respondMarkerFollowUpBodySchema = z.strictObject({
+	action: markerFollowUpActionSchema,
+});
+export type RespondMarkerFollowUpBody = z.infer<
+	typeof respondMarkerFollowUpBodySchema
+>;
+
 export type CreateMarkerBody = z.infer<typeof createMarkerBodySchema>;
 export type UpdateMarkerBody = z.infer<typeof updateMarkerBodySchema>;
 export type SubmitMarkerResolutionBody = z.infer<
@@ -225,6 +236,10 @@ export const markerResponseSchema = z.object({
 	createdAt: z.iso.datetime(),
 	updatedAt: z.iso.datetime(),
 	images: z.array(markerImageResponseSchema).default([]),
+	isOwner: z.boolean().default(false),
+	followUpPending: z.boolean().default(false),
+	followUpMuted: z.boolean().default(false),
+	lastConfirmedActiveAt: z.iso.datetime().nullable().default(null),
 });
 
 export type MarkerResponse = z.infer<typeof markerResponseSchema>;

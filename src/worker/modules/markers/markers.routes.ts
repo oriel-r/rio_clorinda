@@ -11,6 +11,7 @@ import {
 	markerImageParamSchema,
 	reportPreflightRequestSchema,
 	type ReportPreflightResponse,
+	respondMarkerFollowUpBodySchema,
 	submitMarkerResolutionBodySchema,
 	updateMarkerBodySchema,
 } from "../../../shared/markers";
@@ -289,6 +290,61 @@ export const markersRouter = new Hono<AppEnv>()
 			}
 			await recordActorActivity(c, "marker_modify");
 			c.get("services").realtime.publish("markers");
+			return c.json<MarkerResponse>(marker, 200);
+		},
+	)
+	.post(
+		"/markers/:id/follow-up",
+		cfRateLimit("actor"),
+		cfRateLimit("ip"),
+		validate("param", markerIdParamSchema),
+		validate("json", respondMarkerFollowUpBodySchema),
+		async (c) => {
+			const { id } = c.req.valid("param");
+			const { action } = c.req.valid("json");
+			let marker;
+			try {
+				marker = await c
+					.get("services")
+					.markers.respondFollowUp(id, action, c.get("actor").sessionHash);
+			} catch (cause) {
+				if (cause instanceof MarkerNotOwnedError) {
+					throw new HTTPException(403, {
+						res: c.json<ApiErrorResponse>(
+							{
+								error: "Solo quien creó el punto puede responder el seguimiento.",
+								code: "marker_not_owned",
+							},
+							403,
+						),
+						cause,
+					});
+				}
+				if (cause instanceof MarkerInReviewError) {
+					throw new HTTPException(409, {
+						res: c.json<ApiErrorResponse>(
+							{
+								error: cause.message,
+								code: "marker_in_review",
+							},
+							409,
+						),
+						cause,
+					});
+				}
+				throw cause;
+			}
+			if (!marker) {
+				throw new HTTPException(404, {
+					res: c.json<ApiErrorResponse>(
+						{ error: "Not Found", path: c.req.path },
+						404,
+					),
+				});
+			}
+			if (action === "still_active") {
+				c.get("services").realtime.publish("markers");
+			}
 			return c.json<MarkerResponse>(marker, 200);
 		},
 	)

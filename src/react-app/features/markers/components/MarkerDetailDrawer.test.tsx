@@ -38,6 +38,10 @@ const marker: MarkerResponse = {
 	createdAt: "2026-12-14T00:00:00.000Z",
 	updatedAt: "2026-12-14T00:00:00.000Z",
 	images: [],
+	isOwner: false,
+	followUpPending: false,
+	followUpMuted: false,
+	lastConfirmedActiveAt: null,
 };
 
 function image(id: string, sortOrder: number) {
@@ -427,5 +431,93 @@ describe("MarkerDetailDrawer", () => {
 		expect(
 			screen.getByRole("button", { name: "Cómo llegar a Calle inundada" }),
 		).toBeInTheDocument();
+	});
+
+	it("renders the hazard follow-up card and wires resolution, still_active, and mute actions", async () => {
+		const onRespondFollowUp = vi.fn();
+		const user = userEvent.setup();
+		render(
+			<MarkerDetailDrawer
+				marker={{
+					...marker,
+					isOwner: true,
+					followUpPending: true,
+					lastConfirmedActiveAt: "2026-12-15T12:00:00.000Z",
+				}}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				onSubmitResolution={vi.fn()}
+				onRespondFollowUp={onRespondFollowUp}
+			/>,
+		);
+
+		expect(screen.getByText(/Confirmado activo el/i)).toBeInTheDocument();
+		const card = screen.getByTestId("marker-follow-up-card");
+		expect(card).toHaveTextContent("¿Ya se solucionó este punto?");
+
+		await user.click(screen.getByRole("button", { name: "Sigue igual" }));
+		expect(onRespondFollowUp).toHaveBeenCalledWith(marker.id, "still_active");
+
+		await user.click(
+			screen.getByRole("button", { name: "No volver a preguntar" }),
+		);
+		expect(onRespondFollowUp).toHaveBeenCalledWith(marker.id, "mute");
+
+		await user.click(screen.getByRole("button", { name: "Sí, se solucionó" }));
+		expect(
+			screen.getByRole("button", { name: "Enviar a revisión" }),
+		).toBeInTheDocument();
+	});
+
+	it("renders the donation follow-up card and opens delete confirmation on Ya no recibe", async () => {
+		const onRespondFollowUp = vi.fn();
+		const user = userEvent.setup();
+		render(
+			<MarkerDetailDrawer
+				marker={{
+					...marker,
+					type: "punto-de-donaciones",
+					isOwner: true,
+					followUpPending: true,
+				}}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				onRespondFollowUp={onRespondFollowUp}
+			/>,
+		);
+
+		const card = screen.getByTestId("marker-follow-up-card");
+		expect(card).toHaveTextContent("¿Sigue activo este punto de donaciones?");
+
+		await user.click(screen.getByRole("button", { name: "Sí, sigue activo" }));
+		expect(onRespondFollowUp).toHaveBeenCalledWith(marker.id, "still_active");
+
+		await user.click(screen.getByRole("button", { name: "Ya no recibe" }));
+		expect(
+			screen.getByRole("button", { name: "Confirmar eliminación" }),
+		).toBeInTheDocument();
+	});
+
+	it("shows push opt-in for owners when enabled and triggers callback", async () => {
+		const onEnablePush = vi.fn();
+		const user = userEvent.setup();
+		render(
+			<MarkerDetailDrawer
+				marker={{
+					...marker,
+					isOwner: true,
+					followUpPending: false,
+					followUpMuted: false,
+				}}
+				onClose={vi.fn()}
+				onDelete={vi.fn()}
+				showPushFollowUpOptIn
+				onEnablePush={onEnablePush}
+			/>,
+		);
+
+		expect(screen.getByTestId("marker-push-opt-in")).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Activar avisos" }));
+		expect(onEnablePush).toHaveBeenCalledTimes(1);
 	});
 });

@@ -1,6 +1,6 @@
 import {
-	type HydrometryNotificationPayload,
-	hydrometryNotificationPayloadSchema,
+	type PushNotificationPayload,
+	pushNotificationPayloadSchema,
 } from "../../../shared/notifications";
 
 export const PUSH_BATCH_MESSAGE_KIND = "send-push-batch" as const;
@@ -11,7 +11,7 @@ export const PUSH_MAX_SEND_BATCH_MESSAGES = 100;
 export interface PushBatchQueueMessage {
 	kind: typeof PUSH_BATCH_MESSAGE_KIND;
 	subscriptionIds: string[];
-	payload: HydrometryNotificationPayload;
+	payload: PushNotificationPayload;
 	attempt: number;
 }
 
@@ -46,6 +46,5 @@ export function isPushBatchQueueMessage(
 	) {
 		return false;
 	}
-	return hydrometryNotificationPayloadSchema.safeParse(candidate.payload)
-		.success;
+	return pushNotificationPayloadSchema.safeParse(candidate.payload).success;
 }

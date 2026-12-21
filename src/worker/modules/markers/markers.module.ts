@@ -33,6 +33,7 @@ export function createMarkersModule(options: MarkersModuleOptions) {
 		publicMediaBaseUrl,
 		generateId,
 		moderationEnabled: Boolean(visionApiKey),
+		now,
 	});
 	const moderation = createMarkersModeration({
 		repository,
@@ -52,6 +53,9 @@ export function createMarkersModule(options: MarkersModuleOptions) {
 		create: service.create,
 		update: service.update,
 		submitResolution: service.submitResolution,
+		respondFollowUp: service.respondFollowUp,
+		listDueFollowUpCandidates: service.listDueFollowUpCandidates,
+		claimFollowUpDispatch: service.claimFollowUpDispatch,
 		remove: service.remove,
 		getImageContent: service.getImageContent,
 		moderatePendingMarker: moderation.moderate,
