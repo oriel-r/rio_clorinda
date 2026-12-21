@@ -82,7 +82,7 @@ afterEach(async () => {
 	await env.DB.prepare("DELETE FROM marker_images").run();
 	await env.DB.prepare("DELETE FROM markers").run();
 	await env.DB.prepare(
-		"DELETE FROM road_closures WHERE id != 'san-ignacio-de-loyola'",
+		"DELETE FROM road_closures WHERE id NOT IN ('san-ignacio-de-loyola', 'balsa-puerto-pilcomayo')",
 	).run();
 });
 
