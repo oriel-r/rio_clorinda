@@ -143,13 +143,36 @@ export function compareToReferenceLevel(
 	};
 }
 
+function compareReferenceLevels(
+	left: HydrometryReferenceLevel,
+	right: HydrometryReferenceLevel,
+): number {
+	if (left.peakObservedAt !== null && right.peakObservedAt !== null) {
+		const dateDiff = left.peakObservedAt.localeCompare(right.peakObservedAt);
+		if (dateDiff !== 0) {
+			return dateDiff;
+		}
+	} else if (left.peakObservedAt !== null) {
+		return -1;
+	} else if (right.peakObservedAt !== null) {
+		return 1;
+	}
+
+	const levelDiff = left.levelMeters - right.levelMeters;
+	if (levelDiff !== 0) {
+		return levelDiff;
+	}
+
+	return left.label.localeCompare(right.label);
+}
+
 export function getReferenceLevelsForStation(
 	referenceLevels: readonly HydrometryReferenceLevel[] | undefined,
 	stationId: string,
 ): HydrometryReferenceLevel[] {
 	return (referenceLevels ?? [])
 		.filter((reference) => reference.stationId === stationId)
-		.sort((left, right) => left.peakObservedAt.localeCompare(right.peakObservedAt));
+		.sort(compareReferenceLevels);
 }
 
 export interface BuildRiverLevelRowsInput {

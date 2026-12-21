@@ -393,7 +393,15 @@ describe("Hydrometry M3 D1 persistence, Snapshot API & Cron integration", () => 
 			["1992", 8.8, "ina-puerto-pilcomayo-pna"],
 			["2014", 7.85, "ina-puerto-pilcomayo-pna"],
 			["2019", 8.03, "ina-puerto-pilcomayo-pna"],
+			["Altura de la defensa", 10.4, "ina-puerto-pilcomayo-pna"],
 		]);
+		for (const mark of snapshot.referenceLevels) {
+			if (mark.label === "Altura de la defensa") {
+				expect(mark.peakObservedAt).toBeNull();
+			} else {
+				expect(mark.peakObservedAt).not.toBeNull();
+			}
+		}
 	});
 
 	it("persists normalized readings and <= 1 upstream trend per river in D1, serving them via GET /api/hydrometry/snapshot", async () => {

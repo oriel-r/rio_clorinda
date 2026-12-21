@@ -85,7 +85,7 @@ export function StationDetailDrawer({
 				Boolean(proxySourceStationName ?? station.proxySourceStationId)),
 	);
 
-	const historicalMarks = station
+	const referenceMarks = station
 		? getReferenceLevelsForStation(referenceLevels, station.id)
 		: [];
 
@@ -482,13 +482,13 @@ export function StationDetailDrawer({
 								</section>
 							)}
 
-							{historicalMarks.length > 0 && (
+							{referenceMarks.length > 0 && (
 								<section className="space-y-2">
 									<h3 className="text-sm font-semibold text-foreground">
-										Crecidas históricas
+										Marcas de referencia
 									</h3>
 									<ul className="space-y-0.5 rounded-xl bg-surface-tint p-1 text-sm text-surface-tint-foreground tabular-nums">
-										{historicalMarks.map((mark) => {
+										{referenceMarks.map((mark) => {
 											const comparison = compareToReferenceLevel(
 												reading?.levelMeters,
 												mark,
@@ -504,7 +504,7 @@ export function StationDetailDrawer({
 															{formatMeters(mark.levelMeters)}
 														</span>
 													</span>
-													<span className="font-semibold text-foreground">
+													<span className="shrink-0 font-semibold text-foreground">
 														{formatSignedMeters(
 															comparison.deltaMeters,
 															"S/D",

@@ -416,4 +416,61 @@ describe("getReferenceLevelsForStation", () => {
 			[],
 		);
 	});
+
+	it("places undated marks after dated peaks ordered by level then label", () => {
+		const marks = [
+			{
+				id: "puerto-pilcomayo-pna-extra-b",
+				stationId: "ina-puerto-pilcomayo-pna",
+				label: "Referencia B",
+				levelMeters: 10.4,
+				peakObservedAt: null,
+				source: "Referencia",
+			},
+			{
+				id: "puerto-pilcomayo-pna-defensa",
+				stationId: "ina-puerto-pilcomayo-pna",
+				label: "Altura de la defensa",
+				levelMeters: 10.4,
+				peakObservedAt: null,
+				source: "Defensa costera de Clorinda (escala PNA)",
+			},
+			{
+				id: "puerto-pilcomayo-pna-baja",
+				stationId: "ina-puerto-pilcomayo-pna",
+				label: "Referencia menor",
+				levelMeters: 9.5,
+				peakObservedAt: null,
+				source: "Referencia",
+			},
+			{
+				id: "puerto-pilcomayo-pna-2019",
+				stationId: "ina-puerto-pilcomayo-pna",
+				label: "2019",
+				levelMeters: 8.03,
+				peakObservedAt: "2019-05-29T03:00:00.000Z",
+				source: "INA Alerta5 serie 55 (PNA)",
+			},
+			{
+				id: "puerto-pilcomayo-pna-1983",
+				stationId: "ina-puerto-pilcomayo-pna",
+				label: "1983",
+				levelMeters: 9.22,
+				peakObservedAt: "1983-05-30T15:00:00.000Z",
+				source: "INA Alerta5 serie 55 (PNA)",
+			},
+		];
+
+		expect(
+			getReferenceLevelsForStation(marks, "ina-puerto-pilcomayo-pna").map(
+				(mark) => mark.label,
+			),
+		).toEqual([
+			"1983",
+			"2019",
+			"Referencia menor",
+			"Altura de la defensa",
+			"Referencia B",
+		]);
+	});
 });

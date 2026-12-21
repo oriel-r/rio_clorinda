@@ -108,7 +108,7 @@ export const hydrometryReferenceLevels = sqliteTable(
 		stationId: text("station_id").notNull(),
 		label: text("label").notNull(),
 		levelMeters: real("level_meters").notNull(),
-		peakObservedAt: text("peak_observed_at").notNull(),
+		peakObservedAt: text("peak_observed_at"),
 		source: text("source").notNull(),
 		updatedAt: text("updated_at").notNull(),
 	},

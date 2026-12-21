@@ -302,10 +302,12 @@ function ReferenceGauge({
 				<span
 					key={mark.id}
 					className={cn(
-						"absolute -top-1 -bottom-1 w-px rounded-full",
+						"absolute -top-1 -bottom-1 rounded-full",
 						mark.id === selectedMark.id
 							? "w-0.5 bg-foreground"
-							: "bg-foreground/30",
+							: mark.peakObservedAt === null
+								? "w-0.5 bg-foreground/60"
+								: "w-px bg-foreground/30",
 					)}
 					style={{ left: `${toPercent(mark.levelMeters)}%` }}
 				/>
@@ -475,7 +477,7 @@ function HeroLevelCard({
 					data-testid="reference-comparator"
 				>
 					<p className="text-xs leading-tight text-muted-foreground">
-						Las marcas son crecidas anteriores del río.
+						Las marcas son crecidas anteriores y la altura de la defensa.
 					</p>
 					<ReferenceGauge
 						marks={referenceMarks}
@@ -484,12 +486,12 @@ function HeroLevelCard({
 						colorHex={floodMeta?.colorHex ?? "#0284c7"}
 					/>
 					<p className="text-xs leading-tight text-muted-foreground">
-						Elegí un año para comparar.
+						Elegí una marca para comparar.
 					</p>
 					<div
 						role="group"
-						aria-label="Referencia histórica"
-						className="grid grid-cols-4 gap-1 rounded-full bg-muted p-1"
+						aria-label="Marcas de referencia"
+						className="grid grid-cols-4 gap-1 rounded-2xl bg-muted p-1"
 					>
 						{referenceMarks.map((mark) => {
 							const isSelected = mark.id === selectedMark.id;
@@ -501,7 +503,8 @@ function HeroLevelCard({
 									aria-pressed={isSelected}
 									onClick={() => onSelectReference(mark.id)}
 									className={cn(
-										"min-h-10 touch-manipulation rounded-full px-2 py-1 text-sm font-medium tabular-nums focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 motion-safe:transition-[color,background-color,box-shadow] motion-safe:duration-200",
+										"min-h-10 touch-manipulation rounded-xl px-2 py-1 text-sm font-medium tabular-nums focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 motion-safe:transition-[color,background-color,box-shadow] motion-safe:duration-200",
+										mark.peakObservedAt === null && "col-span-4",
 										isSelected
 											? "bg-background text-foreground shadow-sm"
 											: "text-muted-foreground hover:text-foreground",
@@ -514,9 +517,9 @@ function HeroLevelCard({
 					</div>
 					<p
 						data-testid="reference-comparison"
-						className="flex items-center justify-between gap-2 text-sm tabular-nums"
+						className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-sm tabular-nums"
 					>
-						<span className="truncate text-muted-foreground">
+						<span className="text-muted-foreground">
 							{selectedMark.label} ·{" "}
 							{formatMeters(selectedMark.levelMeters)}
 						</span>

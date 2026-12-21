@@ -43,6 +43,14 @@ const REFERENCE_LEVELS: HydrometryReferenceLevel[] = [
 		peakObservedAt: "2019-05-29T03:00:00.000Z",
 		source: "INA Alerta5 serie 55 (PNA)",
 	},
+	{
+		id: "puerto-pilcomayo-pna-defensa",
+		stationId: "ina-puerto-pilcomayo-pna",
+		label: "Altura de la defensa",
+		levelMeters: 10.4,
+		peakObservedAt: null,
+		source: "Defensa costera de Clorinda (escala PNA)",
+	},
 ];
 
 function buildStation(
@@ -179,6 +187,17 @@ describe("RiverLevelsPanel reference comparator", () => {
 		expect(screen.getByTestId("reference-comparison")).toHaveTextContent(
 			"Superado por 0.25 m",
 		);
+
+		await user.click(screen.getByTestId("reference-chip-Altura de la defensa"));
+		expect(
+			screen.getByTestId("reference-chip-Altura de la defensa"),
+		).toHaveAttribute("aria-pressed", "true");
+		expect(screen.getByTestId("reference-comparison")).toHaveTextContent(
+			"Altura de la defensa · 10.40 m",
+		);
+		expect(screen.getByTestId("reference-comparison")).toHaveTextContent(
+			"Faltan 2.30 m",
+		);
 	});
 
 	it("shows the 24 h trend next to the hero level", () => {
@@ -284,7 +303,7 @@ describe("RiverLevelsPanel reference comparator", () => {
 	});
 });
 
-describe("StationDetailDrawer historical floods", () => {
+describe("StationDetailDrawer reference marks", () => {
 	it("lists signed deltas per mark only for the PNA station", () => {
 		render(
 			<StationDetailDrawer
@@ -294,9 +313,11 @@ describe("StationDetailDrawer historical floods", () => {
 			/>,
 		);
 
-		expect(screen.getByText("Crecidas históricas")).toBeInTheDocument();
+		expect(screen.getByText("Marcas de referencia")).toBeInTheDocument();
 		expect(screen.getByText("Variación diaria")).toBeInTheDocument();
-		for (const delta of ["-1.12 m", "-0.70 m", "+0.25 m", "+0.07 m"]) {
+		expect(screen.getByText("Altura de la defensa")).toBeInTheDocument();
+		expect(screen.getByText("10.40 m")).toBeInTheDocument();
+		for (const delta of ["-1.12 m", "-0.70 m", "+0.25 m", "+0.07 m", "-2.30 m"]) {
 			expect(screen.getByText(delta)).toBeInTheDocument();
 		}
 	});
@@ -344,6 +365,6 @@ describe("StationDetailDrawer historical floods", () => {
 			/>,
 		);
 
-		expect(screen.queryByText("Crecidas históricas")).not.toBeInTheDocument();
+		expect(screen.queryByText("Marcas de referencia")).not.toBeInTheDocument();
 	});
 });

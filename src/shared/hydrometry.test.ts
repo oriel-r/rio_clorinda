@@ -1079,6 +1079,27 @@ describe("Suite 4 — upstreamTrends max-1-per-river enforcement", () => {
 			).success,
 		).toBe(false);
 	});
+
+	it("accepts undated structural reference levels with peakObservedAt null", () => {
+		const snapshot = createValidSnapshotResponse({
+			referenceLevels: [
+				{
+					id: "puerto-pilcomayo-pna-defensa",
+					stationId: "ina-puerto-pilcomayo-pna",
+					label: "Altura de la defensa",
+					levelMeters: 10.4,
+					peakObservedAt: null,
+					source: "Defensa costera de Clorinda (escala PNA)",
+				},
+			],
+		});
+
+		const parsed = hydrometrySnapshotResponseSchema.safeParse(snapshot);
+		expect(parsed.success).toBe(true);
+		if (parsed.success) {
+			expect(parsed.data.referenceLevels[0].peakObservedAt).toBeNull();
+		}
+	});
 });
 
 describe("Suite 5 — R4 prohibition & src/shared/api.ts re-export verification", () => {

@@ -604,7 +604,7 @@ export const hydrometryReferenceLevelSchema = z.strictObject({
 	stationId: nonBlankStringSchema,
 	label: nonBlankStringSchema,
 	levelMeters: z.number().finite(),
-	peakObservedAt: isoUtcDatetimeSchema,
+	peakObservedAt: isoUtcDatetimeSchema.nullable(),
 	source: nonBlankStringSchema,
 });
 export type HydrometryReferenceLevel = z.infer<
