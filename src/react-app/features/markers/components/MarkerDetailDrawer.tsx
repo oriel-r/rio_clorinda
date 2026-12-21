@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import IconCheckCircle from "~icons/material-symbols/check-circle-rounded";
 import IconClose from "~icons/material-symbols/close-rounded";
 import IconDelete from "~icons/material-symbols/delete-rounded";
+import IconNotificationsActive from "~icons/material-symbols/notifications-active-rounded";
 import IconPhoneInTalk from "~icons/material-symbols/phone-in-talk-rounded";
 import IconPhotoCamera from "~icons/material-symbols/photo-camera-rounded";
 import IconPhotoLibrary from "~icons/material-symbols/photo-library";
@@ -28,6 +29,8 @@ import {
 } from "@/features/markers/marker-types";
 import {
 	buildMarkerPhoneLinks,
+	isDonationMarkerType,
+	type MarkerFollowUpAction,
 	type MarkerResponse,
 } from "../../../../shared/markers";
 
@@ -58,6 +61,13 @@ export interface MarkerDetailDrawerProps {
 	onResolutionHumanToken?: (token: string) => void;
 	onResolutionHumanVerificationFailure?: () => void;
 	onResolutionFlowReset?: () => void;
+	onRespondFollowUp?: (id: string, action: MarkerFollowUpAction) => void;
+	isRespondingFollowUp?: boolean;
+	followUpError?: string | null;
+	followUpFeedback?: string | null;
+	showPushFollowUpOptIn?: boolean;
+	isEnablingPush?: boolean;
+	onEnablePush?: () => void;
 	compact?: boolean;
 }
 
@@ -89,6 +99,13 @@ export function MarkerDetailDrawer({
 	onResolutionHumanToken,
 	onResolutionHumanVerificationFailure,
 	onResolutionFlowReset,
+	onRespondFollowUp,
+	isRespondingFollowUp = false,
+	followUpError = null,
+	followUpFeedback = null,
+	showPushFollowUpOptIn = false,
+	isEnablingPush = false,
+	onEnablePush,
 	compact = false,
 }: MarkerDetailDrawerProps) {
 	const [confirming, setConfirming] = useState(false);
@@ -193,6 +210,17 @@ export function MarkerDetailDrawer({
 	const donationCategories = marker?.donationCategories ?? [];
 	const phoneLinks = buildMarkerPhoneLinks(marker?.contactPhone ?? null);
 	const isHazard = meta?.group === "hazard";
+	const isDonation = marker ? isDonationMarkerType(marker.type) : false;
+	const showFollowUpCard =
+		Boolean(marker?.followUpPending) &&
+		marker?.status === "active" &&
+		(isHazard || isDonation);
+	const showPushOptInCard =
+		showPushFollowUpOptIn &&
+		Boolean(marker?.isOwner) &&
+		marker?.status === "active" &&
+		!marker?.followUpPending &&
+		!marker?.followUpMuted;
 	const canSubmitResolution =
 		Boolean(onSubmitResolution) && isHazard && marker?.status === "active";
 	const canDelete = marker?.status === "active";
@@ -421,7 +449,122 @@ export function MarkerDetailDrawer({
 							)}
 							<p className="mt-2 text-xs text-muted-foreground">
 								Agregado el {formatMarkerDate(marker.createdAt)}
+								{marker.lastConfirmedActiveAt
+									? ` · Confirmado activo el ${formatMarkerDate(marker.lastConfirmedActiveAt)}`
+									: ""}
 							</p>
+							{followUpFeedback && (
+								<p
+									role="status"
+									data-testid="marker-follow-up-feedback"
+									className="mt-2 rounded-xl border border-emerald-600/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-950 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-100"
+								>
+									{followUpFeedback}
+								</p>
+							)}
+							{showFollowUpCard && !confirming && !resolving && (
+								<div
+									data-testid="marker-follow-up-card"
+									className="mt-3 space-y-2.5 rounded-2xl border border-primary/30 bg-primary/5 p-3"
+								>
+									<p className="text-sm font-semibold text-foreground">
+										{isDonation
+											? "¿Sigue activo este punto de donaciones?"
+											: "¿Ya se solucionó este punto?"}
+									</p>
+									{followUpError && (
+										<p role="alert" className="text-xs text-destructive">
+											{followUpError}
+										</p>
+									)}
+									<div className="grid grid-cols-2 gap-2">
+										{isDonation ? (
+											<>
+												<Button
+													type="button"
+													size="sm"
+													disabled={isRespondingFollowUp}
+													onClick={() =>
+														onRespondFollowUp?.(marker.id, "still_active")
+													}
+													className="min-h-11 touch-manipulation"
+												>
+													Sí, sigue activo
+												</Button>
+												<Button
+													type="button"
+													size="sm"
+													variant="outline"
+													disabled={isRespondingFollowUp}
+													onClick={() => setConfirming(true)}
+													className="min-h-11 touch-manipulation"
+												>
+													Ya no recibe
+												</Button>
+											</>
+										) : (
+											<>
+												<Button
+													type="button"
+													size="sm"
+													disabled={isRespondingFollowUp}
+													onClick={() => {
+														setResolving(true);
+														onResolutionFlowReset?.();
+													}}
+													className="min-h-11 touch-manipulation"
+												>
+													Sí, se solucionó
+												</Button>
+												<Button
+													type="button"
+													size="sm"
+													variant="outline"
+													disabled={isRespondingFollowUp}
+													onClick={() =>
+														onRespondFollowUp?.(marker.id, "still_active")
+													}
+													className="min-h-11 touch-manipulation"
+												>
+													Sigue igual
+												</Button>
+											</>
+										)}
+									</div>
+									<button
+										type="button"
+										disabled={isRespondingFollowUp}
+										onClick={() => onRespondFollowUp?.(marker.id, "mute")}
+										className="inline-flex min-h-10 w-full touch-manipulation items-center justify-center rounded-xl text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50"
+									>
+										No volver a preguntar
+									</button>
+								</div>
+							)}
+							{showPushOptInCard && !confirming && !resolving && (
+								<div
+									data-testid="marker-push-opt-in"
+									className="mt-3 flex items-center gap-2.5 rounded-2xl bg-surface-tint p-3"
+								>
+									<IconNotificationsActive
+										className="size-5 shrink-0 text-primary"
+										aria-hidden="true"
+									/>
+									<p className="min-w-0 flex-1 text-xs text-muted-foreground">
+										¿Querés recibir un aviso cuando toque revisar este punto?
+									</p>
+									<Button
+										type="button"
+										size="sm"
+										variant="outline"
+										disabled={isEnablingPush}
+										onClick={() => onEnablePush?.()}
+										className="min-h-10 shrink-0 touch-manipulation px-3"
+									>
+										Activar avisos
+									</Button>
+								</div>
+							)}
 							<dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
 								<dt className="text-muted-foreground">Latitud</dt>
 								<dd data-testid="marker-lat">{marker.lat.toFixed(6)}</dd>

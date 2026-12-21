@@ -90,7 +90,8 @@ const worker = {
 			waitUntil: (promise) => ctx.waitUntil(promise),
 		});
 		const cleanupPromise = createActorModule({ db }).cleanup();
-		const moderationPromise = createModerationModule(env, db)
+		const markers = createModerationModule(env, db);
+		const moderationPromise = markers
 			.sweepPendingModeration()
 			.then((result) => {
 				if (result.requeued === 0 && result.purged === 0) {
@@ -108,6 +109,35 @@ const worker = {
 				moderationLogger.error("Pending marker moderation sweep failed", {
 					error: error instanceof Error ? error.message : String(error),
 				});
+			});
+		const followUpPromise = markers
+			.listDueFollowUpCandidates()
+			.then(async (candidates) => {
+				const result = await notifications.dispatchMarkerFollowUps(
+					candidates,
+					(candidate, nowIso) =>
+						markers.claimFollowUpDispatch(
+							candidate.id,
+							candidate.followUpCount,
+							nowIso,
+						),
+				);
+				if (result.dispatchedMarkers === 0) {
+					return;
+				}
+				notificationsLogger.info("Scheduled marker follow-ups dispatched", {
+					dispatchedMarkers: result.dispatchedMarkers,
+					enqueuedBatches: result.enqueuedBatches,
+					enqueuedSubscriptions: result.enqueuedSubscriptions,
+				});
+			})
+			.catch((error) => {
+				notificationsLogger.error(
+					"Scheduled marker follow-up push dispatch failed",
+					{
+						error: error instanceof Error ? error.message : String(error),
+					},
+				);
 			});
 		const syncPromise = hydrometry
 			.runScheduledSync()
@@ -181,10 +211,12 @@ const worker = {
 		ctx.waitUntil(weatherSyncPromise);
 		ctx.waitUntil(cleanupPromise);
 		ctx.waitUntil(moderationPromise);
+		ctx.waitUntil(followUpPromise);
 		await syncPromise;
 		await weatherSyncPromise;
 		await cleanupPromise;
 		await moderationPromise;
+		await followUpPromise;
 	},
 	async queue(
 		batch: MessageBatch,

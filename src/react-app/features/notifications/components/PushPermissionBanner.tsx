@@ -66,8 +66,8 @@ export function PushPermissionBanner() {
 					Recibí alertas del río
 				</p>
 				<p className="mt-0.5 text-xs text-muted-foreground">
-					Te avisamos cada nueva medición de Puerto Pilcomayo aunque tengas la
-					app cerrada.
+					Te avisamos cada nueva medición de Puerto Pilcomayo y te consultamos
+					por los puntos que reportaste aunque tengas la app cerrada.
 				</p>
 				<div className="mt-2 flex items-center gap-2">
 					<Button

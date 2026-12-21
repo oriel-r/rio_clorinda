@@ -7,6 +7,7 @@ import type {
 } from "../../../shared/hydrometry";
 import {
 	encodeBase64Url,
+	formatMarkerFollowUpNotification,
 	HYDROMETRY_DISPATCH_STATE_KEY,
 	NOTIFICATION_FALLBACK_STATION_ID,
 	NOTIFICATION_HERO_STATION_ID,
@@ -20,6 +21,8 @@ import type {
 	VapidConfig,
 	WebPushSender,
 } from "../../platform/cloudflare/web-push";
+import { createMarkersModule } from "../markers/markers.module";
+import { createR2MediaStorage } from "../../platform/cloudflare/r2-storage";
 import { createNotificationsModule } from "./notifications.module";
 import {
 	PUSH_BATCH_MESSAGE_KIND,
@@ -467,6 +470,299 @@ describe("notifications dispatch & queue processing", () => {
 							tag: "hydrometry-puerto-pilcomayo",
 							url: "/?station=ina-puerto-pilcomayo-pna",
 						},
+					},
+					ack,
+					retry,
+				},
+			],
+			ackAll: vi.fn(),
+			retryAll: vi.fn(),
+		} as unknown as MessageBatch;
+
+		await worker.queue(batch, env, {
+			waitUntil: vi.fn(),
+			passThroughOnException: vi.fn(),
+			props: {},
+		} as unknown as ExecutionContext);
+
+		expect(ack).toHaveBeenCalledTimes(1);
+		expect(retry).not.toHaveBeenCalled();
+	});
+});
+
+describe("marker follow-up push dispatch & queue processing", () => {
+	afterEach(async () => {
+		await env.DB.prepare("DELETE FROM push_subscriptions").run();
+		await env.DB.prepare("DELETE FROM push_dispatch_state").run();
+		await env.DB.prepare("DELETE FROM marker_resolution_reviews").run();
+		await env.DB.prepare("DELETE FROM marker_images").run();
+		await env.DB.prepare("DELETE FROM markers").run();
+	});
+
+	it("enforces quiet hours, subscription opt-out, per-actor cooldown, and progressive 24h/+48h/+72h schedule", async () => {
+		const vapid = await generateVapidPair();
+		const db = createDb(env.DB);
+		const notifRepo = createNotificationsRepository(db);
+		const keys = makeSubscriptionKeys();
+
+		const actorA = "session-hash-actor-a";
+		const actorB = "session-hash-actor-b";
+		const actorC = "session-hash-actor-c";
+
+		await notifRepo.upsertSubscription({
+			id: "sub-actor-a",
+			endpoint: "https://fcm.googleapis.com/fcm/send/actor-a",
+			p256dh: keys.p256dh,
+			auth: keys.auth,
+			expirationTime: null,
+			actorSessionHash: actorA,
+			userAgent: null,
+			markerFollowUpsEnabled: true,
+			nowIso: "2026-12-20T12:00:00.000Z",
+		});
+		await notifRepo.upsertSubscription({
+			id: "sub-actor-b-off",
+			endpoint: "https://fcm.googleapis.com/fcm/send/actor-b",
+			p256dh: keys.p256dh,
+			auth: keys.auth,
+			expirationTime: null,
+			actorSessionHash: actorB,
+			userAgent: null,
+			markerFollowUpsEnabled: false,
+			nowIso: "2026-12-20T12:00:00.000Z",
+		});
+
+		let currentMs = Date.parse("2026-12-20T15:00:00.000Z"); // 12:00 ART
+		const markers = createMarkersModule({
+			db,
+			storage: createR2MediaStorage(env.MEDIA),
+			now: () => new Date(currentMs),
+		});
+
+		const m1 = await markers.create(
+			{
+				lng: -57.7,
+				lat: -25.28,
+				type: "calle-inundada",
+				description: "Agua en la calle",
+				images: undefined,
+			},
+			actorA,
+		);
+		await markers.create(
+			{
+				lng: -57.71,
+				lat: -25.29,
+				type: "arbol-caido",
+				description: undefined,
+				images: undefined,
+			},
+			actorA,
+		);
+		await markers.create(
+			{
+				lng: -57.72,
+				lat: -25.3,
+				type: "poste-caido",
+				description: undefined,
+				images: undefined,
+			},
+			actorB,
+		);
+		const unsubMarker = await markers.create(
+			{
+				lng: -57.73,
+				lat: -25.31,
+				type: "punto-de-donaciones",
+				description: undefined,
+				images: undefined,
+				contactPhone: "+5493718562269",
+				donationCategories: ["alimentos"],
+			},
+			actorC,
+		);
+
+		const enqueued: PushBatchQueueMessage[] = [];
+		const sendBatch = vi.fn(
+			async (messages: Array<{ body: PushBatchQueueMessage }>) => {
+				for (const message of messages) {
+					enqueued.push(message.body);
+				}
+			},
+		);
+		const makeNotifications = () =>
+			createNotificationsModule({
+				db,
+				vapid,
+				queue: { send: vi.fn(), sendBatch },
+				sender: {
+					send: vi.fn(async () => ({ status: "sent" as const, httpStatus: 201 })),
+				},
+				now: () => new Date(currentMs),
+			});
+
+		// Advance 25h to 16:00 UTC (13:00 ART) next day
+		currentMs = Date.parse("2026-12-21T02:00:00.000Z"); // 23:00 ART (quiet hours)
+		const quietResult = await makeNotifications().dispatchMarkerFollowUps(
+			await markers.listDueFollowUpCandidates(),
+			(candidate, nowIso) =>
+				markers.claimFollowUpDispatch(
+					candidate.id,
+					candidate.followUpCount,
+					nowIso,
+				),
+		);
+		expect(quietResult.skippedReason).toBe("quiet_hours");
+		expect(sendBatch).not.toHaveBeenCalled();
+
+		// 1st follow-up: 2026-12-21T15:00:00Z (12:00 ART)
+		currentMs = Date.parse("2026-12-21T15:00:00.000Z");
+		const first = await makeNotifications().dispatchMarkerFollowUps(
+			await markers.listDueFollowUpCandidates(),
+			(candidate, nowIso) =>
+				markers.claimFollowUpDispatch(
+					candidate.id,
+					candidate.followUpCount,
+					nowIso,
+				),
+		);
+		expect(first).toEqual({
+			dispatchedMarkers: 1,
+			enqueuedBatches: 1,
+			enqueuedSubscriptions: 1,
+		});
+		expect(enqueued[0].subscriptionIds).toEqual(["sub-actor-a"]);
+		expect(enqueued[0].payload.type).toBe("marker-follow-up");
+		if (enqueued[0].payload.type === "marker-follow-up") {
+			expect(enqueued[0].payload.markerId).toBe(m1.id);
+			expect(enqueued[0].payload.followUpNumber).toBe(1);
+		}
+
+		// Unsubscribed creator marker must NOT be claimed/incremented
+		const unsubRow = await env.DB.prepare(
+			"SELECT follow_up_count FROM markers WHERE id = ?",
+		)
+			.bind(unsubMarker.id)
+			.first<{ follow_up_count: number }>();
+		expect(unsubRow?.follow_up_count).toBe(0);
+
+		// Immediate second run: actorA is in 20h cooldown
+		currentMs = Date.parse("2026-12-21T16:00:00.000Z");
+		const duringCooldown = await makeNotifications().dispatchMarkerFollowUps(
+			await markers.listDueFollowUpCandidates(),
+			(candidate, nowIso) =>
+				markers.claimFollowUpDispatch(
+					candidate.id,
+					candidate.followUpCount,
+					nowIso,
+				),
+		);
+		expect(duringCooldown.dispatchedMarkers).toBe(0);
+
+		// 2nd follow-up (+48h after 1st)
+		await env.DB.prepare(
+			"UPDATE markers SET next_follow_up_at = ? WHERE id = ?",
+		)
+			.bind("2026-12-23T15:00:00.000Z", m1.id)
+			.run();
+		await env.DB.prepare("DELETE FROM markers WHERE id != ? AND id != ?")
+			.bind(m1.id, unsubMarker.id)
+			.run();
+		currentMs = Date.parse("2026-12-23T15:00:00.000Z");
+		const second = await makeNotifications().dispatchMarkerFollowUps(
+			await markers.listDueFollowUpCandidates(),
+			(candidate, nowIso) =>
+				markers.claimFollowUpDispatch(
+					candidate.id,
+					candidate.followUpCount,
+					nowIso,
+				),
+		);
+		expect(second.dispatchedMarkers).toBe(1);
+
+		// 3rd follow-up (+72h after 2nd) clears next_follow_up_at to null
+		currentMs = Date.parse("2026-12-26T15:00:00.000Z");
+		const third = await makeNotifications().dispatchMarkerFollowUps(
+			await markers.listDueFollowUpCandidates(),
+			(candidate, nowIso) =>
+				markers.claimFollowUpDispatch(
+					candidate.id,
+					candidate.followUpCount,
+					nowIso,
+				),
+		);
+		expect(third.dispatchedMarkers).toBe(1);
+		const finished = await env.DB.prepare(
+			"SELECT follow_up_count, next_follow_up_at FROM markers WHERE id = ?",
+		)
+			.bind(m1.id)
+			.first<{ follow_up_count: number; next_follow_up_at: string | null }>();
+		expect(finished).toEqual({
+			follow_up_count: 3,
+			next_follow_up_at: null,
+		});
+	});
+
+	it("preserves markerFollowUpsEnabled when an older client omits the field on upsert", async () => {
+		const vapid = await generateVapidPair();
+		const configuredEnv = {
+			...env,
+			VAPID_PUBLIC_KEY: vapid.publicKey,
+			VAPID_PRIVATE_KEY: vapid.privateKey,
+			VAPID_SUBJECT: vapid.subject,
+		};
+		const endpoint = "https://fcm.googleapis.com/fcm/send/pref-device";
+		await app.fetch(
+			new Request("http://example.com/api/notifications/subscriptions", {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					endpoint,
+					keys: makeSubscriptionKeys(),
+					markerFollowUpsEnabled: false,
+				}),
+			}),
+			configuredEnv,
+		);
+		await app.fetch(
+			new Request("http://example.com/api/notifications/subscriptions", {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					endpoint,
+					keys: makeSubscriptionKeys(),
+				}),
+			}),
+			configuredEnv,
+		);
+
+		const db = createDb(env.DB);
+		const rows = await db.select().from(pushSubscriptions);
+		expect(rows).toHaveLength(1);
+		expect(rows[0].markerFollowUpsEnabled).toBe(false);
+	});
+
+	it("routes marker follow-up push batch messages cleanly through worker.queue()", async () => {
+		const ack = vi.fn();
+		const retry = vi.fn();
+		const payload = formatMarkerFollowUpNotification({
+			markerId: "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60",
+			markerType: "calle-inundada",
+			description: "Agua alta",
+			followUpNumber: 1,
+		});
+		const batch = {
+			queue: "rio-clorinda-push-notifications",
+			messages: [
+				{
+					id: "msg-fu-1",
+					timestamp: new Date(),
+					attempts: 1,
+					body: {
+						kind: PUSH_BATCH_MESSAGE_KIND,
+						subscriptionIds: ["missing-id"],
+						attempt: 0,
+						payload,
 					},
 					ack,
 					retry,

@@ -10,6 +10,9 @@ vi.mock("../use-notifications", () => ({
 		setNotificationsEnabled: vi.fn(async (next: boolean) => {
 			useNotificationsStore.getState().setEnabled(next);
 		}),
+		setMarkerFollowUpsEnabled: vi.fn(async (next: boolean) => {
+			useNotificationsStore.getState().setMarkerFollowUpsEnabled(next);
+		}),
 		enableDevicePush: vi.fn(async () => true),
 		dismissPushPrompt: vi.fn(),
 		dismissInAppNotice: vi.fn(),
@@ -87,5 +90,19 @@ describe("NotificationsSettingsPanel", () => {
 		expect(
 			screen.getByText(/Desactivadas en la app y en este dispositivo/i),
 		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("switch", { name: /Seguimiento de mis puntos/i }),
+		).not.toBeInTheDocument();
+	});
+
+	it("toggles marker follow-up notifications independently when master switch is on", async () => {
+		const user = userEvent.setup();
+		render(<NotificationsSettingsPanel />);
+		const followUpToggle = screen.getByRole("switch", {
+			name: /Seguimiento de mis puntos/i,
+		});
+		expect(followUpToggle).toHaveAttribute("aria-checked", "true");
+		await user.click(followUpToggle);
+		expect(useNotificationsStore.getState().markerFollowUpsEnabled).toBe(false);
 	});
 });

@@ -26,8 +26,14 @@ import {
 	useHumanVerification,
 	useMarkers,
 	useMoveMarker,
+	useRespondMarkerFollowUp,
 	useSubmitMarkerResolution,
 } from "@/features/markers/use-markers";
+import {
+	useNotificationsActions,
+	useNotificationsStore,
+} from "@/features/notifications";
+import { usePWAInstallStore } from "@/features/pwa/use-pwa-install";
 import {
 	getCurrentUserMarkerPosition,
 	UserLocationError,
@@ -70,6 +76,33 @@ export function MarkersMapOverlay() {
 	const moveMutation = useMoveMarker();
 	const deleteMutation = useDeleteMarker();
 	const resolutionMutation = useSubmitMarkerResolution();
+	const followUpMutation = useRespondMarkerFollowUp();
+	const [followUpFeedback, setFollowUpFeedback] = useState<{
+		markerId: string;
+		message: string;
+	} | null>(null);
+	const pushSupported = useNotificationsStore((state) => state.pushSupported);
+	const pushServerEnabled = useNotificationsStore(
+		(state) => state.pushServerEnabled,
+	);
+	const pushPermission = useNotificationsStore((state) => state.permission);
+	const isPushSubscribed = useNotificationsStore((state) => state.isSubscribed);
+	const isSyncingPush = useNotificationsStore((state) => state.isSyncingPush);
+	const notificationsEnabled = useNotificationsStore((state) => state.enabled);
+	const markerFollowUpsEnabled = useNotificationsStore(
+		(state) => state.markerFollowUpsEnabled,
+	);
+	const isIOS = usePWAInstallStore((state) => state.isIOS);
+	const installed = usePWAInstallStore((state) => state.installed);
+	const { enableDevicePush } = useNotificationsActions();
+	const showPushFollowUpOptIn =
+		notificationsEnabled &&
+		markerFollowUpsEnabled &&
+		pushSupported &&
+		pushServerEnabled &&
+		pushPermission === "default" &&
+		!isPushSubscribed &&
+		!(isIOS && !installed);
 	const [needsResolutionVerification, setNeedsResolutionVerification] =
 		useState(false);
 	const [resolutionVerificationError, setResolutionVerificationError] =
@@ -168,6 +201,10 @@ export function MarkersMapOverlay() {
 				createdAt: EPOCH_ISO,
 				updatedAt: EPOCH_ISO,
 				images: [],
+				isOwner: true,
+				followUpPending: false,
+				followUpMuted: false,
+				lastConfirmedActiveAt: null,
 			},
 		];
 	}, [draft, list]);
@@ -578,10 +615,32 @@ export function MarkersMapOverlay() {
 		resolutionMutation.reset();
 	}, [resolutionMutation]);
 
-	const handleClose = useCallback(
-		() => setSelectedFeature(null),
-		[setSelectedFeature],
+	const handleRespondFollowUp = useCallback(
+		(id: string, action: "still_active" | "mute") => {
+			setFollowUpFeedback(null);
+			followUpMutation.mutate(
+				{ id, action },
+				{
+					onSuccess: () => {
+						setFollowUpFeedback({
+							markerId: id,
+							message:
+								action === "mute"
+									? "Listo, no te vamos a volver a consultar por este punto."
+									: "Gracias por confirmar. Te volvemos a consultar más adelante.",
+						});
+					},
+				},
+			);
+		},
+		[followUpMutation],
 	);
+
+	const handleClose = useCallback(() => {
+		setFollowUpFeedback(null);
+		followUpMutation.reset();
+		setSelectedFeature(null);
+	}, [followUpMutation, setSelectedFeature]);
 
 	const hasSaveAttemptNotice = Boolean(saveAttemptNotice && !hasDraftPosition);
 	const hasTopNotices =
@@ -688,6 +747,25 @@ export function MarkersMapOverlay() {
 					setResolutionVerificationError(null)
 				}
 				onResolutionFlowReset={handleResolutionFlowReset}
+				onRespondFollowUp={handleRespondFollowUp}
+				isRespondingFollowUp={followUpMutation.isPending}
+				followUpError={
+					followUpMutation.isError && followUpMutation.error
+						? followUpMutation.error.message
+						: null
+				}
+				followUpFeedback={
+					followUpFeedback !== null &&
+					selectedMarker !== null &&
+					followUpFeedback.markerId === selectedMarker.id
+						? followUpFeedback.message
+						: null
+				}
+				showPushFollowUpOptIn={showPushFollowUpOptIn}
+				isEnablingPush={isSyncingPush}
+				onEnablePush={() => {
+					void enableDevicePush();
+				}}
 				compact={isCompact}
 			/>
 		</>

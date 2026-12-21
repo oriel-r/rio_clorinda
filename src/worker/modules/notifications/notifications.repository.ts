@@ -9,6 +9,7 @@ import {
 } from "./notifications.schema";
 
 export const MAX_CONSECUTIVE_PUSH_FAILURES = 5;
+const FOLLOW_UP_SESSION_CHUNK_SIZE = 50;
 
 export interface UpsertPushSubscriptionInput {
 	id: string;
@@ -18,6 +19,7 @@ export interface UpsertPushSubscriptionInput {
 	expirationTime: string | null;
 	actorSessionHash: string | null;
 	userAgent: string | null;
+	markerFollowUpsEnabled?: boolean;
 	nowIso: string;
 }
 
@@ -36,6 +38,27 @@ export function createNotificationsRepository(db: Database) {
 		async upsertSubscription(
 			input: UpsertPushSubscriptionInput,
 		): Promise<PushSubscriptionRow> {
+			const updateSet: {
+				p256dh: string;
+				auth: string;
+				expirationTime: string | null;
+				actorSessionHash: string | null;
+				userAgent: string | null;
+				updatedAt: string;
+				consecutiveFailures: number;
+				markerFollowUpsEnabled?: boolean;
+			} = {
+				p256dh: input.p256dh,
+				auth: input.auth,
+				expirationTime: input.expirationTime,
+				actorSessionHash: input.actorSessionHash,
+				userAgent: input.userAgent,
+				updatedAt: input.nowIso,
+				consecutiveFailures: 0,
+			};
+			if (input.markerFollowUpsEnabled !== undefined) {
+				updateSet.markerFollowUpsEnabled = input.markerFollowUpsEnabled;
+			}
 			const [row] = await db
 				.insert(pushSubscriptions)
 				.values({
@@ -46,6 +69,7 @@ export function createNotificationsRepository(db: Database) {
 					expirationTime: input.expirationTime,
 					actorSessionHash: input.actorSessionHash,
 					userAgent: input.userAgent,
+					markerFollowUpsEnabled: input.markerFollowUpsEnabled ?? true,
 					createdAt: input.nowIso,
 					updatedAt: input.nowIso,
 					lastNotifiedAt: null,
@@ -53,15 +77,7 @@ export function createNotificationsRepository(db: Database) {
 				})
 				.onConflictDoUpdate({
 					target: pushSubscriptions.endpoint,
-					set: {
-						p256dh: input.p256dh,
-						auth: input.auth,
-						expirationTime: input.expirationTime,
-						actorSessionHash: input.actorSessionHash,
-						userAgent: input.userAgent,
-						updatedAt: input.nowIso,
-						consecutiveFailures: 0,
-					},
+					set: updateSet,
 				})
 				.returning();
 			return row;
@@ -111,6 +127,47 @@ export function createNotificationsRepository(db: Database) {
 				.select()
 				.from(pushSubscriptions)
 				.where(inArray(pushSubscriptions.id, [...ids]));
+		},
+
+		async listFollowUpSubscriptionIdsBySessionHashes(
+			sessionHashes: readonly string[],
+		): Promise<Map<string, string[]>> {
+			const result = new Map<string, string[]>();
+			const uniqueHashes = Array.from(
+				new Set(sessionHashes.filter((hash) => hash.length > 0)),
+			);
+			for (
+				let offset = 0;
+				offset < uniqueHashes.length;
+				offset += FOLLOW_UP_SESSION_CHUNK_SIZE
+			) {
+				const chunk = uniqueHashes.slice(
+					offset,
+					offset + FOLLOW_UP_SESSION_CHUNK_SIZE,
+				);
+				const rows = await db
+					.select({
+						id: pushSubscriptions.id,
+						actorSessionHash: pushSubscriptions.actorSessionHash,
+					})
+					.from(pushSubscriptions)
+					.where(
+						and(
+							inArray(pushSubscriptions.actorSessionHash, chunk),
+							eq(pushSubscriptions.markerFollowUpsEnabled, true),
+						),
+					)
+					.orderBy(asc(pushSubscriptions.id));
+				for (const row of rows) {
+					if (!row.actorSessionHash) {
+						continue;
+					}
+					const existing = result.get(row.actorSessionHash) ?? [];
+					existing.push(row.id);
+					result.set(row.actorSessionHash, existing);
+				}
+			}
+			return result;
 		},
 
 		async markSubscriptionsSuccess(

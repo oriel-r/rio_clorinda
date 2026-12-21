@@ -1,17 +1,27 @@
 import {
 	HYDROMETRY_PUSH_TAG,
-	hydrometryNotificationPayloadSchema,
 	NOTIFICATION_HERO_STATION_ID,
+	pushNotificationPayloadSchema,
 } from "../../../shared/notifications";
 
-export interface ParsedPushNotification {
-	title: string;
-	body: string;
-	tag: string;
-	url: string;
-	stationId: string;
-	observedAt: string | null;
-}
+export type ParsedPushNotification =
+	| {
+			type: "hydrometry-reading";
+			title: string;
+			body: string;
+			tag: string;
+			url: string;
+			stationId: string;
+			observedAt: string | null;
+	  }
+	| {
+			type: "marker-follow-up";
+			title: string;
+			body: string;
+			tag: string;
+			url: string;
+			markerId: string;
+	  };
 
 export interface MinimalExtendableEvent {
 	waitUntil(promise: Promise<unknown>): void;
@@ -23,9 +33,11 @@ export interface MinimalPushEvent extends MinimalExtendableEvent {
 
 export interface MinimalNotificationLike {
 	data?: {
+		type?: unknown;
 		url?: unknown;
 		stationId?: unknown;
 		observedAt?: unknown;
+		markerId?: unknown;
 	} | null;
 	close(): void;
 }
@@ -56,6 +68,7 @@ export interface MinimalRegistrationLike {
 }
 
 const FALLBACK_NOTIFICATION: ParsedPushNotification = {
+	type: "hydrometry-reading",
 	title: "Clorinda en Alerta",
 	body: "Hay una nueva medición del río disponible.",
 	tag: HYDROMETRY_PUSH_TAG,
@@ -71,13 +84,22 @@ export function parsePushEventPayload(
 		return FALLBACK_NOTIFICATION;
 	}
 	try {
-		const parsed = hydrometryNotificationPayloadSchema.safeParse(
-			JSON.parse(rawText),
-		);
+		const parsed = pushNotificationPayloadSchema.safeParse(JSON.parse(rawText));
 		if (!parsed.success) {
 			return FALLBACK_NOTIFICATION;
 		}
+		if (parsed.data.type === "marker-follow-up") {
+			return {
+				type: "marker-follow-up",
+				title: parsed.data.title,
+				body: parsed.data.body,
+				tag: parsed.data.tag,
+				url: parsed.data.url,
+				markerId: parsed.data.markerId,
+			};
+		}
 		return {
+			type: "hydrometry-reading",
 			title: parsed.data.title,
 			body: parsed.data.body,
 			tag: parsed.data.tag,
@@ -101,17 +123,25 @@ export async function showPushNotification(
 		rawText = null;
 	}
 	const notification = parsePushEventPayload(rawText);
+	const data =
+		notification.type === "marker-follow-up"
+			? {
+					type: "marker-follow-up",
+					url: notification.url,
+					markerId: notification.markerId,
+				}
+			: {
+					url: notification.url,
+					stationId: notification.stationId,
+					observedAt: notification.observedAt,
+				};
 	await registration.showNotification(notification.title, {
 		body: notification.body,
 		icon: "/icons/icon-192.png",
 		badge: "/icons/icon-192.png",
 		tag: notification.tag,
 		renotify: true,
-		data: {
-			url: notification.url,
-			stationId: notification.stationId,
-			observedAt: notification.observedAt,
-		},
+		data,
 	});
 }
 
@@ -138,6 +168,13 @@ export async function focusOrOpenNotificationTarget(
 	origin: string,
 ): Promise<void> {
 	notification.close();
+	const markerId =
+		typeof notification.data?.markerId === "string" &&
+		notification.data.markerId.length > 0
+			? notification.data.markerId
+			: null;
+	const isMarkerFollowUp =
+		notification.data?.type === "marker-follow-up" || markerId !== null;
 	const stationId =
 		typeof notification.data?.stationId === "string" &&
 		notification.data.stationId.length > 0
@@ -158,10 +195,17 @@ export async function focusOrOpenNotificationTarget(
 	});
 
 	if (existingClient) {
-		existingClient.postMessage({
-			type: "OPEN_STATION",
-			stationId,
-		});
+		if (isMarkerFollowUp && markerId) {
+			existingClient.postMessage({
+				type: "OPEN_MARKER_FOLLOW_UP",
+				markerId,
+			});
+		} else {
+			existingClient.postMessage({
+				type: "OPEN_STATION",
+				stationId,
+			});
+		}
 		await existingClient.focus();
 		return;
 	}

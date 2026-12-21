@@ -24,6 +24,10 @@ const marker: MarkerResponse = {
 	createdAt: "2026-12-14T00:00:00.000Z",
 	updatedAt: "2026-12-14T00:00:00.000Z",
 	images: [],
+	isOwner: false,
+	followUpPending: false,
+	followUpMuted: false,
+	lastConfirmedActiveAt: null,
 };
 
 describe("markers layers", () => {

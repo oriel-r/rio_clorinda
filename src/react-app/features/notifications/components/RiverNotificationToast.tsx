@@ -8,7 +8,9 @@ import {
 } from "@/features/hydrometry/hydrometry.layers";
 import { useHydrometrySnapshot } from "@/features/hydrometry/use-hydrometry-snapshot";
 import { useMapStore } from "@/features/map/map.store";
+import { useMarkers } from "@/features/markers/use-markers";
 import { cn } from "@/lib/utils";
+import { selectMarkerOnMap } from "../notification-navigation";
 import { useNotificationsStore } from "../notifications.store";
 
 const AUTO_DISMISS_MS = 12_000;
@@ -27,17 +29,22 @@ function supportsNativePopover(): boolean {
 export function RiverNotificationToast() {
 	const notice = useNotificationsStore((state) => state.inAppNotice);
 	const setInAppNotice = useNotificationsStore((state) => state.setInAppNotice);
+	const dismissMarkerFollowUpNotice = useNotificationsStore(
+		(state) => state.dismissMarkerFollowUpNotice,
+	);
 	const { data: snapshot } = useHydrometrySnapshot();
+	const { data: markers } = useMarkers();
 
 	const toastRef = useRef<HTMLDivElement | null>(null);
 	const previousFocusRef = useRef<HTMLElement | null>(null);
 	const [isPaused, setIsPaused] = useState(false);
 
 	const isUrgent =
-		notice?.floodStatus === "alert" || notice?.floodStatus === "evacuation";
+		notice?.type === "hydrometry-reading" &&
+		(notice.floodStatus === "alert" || notice.floodStatus === "evacuation");
 	const nativePopover = supportsNativePopover();
 
-	const dismiss = useCallback(() => {
+	const closeToast = useCallback(() => {
 		const hadFocusInside =
 			toastRef.current !== null &&
 			document.activeElement instanceof Node &&
@@ -49,8 +56,20 @@ export function RiverNotificationToast() {
 		previousFocusRef.current = null;
 	}, [setInAppNotice]);
 
-	const handleOpenStation = useCallback(() => {
+	const dismiss = useCallback(() => {
+		if (notice?.type === "marker-follow-up") {
+			dismissMarkerFollowUpNotice(notice.markerId);
+		}
+		closeToast();
+	}, [closeToast, dismissMarkerFollowUpNotice, notice]);
+
+	const handleOpenTarget = useCallback(() => {
 		if (!notice) {
+			return;
+		}
+		if (notice.type === "marker-follow-up") {
+			selectMarkerOnMap(markers ?? [], notice.markerId);
+			closeToast();
 			return;
 		}
 		const station = snapshot?.stations.find(
@@ -65,8 +84,8 @@ export function RiverNotificationToast() {
 				featureId: station.id,
 			});
 		}
-		dismiss();
-	}, [dismiss, notice, snapshot?.stations]);
+		closeToast();
+	}, [closeToast, markers, notice, snapshot?.stations]);
 
 	useEffect(() => {
 		const el = toastRef.current;
@@ -113,7 +132,7 @@ export function RiverNotificationToast() {
 	return (
 		<div
 			role="region"
-			aria-label="Notificaciones del río"
+			aria-label="Notificaciones del río y tus reportes"
 			data-testid="river-notification-region"
 		>
 			<div
@@ -160,7 +179,7 @@ export function RiverNotificationToast() {
 				>
 					<button
 						type="button"
-						onClick={handleOpenStation}
+						onClick={handleOpenTarget}
 						className="flex min-h-11 min-w-0 flex-1 touch-manipulation items-start gap-2.5 rounded-xl p-1.5 text-left transition-colors hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-foreground/10"
 					>
 						<span

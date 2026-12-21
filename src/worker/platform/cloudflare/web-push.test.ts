@@ -3,6 +3,7 @@ import {
 	decodeBase64Url,
 	encodeBase64Url,
 	formatHydrometryNotification,
+	formatMarkerFollowUpNotification,
 	NOTIFICATION_HERO_STATION_ID,
 } from "../../../shared/notifications";
 import {
@@ -345,5 +346,38 @@ describe("createWebPushSender", () => {
 		expect((await sender.send(target, normalPayload)).status).toBe("retryable");
 		expect((await sender.send(target, normalPayload)).status).toBe("retryable");
 		expect((await sender.send(target, normalPayload)).status).toBe("failed");
+	});
+
+	it("sends marker follow-up payloads with normal urgency, short Topic, and 4h TTL", async () => {
+		const vapid = await generateVapidPair();
+		const subscriber = await generateSubscriberKeys();
+		const markerId = "7b8c0f6e-5d2a-4b7e-9d0a-1c2b3d4e5f60";
+		const followUpPayload = formatMarkerFollowUpNotification({
+			markerId,
+			markerType: "punto-de-donaciones",
+			description: "Ropa y alimentos",
+			followUpNumber: 1,
+		});
+
+		const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+			const headers = new Headers(init?.headers);
+			expect(headers.get("Urgency")).toBe("normal");
+			expect(headers.get("TTL")).toBe(String(4 * 60 * 60));
+			const topic = headers.get("Topic") ?? "";
+			expect(topic.length).toBeGreaterThan(0);
+			expect(topic.length).toBeLessThanOrEqual(32);
+			return new Response(null, { status: 201 });
+		});
+
+		const sender = createWebPushSender({ vapid, fetchFn });
+		const result = await sender.send(
+			{
+				endpoint: "https://fcm.googleapis.com/fcm/send/follow-up",
+				p256dh: subscriber.p256dh,
+				auth: subscriber.authB64,
+			},
+			followUpPayload,
+		);
+		expect(result.status).toBe("sent");
 	});
 });

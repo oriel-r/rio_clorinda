@@ -12,6 +12,7 @@ import {
 	moveMarker,
 	preflightMarker,
 	requestPresignedUploads,
+	respondMarkerFollowUp,
 	submitMarkerResolution,
 	uploadImageToR2,
 	verifyHuman,
@@ -20,6 +21,7 @@ import { useConstrainedConnection } from "@/lib/use-constrained-connection";
 import type { AllowedImageContentType } from "../../../shared/media";
 import type {
 	CreateMarkerBody,
+	MarkerFollowUpAction,
 	MarkerListResponse,
 	MarkerPosition,
 } from "../../../shared/markers";
@@ -299,6 +301,34 @@ export function useSubmitMarkerResolution() {
 				throw mapMarkersApiError(error);
 			}
 		},
+		onSuccess: (updated) => {
+			queryClient.setQueryData<MarkerListResponse>(
+				MARKERS_QUERY_KEY,
+				(current) => ({
+					markers: (current?.markers ?? []).map((marker) =>
+						marker.id === updated.id ? updated : marker,
+					),
+					pendingModerationCount: current?.pendingModerationCount ?? 0,
+				}),
+			);
+			void queryClient.invalidateQueries({ queryKey: MARKERS_QUERY_KEY });
+		},
+	});
+}
+
+export function useRespondMarkerFollowUp() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: ({
+			id,
+			action,
+		}: {
+			id: string;
+			action: MarkerFollowUpAction;
+		}) =>
+			respondMarkerFollowUp(id, { action }).catch((error: unknown) => {
+				throw mapMarkersApiError(error);
+			}),
 		onSuccess: (updated) => {
 			queryClient.setQueryData<MarkerListResponse>(
 				MARKERS_QUERY_KEY,

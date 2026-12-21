@@ -6,6 +6,7 @@ import {
 	MAX_MARKER_DESCRIPTION_LENGTH,
 	markerListResponseSchema,
 	markerResponseSchema,
+	respondMarkerFollowUpBodySchema,
 	submitMarkerResolutionBodySchema,
 	updateMarkerBodySchema,
 } from "./markers";
@@ -328,6 +329,29 @@ describe("markerResponseSchema", () => {
 		expect(parsed.moderationStatus).toBe("approved");
 		expect(parsed.contactPhone).toBeNull();
 		expect(parsed.donationCategories).toEqual([]);
+		expect(parsed.isOwner).toBe(false);
+		expect(parsed.followUpPending).toBe(false);
+		expect(parsed.followUpMuted).toBe(false);
+		expect(parsed.lastConfirmedActiveAt).toBeNull();
+	});
+
+	it("validates respondMarkerFollowUpBodySchema strictly", () => {
+		expect(
+			respondMarkerFollowUpBodySchema.safeParse({ action: "still_active" })
+				.success,
+		).toBe(true);
+		expect(
+			respondMarkerFollowUpBodySchema.safeParse({ action: "mute" }).success,
+		).toBe(true);
+		expect(
+			respondMarkerFollowUpBodySchema.safeParse({ action: "resolved" }).success,
+		).toBe(false);
+		expect(
+			respondMarkerFollowUpBodySchema.safeParse({
+				action: "mute",
+				extra: true,
+			}).success,
+		).toBe(false);
 	});
 
 	it("accepts pending_review status", () => {
