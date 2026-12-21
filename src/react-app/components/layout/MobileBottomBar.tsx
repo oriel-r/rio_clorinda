@@ -32,7 +32,7 @@ export function MobileBottomBar({
 		tab: MobileTab,
 		label: string,
 		Icon: typeof IconMonitoring,
-		options?: { ariaLabel?: string; showBadge?: boolean },
+		options?: { ariaLabel?: string; showBadge?: boolean; className?: string },
 	) => {
 		const isActive = activeTab === tab;
 		const badgeDotClass =
@@ -47,6 +47,7 @@ export function MobileBottomBar({
 				onClick={() => onSelectTab(tab)}
 				className={cn(
 					TAB_BUTTON_CLASS,
+					options?.className,
 					isActive
 						? "bg-muted text-primary"
 						: "text-muted-foreground hover:bg-muted/70 hover:text-foreground active:bg-muted/80",
@@ -78,11 +79,9 @@ export function MobileBottomBar({
 			data-testid="mobile-bottom-bar"
 			className="fixed inset-x-0 bottom-0 z-[60] border-t border-border bg-background/90 shadow-[0_-4px_24px_rgba(0,0,0,0.08)] backdrop-blur-md"
 		>
-			<div className="grid h-[calc(var(--mobile-bottom-bar-height,3.75rem)+env(safe-area-inset-bottom,0px))] grid-cols-[1fr_1fr_auto_1fr] items-center gap-1 px-2">
-				<div className="flex justify-center">
+			<div className="grid h-[calc(var(--mobile-bottom-bar-height,3.75rem)+env(safe-area-inset-bottom,0px))] grid-cols-[1fr_auto_1fr] items-center gap-2 px-2">
+				<div className="grid min-w-0 grid-cols-2 items-center gap-1">
 					{renderTab("levels", "Niveles", IconMonitoring)}
-				</div>
-				<div className="flex justify-center">
 					{renderTab("weather", "Clima", IconPartlyCloudy, {
 						ariaLabel: hasWeatherAlert ? "Clima (alerta activa)" : "Clima",
 						showBadge: hasWeatherAlert,
@@ -103,9 +102,10 @@ export function MobileBottomBar({
 						aria-hidden="true"
 					/>
 				</button>
-				<div className="flex justify-center">
-					{renderTab("phones", "Teléfonos", IconPhoneInTalk, {
+				<div className="flex min-w-0 justify-center">
+					{renderTab("phones", "Teléfonos útiles", IconPhoneInTalk, {
 						ariaLabel: "Teléfonos útiles",
+						className: "w-auto max-w-full px-3",
 					})}
 				</div>
 			</div>
