@@ -160,3 +160,50 @@ VALUES
 ON CONFLICT(key) DO UPDATE SET
 	value = excluded.value,
 	updated_at = excluded.updated_at;
+
+INSERT INTO road_closures (
+	id,
+	title,
+	description,
+	lng,
+	lat,
+	starts_at,
+	ends_at,
+	created_at,
+	updated_at,
+	deleted_at
+)
+VALUES
+	(
+		'seed-corte-activo',
+		'Puente de Prueba Cortado (seed)',
+		'Corte total por mantenimiento preventivo (seed).',
+		-57.7172,
+		-25.2804,
+		'2026-12-01T12:00:00.000Z',
+		NULL,
+		'2026-12-01T12:00:00.000Z',
+		'2026-12-01T12:00:00.000Z',
+		NULL
+	),
+	(
+		'seed-corte-programado',
+		'Acceso de Prueba Programado (seed)',
+		'Corte programado para pruebas de estado futuro (seed).',
+		-57.7284,
+		-25.2742,
+		'2027-01-15T03:00:00.000Z',
+		'2027-01-16T03:00:00.000Z',
+		'2026-12-01T12:00:00.000Z',
+		'2026-12-01T12:00:00.000Z',
+		NULL
+	)
+ON CONFLICT(id) DO UPDATE SET
+	title = excluded.title,
+	description = excluded.description,
+	lng = excluded.lng,
+	lat = excluded.lat,
+	starts_at = excluded.starts_at,
+	ends_at = excluded.ends_at,
+	updated_at = excluded.updated_at,
+	deleted_at = excluded.deleted_at;
