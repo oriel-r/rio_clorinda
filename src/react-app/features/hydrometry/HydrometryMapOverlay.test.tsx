@@ -202,6 +202,14 @@ const SAMPLE_REFERENCE_LEVELS: HydrometrySnapshotResponse["referenceLevels"] = [
 		peakObservedAt: "2019-05-29T03:00:00.000Z",
 		source: "INA Alerta5 serie 55 (PNA)",
 	},
+	{
+		id: "puerto-pilcomayo-pna-defensa",
+		stationId: "ina-puerto-pilcomayo-pna",
+		label: "Altura de la defensa",
+		levelMeters: 10.4,
+		peakObservedAt: null,
+		source: "Defensa costera de Clorinda (escala PNA)",
+	},
 ];
 
 function buildSampleSnapshot(): HydrometrySnapshotResponse {

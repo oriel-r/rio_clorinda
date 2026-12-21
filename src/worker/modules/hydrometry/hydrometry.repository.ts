@@ -101,7 +101,12 @@ export function createHydrometryRepository(
 			return db
 				.select()
 				.from(hydrometryReferenceLevels)
-				.orderBy(asc(hydrometryReferenceLevels.peakObservedAt));
+				.orderBy(
+					sql`CASE WHEN ${hydrometryReferenceLevels.peakObservedAt} IS NULL THEN 1 ELSE 0 END ASC`,
+					asc(hydrometryReferenceLevels.peakObservedAt),
+					asc(hydrometryReferenceLevels.levelMeters),
+					asc(hydrometryReferenceLevels.id),
+				);
 		},
 
 		async getSyncMetadata(): Promise<HydrometrySyncMetadata> {
