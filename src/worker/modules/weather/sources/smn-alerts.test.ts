@@ -66,7 +66,7 @@ describe("SMN SWIC alerts parser", () => {
 			origin: "official",
 			agency: "smn_ar",
 			title: "Alerta amarilla: Tormentas",
-			issuedAt: "2026-12-20T11:44:08.000Z",
+			issuedAt: "2026-12-20T11:45:00.000Z",
 			startsAt: "2026-12-20T18:00:00.000Z",
 			expiresAt: "2026-12-20T23:59:59.000Z",
 		});
@@ -78,5 +78,41 @@ describe("SMN SWIC alerts parser", () => {
 			title: "Alerta naranja: TORMENTAS FUERTES",
 			expiresAt: "2026-12-21T02:00:00.000Z",
 		});
+	});
+
+	it("retains non-expired future alert blocks for D1 caching", () => {
+		const now = new Date("2026-12-27T17:00:00.000Z");
+		const alerts = parseSmnSwicAlertsResponse(
+			{
+				features: [
+					{
+						id: "today",
+						properties: {
+							event: "Tormentas",
+							sent: "2026-12-27T01:00:00Z", // +8h -> 09:00Z
+							onset: "2026-12-27T04:00:00Z", // +8h -> 12:00Z
+							expires: "2026-12-27T12:00:00Z", // +8h -> 20:00Z
+							s: 2,
+						},
+					},
+					{
+						id: "day-after",
+						properties: {
+							event: "Tormentas",
+							sent: "2026-12-27T01:00:00Z",
+							onset: "2026-12-29T04:00:00Z", // +8h -> 2026-12-29T12:00Z
+							expires: "2026-12-29T12:00:00Z", // +8h -> 2026-12-29T20:00Z
+							s: 2,
+						},
+					},
+				],
+			},
+			now,
+		);
+
+		expect(alerts.map((alert) => alert.id)).toEqual([
+			"smn:today",
+			"smn:day-after",
+		]);
 	});
 });

@@ -249,4 +249,164 @@ describe("weather module integration", () => {
 		const json = await response.json();
 		expect(weatherSnapshotResponseSchema.safeParse(json).success).toBe(true);
 	});
+
+	it("consolidates multi-day SMN blocks at read time and transitions seamlessly", async () => {
+		const db = createDb(env.DB);
+		// Remember SWIC timestamps get +8h correction in smn-alerts.ts
+		const multiDaySmn = {
+			features: [
+				{
+					id: "day-after",
+					properties: {
+						event: "Tormentas",
+						sent: "2026-12-20T04:00:00Z", // +8h -> 2026-12-20T12:00Z
+						onset: "2026-12-22T04:00:00Z", // +8h -> 2026-12-22T12:00Z (>48h away)
+						expires: "2026-12-22T10:00:00Z", // +8h -> 2026-12-22T18:00Z
+						s: 2,
+					},
+				},
+				{
+					id: "tomorrow",
+					properties: {
+						event: "Tormentas",
+						sent: "2026-12-20T04:00:00Z",
+						onset: "2026-12-21T16:00:00Z", // +8h -> 2026-12-22T00:00Z (>24h away)
+						expires: "2026-12-21T22:00:00Z", // +8h -> 2026-12-22T06:00Z
+						s: 2,
+					},
+				},
+				{
+					id: "later-today",
+					properties: {
+						event: "Tormentas",
+						sent: "2026-12-20T04:00:00Z",
+						onset: "2026-12-20T19:00:00Z", // +8h -> 2026-12-21T03:00Z (+5h)
+						expires: "2026-12-21T01:00:00Z", // +8h -> 2026-12-21T09:00Z
+						s: 2,
+					},
+				},
+				{
+					id: "active-now",
+					properties: {
+						event: "Tormentas",
+						sent: "2026-12-20T04:00:00Z",
+						onset: "2026-12-20T12:00:00Z", // +8h -> 2026-12-20T20:00Z (active)
+						expires: "2026-12-20T16:00:00Z", // +8h -> 2026-12-21T00:00Z (+2h)
+						s: 2,
+					},
+				},
+			],
+		};
+
+		let currentNow = BASE_NOW;
+		const weather = createWeatherModule({
+			db,
+			now: () => currentNow,
+			fetchFn: createMockFetch({ smnAlerts: multiDaySmn }),
+		});
+
+		await weather.syncLatestData("manual");
+
+		// At BASE_NOW (22:00Z), only the currently active block is returned in alerts,
+		// while forecastAlerts preserves all non-expired multi-day blocks for the 5-day forecast.
+		const initial = await weather.getSnapshot();
+		const clorindaInitial = initial.cities.find((c) => c.id === "clorinda");
+		expect(clorindaInitial?.alerts.map((a) => a.id)).toEqual(["smn:active-now"]);
+		expect(clorindaInitial?.forecastAlerts?.map((a) => a.id)).toEqual([
+			"smn:active-now",
+			"smn:later-today",
+			"smn:tomorrow",
+			"smn:day-after",
+		]);
+
+		// After the first block expires (00:30Z), transitions to cached next block without re-syncing
+		currentNow = new Date("2026-12-21T00:30:00.000Z");
+		const transitioned = await weather.getSnapshot();
+		const clorindaTransitioned = transitioned.cities.find((c) => c.id === "clorinda");
+		expect(clorindaTransitioned?.alerts.map((a) => a.id)).toEqual([
+			"smn:later-today",
+		]);
+		expect(clorindaTransitioned?.forecastAlerts?.map((a) => a.id)).toEqual([
+			"smn:later-today",
+			"smn:tomorrow",
+			"smn:day-after",
+		]);
+	});
+
+	it("ignores far-future (>24h) SMN alerts when computing automatic storm alerts", async () => {
+		const db = createDb(env.DB);
+		const weather = createWeatherModule({
+			db,
+			now: () => BASE_NOW,
+			fetchFn: createMockFetch({
+				openMeteoBody: [
+					makeOpenMeteoLocation({ temp: 26, weatherCode: 95, rainToday: 42 }),
+					makeOpenMeteoLocation({ temp: 27, weatherCode: 1, rainToday: 0 }),
+				],
+				smnAlerts: {
+					features: [
+						{
+							id: "future-only",
+							properties: {
+								event: "Tormentas",
+								sent: "2026-12-20T04:00:00Z", // +8h -> 2026-12-20T12:00Z
+								onset: "2026-12-21T16:00:00Z", // +8h -> 2026-12-22T00:00Z (>24h away)
+								expires: "2026-12-21T22:00:00Z", // +8h -> 2026-12-22T06:00Z
+								s: 2,
+							},
+						},
+					],
+				},
+			}),
+		});
+
+		await weather.syncLatestData("manual");
+		const snapshot = await weather.getSnapshot();
+		const clorinda = snapshot.cities.find((c) => c.id === "clorinda");
+		expect(clorinda?.alerts).toHaveLength(1);
+		expect(clorinda?.alerts[0]).toMatchObject({
+			origin: "automatic",
+			agency: "open_meteo",
+		});
+	});
+
+	it("prefers an upcoming higher-severity SMN alert within 24h over an active lower-severity block", async () => {
+		const db = createDb(env.DB);
+		const weather = createWeatherModule({
+			db,
+			now: () => BASE_NOW,
+			fetchFn: createMockFetch({
+				smnAlerts: {
+					features: [
+						{
+							id: "yellow-now",
+							properties: {
+								event: "Tormentas",
+								sent: "2026-12-20T04:00:00Z",
+								onset: "2026-12-20T12:00:00Z", // +8h -> 20:00Z (active)
+								expires: "2026-12-20T16:00:00Z", // +8h -> 2026-12-21T00:00Z
+								s: 2,
+							},
+						},
+						{
+							id: "orange-soon",
+							properties: {
+								event: "Tormentas",
+								sent: "2026-12-20T05:00:00Z",
+								onset: "2026-12-20T19:00:00Z", // +8h -> 2026-12-21T03:00Z (+5h)
+								expires: "2026-12-21T01:00:00Z", // +8h -> 2026-12-21T09:00Z
+								s: 3,
+							},
+						},
+					],
+				},
+			}),
+		});
+
+		await weather.syncLatestData("manual");
+		const snapshot = await weather.getSnapshot();
+		const clorinda = snapshot.cities.find((c) => c.id === "clorinda");
+		expect(clorinda?.alerts.map((a) => a.id)).toEqual(["smn:orange-soon"]);
+		expect(clorinda?.alerts[0]?.severity).toBe("orange");
+	});
 });
