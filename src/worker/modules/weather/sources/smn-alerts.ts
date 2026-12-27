@@ -114,8 +114,21 @@ export function parseSmnSwicAlertsResponse(
 		const areaDesc = props.areadesc?.trim() ?? "";
 
 		const dedupeKey = `${event.toLowerCase()}|${severity}|${expiresAt}`;
-		if (deduped.has(dedupeKey)) {
-			continue;
+		const existing = deduped.get(dedupeKey);
+		if (existing) {
+			const existingIssuedMs = existing.issuedAt
+				? Date.parse(existing.issuedAt)
+				: -Infinity;
+			const nextIssuedMs = issuedAt ? Date.parse(issuedAt) : -Infinity;
+			const safeExistingMs = Number.isFinite(existingIssuedMs)
+				? existingIssuedMs
+				: -Infinity;
+			const safeNextMs = Number.isFinite(nextIssuedMs)
+				? nextIssuedMs
+				: -Infinity;
+			if (safeNextMs <= safeExistingMs) {
+				continue;
+			}
 		}
 
 		const severityLabel =

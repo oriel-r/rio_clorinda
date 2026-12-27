@@ -13,12 +13,32 @@ describe("EmergencyContactsList", () => {
 				.getAllByTestId(/^emergency-contact-/)
 				.map((card) => card.dataset.testid),
 		).toEqual([
+			"emergency-contact-comando-emergencia",
 			"emergency-contact-defensa-civil",
 			"emergency-contact-bomberos",
 			"emergency-contact-sipec",
 			"emergency-contact-policia",
 			"emergency-contact-refsa",
 		]);
+
+		const comandoCard = screen.getByTestId(
+			"emergency-contact-comando-emergencia",
+		);
+		expect(
+			within(comandoCard).getByText("Comando de Emergencia"),
+		).toBeInTheDocument();
+		expect(
+			within(comandoCard).queryByText(/3718 688777/),
+		).not.toBeInTheDocument();
+		expect(within(comandoCard).queryByText(/WhatsApp/)).not.toBeInTheDocument();
+		const comandoLink = within(comandoCard).getByRole("link", {
+			name: "Escribir por WhatsApp a Comando de Emergencia al 3718 688777",
+		});
+		expect(comandoLink).toHaveAttribute("href", "https://wa.me/5493718688777");
+		expect(comandoLink).toHaveAttribute("target", "_blank");
+		expect(comandoLink).toHaveAttribute("rel", "noreferrer noopener");
+		expect(comandoLink).toHaveClass("bg-primary");
+		expect(comandoLink).not.toHaveClass("bg-emerald-700");
 
 		expect(screen.getByText("Defensa Civil")).toBeInTheDocument();
 		expect(
@@ -80,8 +100,47 @@ describe("EmergencyContactsList", () => {
 		).not.toBeInTheDocument();
 
 		expect(
-			screen.getAllByRole("button", { name: /^Ver números de / }),
-		).toHaveLength(5);
+			screen.getAllByRole("button", { name: /^Ver números? de / }),
+		).toHaveLength(6);
+	});
+
+	it("despliega y oculta el número de WhatsApp de Comando de Emergencia", async () => {
+		const user = userEvent.setup();
+		render(<EmergencyContactsList />);
+
+		const comandoCard = screen.getByTestId(
+			"emergency-contact-comando-emergencia",
+		);
+		const toggle = within(comandoCard).getByRole("button", {
+			name: "Ver número de Comando de Emergencia",
+		});
+		expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+		await user.click(toggle);
+
+		expect(toggle).toHaveAttribute("aria-expanded", "true");
+		expect(
+			within(comandoCard).getByRole("button", {
+				name: "Ocultar número de Comando de Emergencia",
+			}),
+		).toBeInTheDocument();
+		expect(within(comandoCard).getByText("3718 688777")).toBeInTheDocument();
+		const links = within(comandoCard).getAllByRole("link", {
+			name: "Escribir por WhatsApp a Comando de Emergencia al 3718 688777",
+		});
+		expect(links).toHaveLength(2);
+		for (const link of links) {
+			expect(link).toHaveAttribute("href", "https://wa.me/5493718688777");
+			expect(link).toHaveAttribute("target", "_blank");
+			expect(link).toHaveAttribute("rel", "noreferrer noopener");
+		}
+
+		await user.click(toggle);
+
+		expect(toggle).toHaveAttribute("aria-expanded", "false");
+		expect(
+			within(comandoCard).queryByText("3718 688777"),
+		).not.toBeInTheDocument();
 	});
 
 	it("despliega el número fijo alternativo de Defensa Civil", async () => {

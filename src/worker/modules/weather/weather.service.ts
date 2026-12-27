@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
 	computeAutomaticStormAlert,
+	selectRelevantWeatherAlerts,
 	sortWeatherAlertsBySeverity,
 	WEATHER_CITY_CATALOG,
 	weatherAlertSchema,
@@ -135,7 +136,7 @@ function parseCachedOpenMeteo(
 	}
 }
 
-function parseActiveOfficialAlerts(
+function parseNonExpiredOfficialAlerts(
 	raw: string | null,
 	nowMs: number,
 ): WeatherAlert[] {
@@ -198,6 +199,7 @@ function toCitySnapshot(
 			rainfall: null,
 			dailyForecast: [],
 			alerts: [],
+			forecastAlerts: [],
 			syncStatus: "pending",
 			lastError: null,
 			fetchedAt: null,
@@ -205,10 +207,11 @@ function toCitySnapshot(
 	}
 
 	const openMeteo = parseCachedOpenMeteo(row.openMeteoJson);
-	const officialAlerts = parseActiveOfficialAlerts(
+	const allOfficialAlerts = parseNonExpiredOfficialAlerts(
 		row.officialAlertsJson,
 		nowMs,
 	);
+	const officialAlerts = selectRelevantWeatherAlerts(allOfficialAlerts, nowMs);
 
 	let rainfall: WeatherRainfall | null = null;
 	if (openMeteo) {
@@ -239,6 +242,11 @@ function toCitySnapshot(
 
 	const alerts = sortWeatherAlertsBySeverity(
 		automaticAlert ? [...officialAlerts, automaticAlert] : officialAlerts,
+		nowMs,
+	);
+	const forecastAlerts = sortWeatherAlertsBySeverity(
+		automaticAlert ? [...allOfficialAlerts, automaticAlert] : allOfficialAlerts,
+		nowMs,
 	);
 
 	return {
@@ -250,6 +258,7 @@ function toCitySnapshot(
 		rainfall,
 		dailyForecast: openMeteo?.dailyForecast ?? [],
 		alerts,
+		forecastAlerts,
 		syncStatus: row.syncStatus,
 		lastError: row.lastError,
 		fetchedAt: row.openMeteoFetchedAt ?? row.updatedAt,

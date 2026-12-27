@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
 	computeAutomaticStormAlert,
 	getHighestAlertSeverity,
+	groupWeatherAlertsByForecastDay,
+	selectActiveWeatherAlerts,
+	selectRelevantWeatherAlerts,
 	sortWeatherAlertsBySeverity,
 	WEATHER_CITY_CATALOG,
 	weatherSnapshotResponseSchema,
@@ -167,18 +170,135 @@ describe("weather shared contracts", () => {
 		).toBe("orange");
 	});
 
-	it("sorts alerts by severity and resolves the highest severity", () => {
+	it("selects at most one alert per phenomenon within 24h and applies priority rules", () => {
+		const nowMs = Date.parse("2026-12-27T17:00:00.000Z");
+		const makeAlert = (overrides: Partial<WeatherAlert> & { id: string }): WeatherAlert => ({
+			severity: "yellow",
+			origin: "official",
+			agency: "smn_ar",
+			title: "Alerta amarilla: Tormentas",
+			description: null,
+			issuedAt: "2026-12-27T10:00:00.000Z",
+			startsAt: "2026-12-27T12:00:00.000Z",
+			expiresAt: "2026-12-27T18:00:00.000Z",
+			sourceUrl: "https://www.smn.gob.ar/alertas",
+			...overrides,
+		});
+
+		const alerts: WeatherAlert[] = [
+			makeAlert({
+				id: "expired",
+				expiresAt: "2026-12-27T17:00:00.000Z",
+			}),
+			makeAlert({
+				id: "far-future",
+				startsAt: "2026-12-28T17:00:01.000Z",
+				expiresAt: "2026-12-28T23:00:00.000Z",
+			}),
+			makeAlert({
+				id: "storm-active-old",
+				issuedAt: "2026-12-27T09:00:00.000Z",
+				startsAt: "2026-12-27T12:00:00.000Z",
+				expiresAt: "2026-12-27T19:00:00.000Z",
+			}),
+			makeAlert({
+				id: "storm-active-new",
+				issuedAt: "2026-12-27T11:00:00.000Z",
+				startsAt: "2026-12-27T13:00:00.000Z",
+				expiresAt: "2026-12-27T20:00:00.000Z",
+			}),
+			makeAlert({
+				id: "storm-upcoming",
+				startsAt: "2026-12-28T02:00:00.000Z",
+				expiresAt: "2026-12-28T08:00:00.000Z",
+			}),
+			makeAlert({
+				id: "wind-later",
+				title: "Alerta amarilla: Viento",
+				startsAt: "2026-12-28T06:00:00.000Z",
+				expiresAt: "2026-12-28T12:00:00.000Z",
+			}),
+			makeAlert({
+				id: "wind-sooner",
+				title: "Alerta amarilla: Viento",
+				startsAt: "2026-12-27T20:00:00.000Z",
+				expiresAt: "2026-12-28T02:00:00.000Z",
+			}),
+			makeAlert({
+				id: "auto-active",
+				origin: "automatic",
+				agency: "open_meteo",
+				title: "Lluvias fuertes",
+				startsAt: null,
+				expiresAt: null,
+			}),
+		];
+
+		expect(selectRelevantWeatherAlerts(alerts, nowMs).map((a) => a.id)).toEqual([
+			"storm-active-new",
+			"auto-active",
+			"wind-sooner",
+		]);
+
+		const escalated = selectRelevantWeatherAlerts(
+			[
+				makeAlert({
+					id: "yellow-active",
+					severity: "yellow",
+					title: "Alerta amarilla: Tormentas",
+					startsAt: "2026-12-27T12:00:00.000Z",
+					expiresAt: "2026-12-27T19:00:00.000Z",
+				}),
+				makeAlert({
+					id: "orange-upcoming",
+					severity: "orange",
+					title: "Alerta naranja: Tormentas",
+					startsAt: "2026-12-27T21:00:00.000Z",
+					expiresAt: "2026-12-28T03:00:00.000Z",
+				}),
+			],
+			nowMs,
+		);
+		expect(escalated.map((a) => a.id)).toEqual(["orange-upcoming"]);
+	});
+
+	it("sorts alerts by severity, active before upcoming, and soonest upcoming first", () => {
+		const nowMs = Date.parse("2026-12-27T17:00:00.000Z");
 		const alerts: WeatherAlert[] = [
 			{
-				id: "y",
+				id: "upcoming-late",
 				severity: "yellow",
 				origin: "official",
 				agency: "smn_ar",
-				title: "Amarilla",
+				title: "Alerta amarilla: Tormentas",
 				description: null,
-				issuedAt: null,
-				startsAt: null,
-				expiresAt: null,
+				issuedAt: "2026-12-27T10:00:00.000Z",
+				startsAt: "2026-12-28T12:00:00.000Z",
+				expiresAt: "2026-12-28T18:00:00.000Z",
+				sourceUrl: null,
+			},
+			{
+				id: "upcoming-soon",
+				severity: "yellow",
+				origin: "official",
+				agency: "smn_ar",
+				title: "Alerta amarilla: Viento",
+				description: null,
+				issuedAt: "2026-12-27T10:00:00.000Z",
+				startsAt: "2026-12-27T20:00:00.000Z",
+				expiresAt: "2026-12-28T02:00:00.000Z",
+				sourceUrl: null,
+			},
+			{
+				id: "active-yellow",
+				severity: "yellow",
+				origin: "official",
+				agency: "smn_ar",
+				title: "Alerta amarilla: Lluvias",
+				description: null,
+				issuedAt: "2026-12-27T10:00:00.000Z",
+				startsAt: "2026-12-27T15:00:00.000Z",
+				expiresAt: "2026-12-27T21:00:00.000Z",
 				sourceUrl: null,
 			},
 			{
@@ -206,13 +326,94 @@ describe("weather shared contracts", () => {
 				sourceUrl: null,
 			},
 		];
-		expect(sortWeatherAlertsBySeverity(alerts).map((a) => a.id)).toEqual([
+		expect(sortWeatherAlertsBySeverity(alerts, nowMs).map((a) => a.id)).toEqual([
 			"r",
 			"o",
-			"y",
+			"active-yellow",
+			"upcoming-soon",
+			"upcoming-late",
 		]);
 		expect(getHighestAlertSeverity(alerts)).toBe("red");
 		expect(getHighestAlertSeverity([])).toBeNull();
+	});
+
+	it("selects only currently started alerts and groups multi-day alerts by local forecast day", () => {
+		const nowMs = Date.parse("2026-12-27T17:00:00.000Z"); // 2026-12-27 14:00 AR
+		const forecastDates = ["2026-12-27", "2026-12-28", "2026-12-29"];
+		const makeAlert = (
+			overrides: Partial<WeatherAlert> & { id: string },
+		): WeatherAlert => ({
+			severity: "yellow",
+			origin: "official",
+			agency: "smn_ar",
+			title: "Alerta amarilla: Tormentas",
+			description: null,
+			issuedAt: "2026-12-27T12:00:00.000Z",
+			startsAt: "2026-12-27T15:00:00.000Z",
+			expiresAt: "2026-12-27T20:00:00.000Z",
+			sourceUrl: "https://www.smn.gob.ar/alertas",
+			...overrides,
+		});
+
+		const alerts: WeatherAlert[] = [
+			makeAlert({
+				id: "today-active",
+				startsAt: "2026-12-27T15:00:00.000Z", // 27 dic 12:00
+				expiresAt: "2026-12-27T20:00:00.000Z", // 27 dic 17:00
+			}),
+			makeAlert({
+				id: "today-later-to-midnight",
+				startsAt: "2026-12-27T21:00:00.000Z", // 27 dic 18:00
+				expiresAt: "2026-12-28T03:00:00.000Z", // 28 dic 00:00 exact (should NOT bleed into 28)
+			}),
+			makeAlert({
+				id: "overnight-28-29",
+				severity: "orange",
+				title: "Alerta naranja: Tormentas",
+				startsAt: "2026-12-28T18:00:00.000Z", // 28 dic 15:00
+				expiresAt: "2026-12-29T05:59:00.000Z", // 29 dic 02:59
+			}),
+			makeAlert({
+				id: "auto-today",
+				origin: "automatic",
+				agency: "open_meteo",
+				title: "Lluvias fuertes",
+				issuedAt: "2026-12-27T11:00:00.000Z",
+				startsAt: null,
+				expiresAt: null,
+			}),
+		];
+
+		expect(selectActiveWeatherAlerts(alerts, nowMs).map((a) => a.id)).toEqual([
+			"today-active",
+			"auto-today",
+		]);
+
+		const grouped = groupWeatherAlertsByForecastDay(
+			alerts,
+			forecastDates,
+			"America/Argentina/Buenos_Aires",
+			nowMs,
+		);
+
+		const day27 = grouped.get("2026-12-27") ?? [];
+		expect(day27.map((g) => g.title)).toEqual([
+			"Alerta amarilla: Tormentas",
+			"Lluvias fuertes",
+		]);
+		expect(day27[0]?.alerts.map((a) => a.id)).toEqual([
+			"today-active",
+			"today-later-to-midnight",
+		]);
+
+		const day28 = grouped.get("2026-12-28") ?? [];
+		expect(day28).toHaveLength(1);
+		expect(day28[0]?.severity).toBe("orange");
+		expect(day28[0]?.alerts.map((a) => a.id)).toEqual(["overnight-28-29"]);
+
+		const day29 = grouped.get("2026-12-29") ?? [];
+		expect(day29).toHaveLength(1);
+		expect(day29[0]?.alerts.map((a) => a.id)).toEqual(["overnight-28-29"]);
 	});
 
 	it("rejects duplicate city ids in weather snapshot response", () => {

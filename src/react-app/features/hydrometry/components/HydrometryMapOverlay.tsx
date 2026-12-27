@@ -643,6 +643,7 @@ export function HydrometryMapOverlay() {
 											}
 											activeCity={activeWeatherCity}
 											onActiveCityChange={setActiveWeatherCity}
+											compact
 										/>
 									</div>
 									<div
