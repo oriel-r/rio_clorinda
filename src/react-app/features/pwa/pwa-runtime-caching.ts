@@ -1,7 +1,7 @@
 import {
 	REALTIME_FORCE_NETWORK_HEADER,
 	REALTIME_FORCE_NETWORK_HEADER_VALUE,
-} from "../../../shared/realtime";
+} from "../../../shared/realtime.ts";
 
 export interface PwaDeploymentEnv {
 	VITE_MAP_PMTILES_URL?: string;
