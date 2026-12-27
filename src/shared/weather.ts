@@ -160,6 +160,7 @@ export const weatherCitySnapshotSchema = z.strictObject({
 	rainfall: weatherRainfallSchema.nullable(),
 	dailyForecast: z.array(weatherDailyForecastSchema).max(5),
 	alerts: z.array(weatherAlertSchema),
+	forecastAlerts: z.array(weatherAlertSchema).optional(),
 	syncStatus: weatherSyncStatusSchema,
 	lastError: z.string().nullable(),
 	fetchedAt: isoUtcDatetimeSchema.nullable(),
@@ -191,18 +192,332 @@ export type WeatherSnapshotResponse = z.infer<
 	typeof weatherSnapshotResponseSchema
 >;
 
+export const WEATHER_ALERT_LOOKAHEAD_MS = 24 * 3_600_000;
+
 const ALERT_SEVERITY_RANK: Record<WeatherAlertSeverity, number> = {
 	yellow: 1,
 	orange: 2,
 	red: 3,
 };
 
+function parseOptionalTimestampMs(iso: string | null): number | null {
+	if (!iso) {
+		return null;
+	}
+	const ms = Date.parse(iso);
+	return Number.isFinite(ms) ? ms : null;
+}
+
+function isWeatherAlertCurrentlyActive(
+	alert: Pick<WeatherAlert, "startsAt">,
+	nowMs: number,
+): boolean {
+	const startMs = parseOptionalTimestampMs(alert.startsAt);
+	return startMs === null || startMs <= nowMs;
+}
+
+function normalizeAlertPhenomenonKey(
+	alert: Pick<WeatherAlert, "agency" | "title">,
+): string {
+	const phenomenon = alert.title
+		.replace(/^alerta\s+(?:amarilla|naranja|roja)\s*:\s*/i, "")
+		.normalize("NFD")
+		.replace(/\p{Diacritic}/gu, "")
+		.toLowerCase()
+		.replace(/\s+/g, " ")
+		.trim();
+	return `${alert.agency}|${phenomenon}`;
+}
+
+function compareWeatherAlerts(
+	a: WeatherAlert,
+	b: WeatherAlert,
+	nowMs: number,
+): number {
+	const severityDiff =
+		ALERT_SEVERITY_RANK[b.severity] - ALERT_SEVERITY_RANK[a.severity];
+	if (severityDiff !== 0) {
+		return severityDiff;
+	}
+
+	const aActive = isWeatherAlertCurrentlyActive(a, nowMs);
+	const bActive = isWeatherAlertCurrentlyActive(b, nowMs);
+	if (aActive !== bActive) {
+		return aActive ? -1 : 1;
+	}
+
+	const aIssued = parseOptionalTimestampMs(a.issuedAt) ?? -Infinity;
+	const bIssued = parseOptionalTimestampMs(b.issuedAt) ?? -Infinity;
+	const aStart = parseOptionalTimestampMs(a.startsAt) ?? -Infinity;
+	const bStart = parseOptionalTimestampMs(b.startsAt) ?? -Infinity;
+	const aExpires = parseOptionalTimestampMs(a.expiresAt) ?? Infinity;
+	const bExpires = parseOptionalTimestampMs(b.expiresAt) ?? Infinity;
+
+	if (!aActive && !bActive) {
+		if (aStart !== bStart) {
+			return aStart < bStart ? -1 : 1;
+		}
+		if (aIssued !== bIssued) {
+			return aIssued > bIssued ? -1 : 1;
+		}
+		if (aExpires !== bExpires) {
+			return aExpires < bExpires ? -1 : 1;
+		}
+	} else {
+		if (aIssued !== bIssued) {
+			return aIssued > bIssued ? -1 : 1;
+		}
+		if (aStart !== bStart) {
+			return aStart < bStart ? -1 : 1;
+		}
+		if (aExpires !== bExpires) {
+			return aExpires < bExpires ? -1 : 1;
+		}
+	}
+
+	return a.id.localeCompare(b.id);
+}
+
 export function sortWeatherAlertsBySeverity(
 	alerts: readonly WeatherAlert[],
+	nowMs: number = Date.now(),
 ): WeatherAlert[] {
-	return [...alerts].sort(
-		(a, b) => ALERT_SEVERITY_RANK[b.severity] - ALERT_SEVERITY_RANK[a.severity],
+	return [...alerts].sort((a, b) => compareWeatherAlerts(a, b, nowMs));
+}
+
+export function isWeatherAlertStarted(
+	alert: Pick<WeatherAlert, "startsAt">,
+	nowMs: number = Date.now(),
+): boolean {
+	return isWeatherAlertCurrentlyActive(alert, nowMs);
+}
+
+export function getWeatherCityTimezone(cityId: WeatherCityId): string {
+	return (
+		WEATHER_CITY_CATALOG_BY_ID.get(cityId)?.timezone ??
+		"America/Argentina/Buenos_Aires"
 	);
+}
+
+export interface SelectActiveWeatherAlertsOptions {
+	filterExpired?: boolean;
+}
+
+export function selectActiveWeatherAlerts(
+	alerts: readonly WeatherAlert[],
+	nowMs: number = Date.now(),
+	options: SelectActiveWeatherAlertsOptions = {},
+): WeatherAlert[] {
+	const filterExpired = options.filterExpired ?? true;
+	const winners = new Map<string, WeatherAlert>();
+
+	for (const alert of alerts) {
+		if (filterExpired) {
+			const expiresMs = parseOptionalTimestampMs(alert.expiresAt);
+			if (expiresMs !== null && expiresMs <= nowMs) {
+				continue;
+			}
+		}
+		if (!isWeatherAlertStarted(alert, nowMs)) {
+			continue;
+		}
+		const key = normalizeAlertPhenomenonKey(alert);
+		const existing = winners.get(key);
+		if (!existing || compareWeatherAlerts(alert, existing, nowMs) < 0) {
+			winners.set(key, alert);
+		}
+	}
+
+	return sortWeatherAlertsBySeverity(Array.from(winners.values()), nowMs);
+}
+
+export interface ForecastDayAlertGroup {
+	key: string;
+	severity: WeatherAlertSeverity;
+	origin: WeatherAlertOrigin;
+	agency: WeatherAlertAgency;
+	title: string;
+	description: string | null;
+	sourceUrl: string | null;
+	alerts: WeatherAlert[];
+}
+
+const localDateFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getLocalDateFormatter(timezone: string): Intl.DateTimeFormat {
+	let formatter = localDateFormatterCache.get(timezone);
+	if (!formatter) {
+		formatter = new Intl.DateTimeFormat("en-US", {
+			timeZone: timezone,
+			year: "numeric",
+			month: "2-digit",
+			day: "2-digit",
+		});
+		localDateFormatterCache.set(timezone, formatter);
+	}
+	return formatter;
+}
+
+function formatTimestampToLocalIsoDate(ms: number, timezone: string): string {
+	const parts = getLocalDateFormatter(timezone).formatToParts(new Date(ms));
+	const year = parts.find((part) => part.type === "year")?.value ?? "";
+	const month = parts.find((part) => part.type === "month")?.value ?? "";
+	const day = parts.find((part) => part.type === "day")?.value ?? "";
+	return `${year}-${month}-${day}`;
+}
+
+export function groupWeatherAlertsByForecastDay(
+	alerts: readonly WeatherAlert[],
+	forecastDates: readonly string[],
+	timezone: string,
+	nowMs: number = Date.now(),
+): ReadonlyMap<string, ForecastDayAlertGroup[]> {
+	const result = new Map<string, ForecastDayAlertGroup[]>();
+	if (forecastDates.length === 0 || alerts.length === 0) {
+		return result;
+	}
+
+	const perDayPhenomena = new Map<string, Map<string, Map<string, WeatherAlert>>>();
+
+	const addAlertToDay = (date: string, alert: WeatherAlert) => {
+		let dayMap = perDayPhenomena.get(date);
+		if (!dayMap) {
+			dayMap = new Map();
+			perDayPhenomena.set(date, dayMap);
+		}
+		const phenomenonKey = normalizeAlertPhenomenonKey(alert);
+		let windowMap = dayMap.get(phenomenonKey);
+		if (!windowMap) {
+			windowMap = new Map();
+			dayMap.set(phenomenonKey, windowMap);
+		}
+		const windowKey = `${alert.severity}|${alert.startsAt ?? ""}|${alert.expiresAt ?? ""}`;
+		const existing = windowMap.get(windowKey);
+		if (!existing) {
+			windowMap.set(windowKey, alert);
+			return;
+		}
+		const existingIssued = parseOptionalTimestampMs(existing.issuedAt) ?? -Infinity;
+		const nextIssued = parseOptionalTimestampMs(alert.issuedAt) ?? -Infinity;
+		if (nextIssued > existingIssued) {
+			windowMap.set(windowKey, alert);
+		}
+	};
+
+	for (const alert of alerts) {
+		const rawStartMs = parseOptionalTimestampMs(alert.startsAt);
+		const rawEndMs = parseOptionalTimestampMs(alert.expiresAt);
+
+		if (rawStartMs === null && rawEndMs === null) {
+			const today = forecastDates[0];
+			if (today) {
+				addAlertToDay(today, alert);
+			}
+			continue;
+		}
+
+		const startMs = rawStartMs ?? nowMs;
+		const startDate = formatTimestampToLocalIsoDate(startMs, timezone);
+		const endDate =
+			rawEndMs !== null
+				? formatTimestampToLocalIsoDate(
+						rawEndMs > startMs ? rawEndMs - 1 : rawEndMs,
+						timezone,
+					)
+				: startDate;
+
+		for (const date of forecastDates) {
+			if (date >= startDate && date <= endDate) {
+				addAlertToDay(date, alert);
+			}
+		}
+	}
+
+	for (const [date, dayMap] of perDayPhenomena.entries()) {
+		const groups: Array<{ group: ForecastDayAlertGroup; best: WeatherAlert }> = [];
+
+		for (const [key, windowMap] of dayMap.entries()) {
+			const sortedAlerts = Array.from(windowMap.values()).sort((a, b) => {
+				const aStart = parseOptionalTimestampMs(a.startsAt) ?? -Infinity;
+				const bStart = parseOptionalTimestampMs(b.startsAt) ?? -Infinity;
+				if (aStart !== bStart) {
+					return aStart < bStart ? -1 : 1;
+				}
+				const aExpires = parseOptionalTimestampMs(a.expiresAt) ?? Infinity;
+				const bExpires = parseOptionalTimestampMs(b.expiresAt) ?? Infinity;
+				if (aExpires !== bExpires) {
+					return aExpires < bExpires ? -1 : 1;
+				}
+				const aIssued = parseOptionalTimestampMs(a.issuedAt) ?? -Infinity;
+				const bIssued = parseOptionalTimestampMs(b.issuedAt) ?? -Infinity;
+				if (aIssued !== bIssued) {
+					return aIssued > bIssued ? -1 : 1;
+				}
+				return a.id.localeCompare(b.id);
+			});
+
+			let best = sortedAlerts[0];
+			if (!best) {
+				continue;
+			}
+			for (let i = 1; i < sortedAlerts.length; i += 1) {
+				const candidate = sortedAlerts[i];
+				if (candidate && compareWeatherAlerts(candidate, best, nowMs) < 0) {
+					best = candidate;
+				}
+			}
+
+			groups.push({
+				best,
+				group: {
+					key,
+					severity: best.severity,
+					origin: best.origin,
+					agency: best.agency,
+					title: best.title,
+					description: best.description,
+					sourceUrl: best.sourceUrl,
+					alerts: sortedAlerts,
+				},
+			});
+		}
+
+		groups.sort((a, b) => compareWeatherAlerts(a.best, b.best, nowMs));
+		result.set(
+			date,
+			groups.map((item) => item.group),
+		);
+	}
+
+	return result;
+}
+
+export function selectRelevantWeatherAlerts(
+	alerts: readonly WeatherAlert[],
+	nowMs: number = Date.now(),
+	lookaheadMs: number = WEATHER_ALERT_LOOKAHEAD_MS,
+): WeatherAlert[] {
+	const lookaheadEndMs = nowMs + lookaheadMs;
+	const winners = new Map<string, WeatherAlert>();
+
+	for (const alert of alerts) {
+		const expiresMs = parseOptionalTimestampMs(alert.expiresAt);
+		if (expiresMs !== null && expiresMs <= nowMs) {
+			continue;
+		}
+		const startMs = parseOptionalTimestampMs(alert.startsAt);
+		if (startMs !== null && startMs > lookaheadEndMs) {
+			continue;
+		}
+
+		const key = normalizeAlertPhenomenonKey(alert);
+		const existing = winners.get(key);
+		if (!existing || compareWeatherAlerts(alert, existing, nowMs) < 0) {
+			winners.set(key, alert);
+		}
+	}
+
+	return sortWeatherAlertsBySeverity(Array.from(winners.values()), nowMs);
 }
 
 export function getHighestAlertSeverity(
