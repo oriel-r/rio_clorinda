@@ -42,10 +42,10 @@ export function PilcomayoLevelWidget({
 		<div
 			data-testid="pilcomayo-level-widget"
 			className={cn(
-				"pointer-events-auto fixed left-[max(0.75rem,env(safe-area-inset-left,0px))] z-20",
+				"pointer-events-auto fixed z-20 motion-safe:animate-[widget-fade-in_260ms_var(--ease-drawer)_both]",
 				compact
-					? "bottom-[calc(var(--mobile-bottom-bar-height,3.75rem)+env(safe-area-inset-bottom,0px)+0.75rem)]"
-					: "bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))]",
+					? "bottom-[calc(var(--mobile-bottom-bar-height,3.75rem)+env(safe-area-inset-bottom,0px)+0.75rem)] left-[max(0.75rem,env(safe-area-inset-left,0px))]"
+					: "bottom-[max(1rem,env(safe-area-inset-bottom,0px))] left-[calc(var(--desktop-sidebar-offset,4.5rem)+0.75rem)]",
 			)}
 		>
 			<button

@@ -21,6 +21,7 @@ import {
 import { MOBILE_DRAWER_CONTENT_CLASS } from "@/components/layout/mobile-drawer";
 import { TurnstileWidget } from "@/features/markers/components/TurnstileWidget";
 import { cn } from "@/lib/utils";
+import { useDesktopSidebarStore } from "@/stores/desktop-sidebar.store";
 import {
 	ImageProcessingError,
 	processImageFile,
@@ -48,18 +49,23 @@ const COMPACT_SHEET_STYLE = {
 	height: "clamp(28rem, 58dvh, 31rem)",
 } satisfies CSSProperties;
 
-const FLOATING_SHEET_STYLE = {
-	bottom: "1rem",
-	left: "1rem",
+const DESKTOP_DRAWER_SHEET_STYLE = {
+	top: 0,
+	bottom: 0,
+	left: "var(--desktop-rail-width, 4.5rem)",
 	right: "auto",
-	width: "min(22rem, calc(100vw - 2rem))",
-	height: "min(calc(100dvh - 2rem), 24rem)",
-	borderRadius: "calc(var(--radius) * 1.8)",
-	border: "1px solid var(--border)",
+	width: "var(--desktop-drawer-width, min(23rem, calc(100vw - 9.5rem)))",
+	height: "100dvh",
+	maxHeight: "100dvh",
+	borderRadius: 0,
+	borderTop: "none",
+	borderBottom: "none",
+	borderLeft: "none",
+	borderRight: "1px solid var(--border)",
 } satisfies CSSProperties;
 
 const STEP_PANEL_BASE_CLASS =
-	"col-start-1 row-start-1 flex min-h-0 flex-col motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out";
+	"col-start-1 row-start-1 flex min-h-0 flex-col motion-safe:transition-[transform,opacity] motion-safe:duration-[320ms] motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]";
 
 type CreateStep = "type" | "details";
 
@@ -167,6 +173,10 @@ export function MarkerCreateSheet({
 	const phoneHintId = useId();
 	const phoneErrorId = useId();
 	const categoriesErrorId = useId();
+	const activeDesktopSection = useDesktopSidebarStore(
+		(state) => state.activeSection,
+	);
+	const isInPlaceHandoff = !compact && activeDesktopSection !== null;
 
 	const [lastOpenDraft, setLastOpenDraft] = useState<MarkerDraft | null>(draft);
 	if (isPlacing && draft !== lastOpenDraft) {
@@ -349,21 +359,33 @@ export function MarkerCreateSheet({
 					clearForm();
 				}
 			}}
-			swipeDirection="down"
+			swipeDirection={compact ? "down" : "left"}
 			showSwipeHandle={compact}
 			modal={false}
 			disablePointerDismissal
 		>
 			<DrawerContent
+				viewportClassName={
+					compact ? undefined : isInPlaceHandoff ? "z-[35]" : "z-30"
+				}
 				className={cn(
 					MOBILE_DRAWER_CONTENT_CLASS,
-					"shadow-xl",
+					compact
+						? "shadow-xl"
+						: "bg-background/95 shadow-[4px_0_24px_rgba(0,0,0,0.08)] backdrop-blur-md",
+					isInPlaceHandoff &&
+						"![--closed-transform:translate3d(0,0,0)] duration-[220ms] data-ending-style:opacity-0 data-ending-style:duration-[180ms] data-starting-style:opacity-0",
 				)}
-				style={compact ? COMPACT_SHEET_STYLE : FLOATING_SHEET_STYLE}
+				style={compact ? COMPACT_SHEET_STYLE : DESKTOP_DRAWER_SHEET_STYLE}
 			>
 			<div
 				data-step={step}
-				className="relative grid min-h-0 flex-1 grid-rows-1 overflow-hidden"
+				data-handoff={isInPlaceHandoff ? "in-place" : "slide"}
+				className={cn(
+					"relative grid min-h-0 flex-1 grid-rows-1 overflow-hidden",
+					isInPlaceHandoff &&
+						"motion-safe:animate-[drawer-content-in_220ms_var(--ease-drawer)_both]",
+				)}
 			>
 				<div
 					data-step-panel="type"
@@ -372,11 +394,16 @@ export function MarkerCreateSheet({
 					className={cn(
 						STEP_PANEL_BASE_CLASS,
 						step === "type"
-							? "translate-x-0"
-							: "pointer-events-none -translate-x-full",
+							? "translate-x-0 opacity-100"
+							: "pointer-events-none -translate-x-full opacity-0",
 					)}
 				>
-					<DrawerHeader className="flex shrink-0 flex-row items-start justify-between gap-3 px-4 pt-2 pb-1 text-left">
+					<DrawerHeader
+						className={cn(
+							"flex shrink-0 flex-row items-start justify-between gap-3 px-4 text-left",
+							compact ? "pt-2 pb-1" : "border-b border-border/60 pt-3.5 pb-3",
+						)}
+					>
 							<div className="min-w-0 flex-1 space-y-0.5 text-left">
 								<DrawerTitle className="text-base font-semibold text-balance text-foreground">
 									¿Qué querés marcar?
@@ -459,13 +486,18 @@ export function MarkerCreateSheet({
 					className={cn(
 						STEP_PANEL_BASE_CLASS,
 						step === "details"
-							? "translate-x-0"
-							: "pointer-events-none translate-x-full",
+							? "translate-x-0 opacity-100"
+							: "pointer-events-none translate-x-full opacity-0",
 					)}
 				>
 					{detailsMeta && (
 						<>
-						<DrawerHeader className="flex shrink-0 flex-row items-center gap-2 px-4 pt-2 pb-1 text-left">
+						<DrawerHeader
+							className={cn(
+								"flex shrink-0 flex-row items-center gap-2 px-4 text-left",
+								compact ? "pt-2 pb-1" : "border-b border-border/60 pt-3.5 pb-3",
+							)}
+						>
 							<div className="flex min-w-0 flex-1 items-center gap-2">
 								<TypeIcon
 									meta={detailsMeta}
@@ -870,10 +902,12 @@ export function MarkerCreateSheet({
 							</div>
 						</form>
 
-						<div
-							aria-hidden="true"
-							className="h-(--mobile-drawer-bottom-clearance) shrink-0"
-						/>
+						{compact && (
+							<div
+								aria-hidden="true"
+								className="h-(--mobile-drawer-bottom-clearance) shrink-0"
+							/>
+						)}
 						</>
 					)}
 				</div>

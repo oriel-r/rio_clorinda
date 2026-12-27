@@ -1,8 +1,10 @@
 import { useState } from "react";
+import IconClose from "~icons/material-symbols/close-rounded";
 import IconWaterPump from "~icons/material-symbols/water-pump-rounded";
 import { Button } from "@/components/ui/button";
 import {
 	Drawer,
+	DrawerClose,
 	DrawerContent,
 	DrawerDescription,
 	DrawerHeader,
@@ -113,7 +115,12 @@ export function PumpingStationDrawer({
 			modal={true}
 		>
 			<DrawerContent
-				className={cn("flex flex-col gap-0", compact ? "max-w-none" : "sm:max-w-md")}
+				className={cn(
+					"flex flex-col gap-0",
+					compact
+						? "max-w-none"
+						: "bg-background/95 shadow-[-4px_0_24px_rgba(0,0,0,0.08)] backdrop-blur-md sm:max-w-md",
+				)}
 			>
 				{station && meta && (
 					<>
@@ -128,7 +135,7 @@ export function PumpingStationDrawer({
 								<span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-cyan-700 text-white">
 									<IconWaterPump className="size-6" aria-hidden="true" />
 								</span>
-								<div className="min-w-0">
+								<div className="min-w-0 flex-1">
 									<h2 className="text-base font-semibold">{station.name}</h2>
 									<p className="text-xs text-muted-foreground">
 										{station.statusUpdatedAt
@@ -136,6 +143,19 @@ export function PumpingStationDrawer({
 											: "Sin actualizaciones todavía"}
 									</p>
 								</div>
+								<DrawerClose
+									render={
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon"
+											aria-label="Cerrar estación de bombeo"
+											className="size-10 shrink-0 touch-manipulation rounded-xl"
+										/>
+									}
+								>
+									<IconClose className="size-5" aria-hidden="true" />
+								</DrawerClose>
 							</div>
 							<span
 								data-testid="pumping-station-status-badge"

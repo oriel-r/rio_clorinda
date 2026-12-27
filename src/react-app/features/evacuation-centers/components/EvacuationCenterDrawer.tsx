@@ -1,6 +1,9 @@
+import IconClose from "~icons/material-symbols/close-rounded";
 import IconNightShelter from "~icons/material-symbols/night-shelter-rounded";
+import { Button } from "@/components/ui/button";
 import {
 	Drawer,
+	DrawerClose,
 	DrawerContent,
 	DrawerDescription,
 	DrawerHeader,
@@ -34,7 +37,12 @@ export function EvacuationCenterDrawer({
 			modal={true}
 		>
 			<DrawerContent
-				className={cn("flex flex-col gap-0", compact ? "max-w-none" : "sm:max-w-md")}
+				className={cn(
+					"flex flex-col gap-0",
+					compact
+						? "max-w-none"
+						: "bg-background/95 shadow-[-4px_0_24px_rgba(0,0,0,0.08)] backdrop-blur-md sm:max-w-md",
+				)}
 			>
 				{center && (
 					<>
@@ -49,12 +57,25 @@ export function EvacuationCenterDrawer({
 								<span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white">
 									<IconNightShelter className="size-6" aria-hidden="true" />
 								</span>
-								<div className="min-w-0">
+								<div className="min-w-0 flex-1">
 									<p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
 										Centro de evacuados
 									</p>
 									<h2 className="text-base font-semibold">{center.name}</h2>
 								</div>
+								<DrawerClose
+									render={
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon"
+											aria-label="Cerrar centro de evacuados"
+											className="size-10 shrink-0 touch-manipulation rounded-xl"
+										/>
+									}
+								>
+									<IconClose className="size-5" aria-hidden="true" />
+								</DrawerClose>
 							</div>
 						</div>
 						<div className="shrink-0 p-4 pt-3">

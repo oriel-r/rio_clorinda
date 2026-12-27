@@ -1,5 +1,8 @@
+import IconClose from "~icons/material-symbols/close-rounded";
+import { Button } from "@/components/ui/button";
 import {
 	Drawer,
+	DrawerClose,
 	DrawerContent,
 	DrawerDescription,
 	DrawerHeader,
@@ -47,7 +50,9 @@ export function RoadClosureDrawer({
 			<DrawerContent
 				className={cn(
 					"flex flex-col gap-0",
-					compact ? "max-w-none" : "sm:max-w-md",
+					compact
+						? "max-w-none"
+						: "bg-background/95 shadow-[-4px_0_24px_rgba(0,0,0,0.08)] backdrop-blur-md sm:max-w-md",
 				)}
 			>
 				{closure && meta && StateIcon && (
@@ -76,6 +81,19 @@ export function RoadClosureDrawer({
 									Información sobre el corte de circulación.
 								</DrawerDescription>
 							</div>
+							<DrawerClose
+								render={
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon"
+										aria-label="Cerrar corte de circulación"
+										className="size-10 shrink-0 touch-manipulation rounded-xl"
+									/>
+								}
+							>
+								<IconClose className="size-5" aria-hidden="true" />
+							</DrawerClose>
 						</DrawerHeader>
 
 						<dl className="mt-4 grid grid-cols-2 gap-3 rounded-2xl bg-surface-tint p-3 text-sm">

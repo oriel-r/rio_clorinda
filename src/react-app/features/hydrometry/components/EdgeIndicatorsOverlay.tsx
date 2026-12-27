@@ -32,12 +32,14 @@ export interface EdgeIndicatorsOverlayProps {
 	indicators: readonly OutOfBoundsStationIndicator<HydrometryStationSnapshot>[];
 	selectedStationId: string | null;
 	onSelectStation: (stationId: string) => void;
+	animatePositions?: boolean;
 }
 
 export function EdgeIndicatorsOverlay({
 	indicators,
 	selectedStationId,
 	onSelectStation,
+	animatePositions = false,
 }: EdgeIndicatorsOverlayProps) {
 	if (indicators.length === 0) {
 		return null;
@@ -90,6 +92,8 @@ export function EdgeIndicatorsOverlay({
 						}}
 						className={cn(
 							"pointer-events-auto absolute inline-flex min-h-11 max-w-36 touch-manipulation items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-xs shadow-md backdrop-blur-md transition-colors hover:z-20 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:scale-[0.98]",
+							animatePositions &&
+								"motion-safe:transition-[left,top,transform,background-color,border-color,color] motion-safe:duration-[340ms] motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
 							statusMeta.markerClass,
 							station.isProxied && "border-dashed",
 							isSelected && "z-20 ring-2 ring-ring ring-offset-1",

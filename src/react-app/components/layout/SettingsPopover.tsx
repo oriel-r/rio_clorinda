@@ -11,6 +11,30 @@ import { ThemeSettingsPanel } from "@/components/layout/ThemeSettingsPanel";
 import { NotificationsSettingsPanel } from "@/features/notifications";
 import { PWAInstallSettingsPanel } from "@/features/pwa";
 
+export interface SettingsContentProps {
+	variant?: "popover" | "drawer";
+}
+
+export function SettingsContent({
+	variant = "popover",
+}: SettingsContentProps) {
+	const isDrawer = variant === "drawer";
+
+	return (
+		<div className={isDrawer ? "flex flex-col gap-3" : "flex flex-col gap-4 p-4"}>
+			{!isDrawer && (
+				<PopoverTitle className="text-sm font-semibold text-foreground">
+					Ajustes
+				</PopoverTitle>
+			)}
+			<ThemeSettingsPanel variant={variant} />
+			<FontSizeSettingsPanel variant={variant} />
+			<NotificationsSettingsPanel />
+			<PWAInstallSettingsPanel />
+		</div>
+	);
+}
+
 export function SettingsPopover() {
 	return (
 		<Popover>
@@ -28,15 +52,7 @@ export function SettingsPopover() {
 				}
 			/>
 			<PopoverContent side="bottom" align="end" sideOffset={8}>
-				<div className="flex flex-col gap-4 p-4">
-					<PopoverTitle className="text-sm font-semibold text-foreground">
-						Ajustes
-					</PopoverTitle>
-					<ThemeSettingsPanel />
-					<FontSizeSettingsPanel />
-					<NotificationsSettingsPanel />
-					<PWAInstallSettingsPanel />
-				</div>
+				<SettingsContent variant="popover" />
 			</PopoverContent>
 		</Popover>
 	);
