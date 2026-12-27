@@ -151,6 +151,8 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           GOOGLE_VISION_API_KEY: ${{ secrets.GOOGLE_VISION_API_KEY }}
+          CDSE_CLIENT_ID: ${{ secrets.CDSE_CLIENT_ID }}
+          CDSE_CLIENT_SECRET: ${{ secrets.CDSE_CLIENT_SECRET }}
           VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
@@ -188,6 +190,15 @@ jobs:
               secrets.GOOGLE_VISION_API_KEY = process.env.GOOGLE_VISION_API_KEY;
             } else {
               console.log("GOOGLE_VISION_API_KEY not configured; photo moderation stays disabled.");
+            }
+            if (
+              process.env.CDSE_CLIENT_ID && process.env.CDSE_CLIENT_ID.trim() &&
+              process.env.CDSE_CLIENT_SECRET && process.env.CDSE_CLIENT_SECRET.trim()
+            ) {
+              secrets.CDSE_CLIENT_ID = process.env.CDSE_CLIENT_ID.trim();
+              secrets.CDSE_CLIENT_SECRET = process.env.CDSE_CLIENT_SECRET.trim();
+            } else {
+              console.log("CDSE credentials not configured; Sentinel satellite sync stays disabled.");
             }
             if (
               process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PUBLIC_KEY.trim() &&

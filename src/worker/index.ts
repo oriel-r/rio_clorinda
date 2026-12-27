@@ -16,6 +16,7 @@ import {
 } from "./modules/notifications/notifications.module";
 import { isPushBatchQueueMessage } from "./modules/notifications/notifications.queue";
 import { createRealtimeModule } from "./modules/realtime/realtime.module";
+import { createSentinelModule } from "./modules/sentinel/sentinel.module";
 import { createWeatherModule } from "./modules/weather/weather.module";
 import { createDb, type Database } from "./platform/cloudflare/db";
 import { createLogger } from "./platform/cloudflare/logger";
@@ -30,6 +31,7 @@ registerErrorHandlers(app);
 
 const cronLogger = createLogger(["hydrometry", "cron"]);
 const weatherCronLogger = createLogger(["weather", "cron"]);
+const sentinelCronLogger = createLogger(["sentinel", "cron"]);
 const moderationLogger = createLogger(["markers", "moderation"]);
 const notificationsLogger = createLogger(["notifications", "worker"]);
 
@@ -84,7 +86,15 @@ const worker = {
 		const db = createDb(env.DB);
 		const hydrometry = createHydrometryModule({ db });
 		const notifications = createWorkerNotificationsModule(env, db);
+		const bindings: WorkerBindings = env;
 		const weather = createWeatherModule({ db });
+		const sentinel = createSentinelModule({
+			db,
+			storage: createR2MediaStorage(env.MEDIA),
+			publicMediaBaseUrl: bindings.MEDIA_PUBLIC_BASE_URL,
+			cdseClientId: bindings.CDSE_CLIENT_ID,
+			cdseClientSecret: bindings.CDSE_CLIENT_SECRET,
+		});
 		const realtime = createRealtimeModule({
 			namespace: env.REALTIME,
 			waitUntil: (promise) => ctx.waitUntil(promise),
@@ -207,13 +217,42 @@ const worker = {
 				});
 			});
 
+		const sentinelSyncPromise = sentinel
+			.runScheduledSync()
+			.then((result) => {
+				if (result === null) {
+					return;
+				}
+				if (result.addedCount > 0 || result.prunedCount > 0) {
+					realtime.publish("sentinel");
+				}
+				sentinelCronLogger.info("Scheduled Sentinel sync completed", {
+					cron: controller.cron,
+					scheduledTime: new Date(controller.scheduledTime).toISOString(),
+					status: result.status,
+					addedCount: result.addedCount,
+					prunedCount: result.prunedCount,
+					sensorsProcessed: result.sensorsProcessed,
+					errorCount: result.errors.length,
+				});
+			})
+			.catch((error) => {
+				sentinelCronLogger.error("Scheduled Sentinel sync failed", {
+					cron: controller.cron,
+					scheduledTime: new Date(controller.scheduledTime).toISOString(),
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
+
 		ctx.waitUntil(syncPromise);
 		ctx.waitUntil(weatherSyncPromise);
+		ctx.waitUntil(sentinelSyncPromise);
 		ctx.waitUntil(cleanupPromise);
 		ctx.waitUntil(moderationPromise);
 		ctx.waitUntil(followUpPromise);
 		await syncPromise;
 		await weatherSyncPromise;
+		await sentinelSyncPromise;
 		await cleanupPromise;
 		await moderationPromise;
 		await followUpPromise;

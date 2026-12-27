@@ -7,6 +7,8 @@ import {
 	healthResponseSchema,
 	helloResponseSchema,
 	hydrometrySnapshotResponseSchema,
+	type SentinelSnapshotResponse,
+	sentinelSnapshotResponseSchema,
 	type SystemSettingResponse,
 	systemSettingResponseSchema,
 	type WeatherSnapshotResponse,
@@ -216,6 +218,17 @@ export function getWeatherSnapshot(
 	return fetchJson(
 		"/api/weather/snapshot",
 		weatherSnapshotResponseSchema,
+		buildReadInit(signal, options),
+	);
+}
+
+export function getSentinelSnapshot(
+	signal?: AbortSignal,
+	options?: ApiReadOptions,
+): Promise<SentinelSnapshotResponse> {
+	return fetchJson(
+		"/api/sentinel/snapshot",
+		sentinelSnapshotResponseSchema,
 		buildReadInit(signal, options),
 	);
 }

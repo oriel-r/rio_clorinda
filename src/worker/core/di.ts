@@ -32,6 +32,10 @@ import {
 	type RoadClosuresModule,
 } from "../modules/road-closures/road-closures.module";
 import {
+	createSentinelModule,
+	type SentinelModule,
+} from "../modules/sentinel/sentinel.module";
+import {
 	createSystemModule,
 	type SystemModule,
 } from "../modules/system/system.module";
@@ -61,6 +65,7 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 	let evacuationCentersModule: EvacuationCentersModule | undefined;
 	let roadClosuresModule: RoadClosuresModule | undefined;
 	let realtimeModule: RealtimeModule | undefined;
+	let sentinelModule: SentinelModule | undefined;
 	let weatherModule: WeatherModule | undefined;
 
 	const getDb = (): Database => {
@@ -87,6 +92,16 @@ export const injectAppServices = defineMiddleware<AppEnv>(async (c, next) => {
 		get weather() {
 			weatherModule ??= createWeatherModule({ db: getDb() });
 			return weatherModule;
+		},
+		get sentinel() {
+			sentinelModule ??= createSentinelModule({
+				db: getDb(),
+				storage: createR2MediaStorage(c.env.MEDIA),
+				publicMediaBaseUrl: c.env.MEDIA_PUBLIC_BASE_URL,
+				cdseClientId: c.env.CDSE_CLIENT_ID,
+				cdseClientSecret: c.env.CDSE_CLIENT_SECRET,
+			});
+			return sentinelModule;
 		},
 		get markers() {
 			markersModule ??= createMarkersModule({

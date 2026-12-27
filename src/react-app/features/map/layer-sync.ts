@@ -15,6 +15,15 @@ type MapSourceSpecification = Parameters<MapLibreMap["addSource"]>[1];
 
 interface GeoJsonLikeSource {
 	setData?: (data: GeoJsonSourceData) => unknown;
+	updateImage?: (options: {
+		url: string;
+		coordinates?: [
+			[number, number],
+			[number, number],
+			[number, number],
+			[number, number],
+		];
+	}) => unknown;
 }
 
 export interface MapSyncTarget {
@@ -40,12 +49,14 @@ export interface MapSyncTarget {
 export interface TrackedCustomLayerIds {
 	layerIds: Set<string>;
 	sourceIds: Set<string>;
+	imageSourceUrls: Map<string, string>;
 }
 
 export function createTrackedCustomLayerIds(): TrackedCustomLayerIds {
 	return {
 		layerIds: new Set<string>(),
 		sourceIds: new Set<string>(),
+		imageSourceUrls: new Map<string, string>(),
 	};
 }
 
@@ -79,6 +90,12 @@ function toMapLibreSource(
 				...(source.tileSize !== undefined ? { tileSize: source.tileSize } : {}),
 				...(source.bounds ? { bounds: source.bounds } : {}),
 				...(source.attribution ? { attribution: source.attribution } : {}),
+			};
+		case "image":
+			return {
+				type: "image",
+				url: source.url,
+				coordinates: source.coordinates,
 			};
 	}
 }
@@ -162,6 +179,9 @@ export function syncCustomLayersToMap(
 		) {
 			map.removeSource(previousSourceId);
 		}
+		if (!desiredSourceIds.has(previousSourceId)) {
+			trackedIds.imageSourceUrls.delete(previousSourceId);
+		}
 	}
 
 	const firstLabelLayerId = findFirstLabelLayerId(map.getStyle()?.layers);
@@ -170,11 +190,33 @@ export function syncCustomLayersToMap(
 		const existingSource = map.getSource(definition.sourceId);
 		if (!existingSource) {
 			map.addSource(definition.sourceId, toMapLibreSource(definition.source));
+			if (definition.source.type === "image") {
+				trackedIds.imageSourceUrls.set(definition.sourceId, definition.source.url);
+			}
 		} else if (
 			definition.source.type === "geojson" &&
 			typeof existingSource.setData === "function"
 		) {
 			existingSource.setData(definition.source.data);
+		} else if (
+			definition.source.type === "image" &&
+			trackedIds.imageSourceUrls.get(definition.sourceId) !== definition.source.url
+		) {
+			if (typeof existingSource.updateImage === "function") {
+				existingSource.updateImage({
+					url: definition.source.url,
+					coordinates: definition.source.coordinates,
+				});
+			} else {
+				for (const subLayer of definition.layers) {
+					if (map.getLayer(subLayer.id)) {
+						map.removeLayer(subLayer.id);
+					}
+				}
+				map.removeSource(definition.sourceId);
+				map.addSource(definition.sourceId, toMapLibreSource(definition.source));
+			}
+			trackedIds.imageSourceUrls.set(definition.sourceId, definition.source.url);
 		}
 
 		const beforeId =

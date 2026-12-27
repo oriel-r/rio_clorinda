@@ -28,10 +28,22 @@ export interface RasterLayerSourceConfig {
 	attribution?: string;
 }
 
+export interface ImageLayerSourceConfig {
+	type: "image";
+	url: string;
+	coordinates: [
+		[number, number],
+		[number, number],
+		[number, number],
+		[number, number],
+	];
+}
+
 export type MapLayerSourceConfig =
 	| GeoJsonLayerSourceConfig
 	| PmtilesVectorLayerSourceConfig
-	| RasterLayerSourceConfig;
+	| RasterLayerSourceConfig
+	| ImageLayerSourceConfig;
 
 export interface CustomMapLayerDefinition {
 	id: string;

@@ -7,6 +7,7 @@ import type { EvacuationCentersModule } from "../../modules/evacuation-centers/e
 import type { NotificationsModule } from "../../modules/notifications/notifications.module";
 import type { RealtimeModule } from "../../modules/realtime/realtime.module";
 import type { RoadClosuresModule } from "../../modules/road-closures/road-closures.module";
+import type { SentinelModule } from "../../modules/sentinel/sentinel.module";
 import type { SystemModule } from "../../modules/system/system.module";
 import type { WeatherModule } from "../../modules/weather/weather.module";
 
@@ -34,11 +35,17 @@ export interface NotificationBindings {
 	VAPID_SUBJECT?: string;
 }
 
+export interface SentinelBindings {
+	CDSE_CLIENT_ID?: string;
+	CDSE_CLIENT_SECRET?: string;
+}
+
 export type WorkerBindings = Env &
 	MediaBindings &
 	ActorBindings &
 	ModerationBindings &
-	NotificationBindings;
+	NotificationBindings &
+	SentinelBindings;
 
 /** Anonymous returning-visitor identity derived from the signed cookie. Hashes only; never raw IP. */
 export interface ActorContext {
@@ -58,6 +65,7 @@ export interface AppServices {
 	readonly media: MediaModule;
 	readonly notifications: NotificationsModule;
 	readonly realtime: RealtimeModule;
+	readonly sentinel: SentinelModule;
 	readonly weather: WeatherModule;
 }
 

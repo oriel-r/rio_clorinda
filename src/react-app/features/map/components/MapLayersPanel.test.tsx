@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -12,6 +13,7 @@ import {
 	MAP_LAYER_VISIBILITY_STORAGE_KEY,
 	useMapLayerVisibilityStore,
 } from "@/features/map/layer-visibility.store";
+import { SENTINEL_AOI_BOUNDS } from "../../../../shared/sentinel";
 import { MapLayersPanel } from "./MapLayersPanel";
 
 const offlineMocks = vi.hoisted(() => ({
@@ -19,6 +21,26 @@ const offlineMocks = vi.hoisted(() => ({
 	getStats: vi.fn(),
 	clear: vi.fn(),
 }));
+
+const sentinelMocks = vi.hoisted(() => ({
+	useSentinelSnapshot: vi.fn(),
+}));
+
+vi.mock("@/features/sentinel/use-sentinel-snapshot", () => ({
+	SENTINEL_SNAPSHOT_QUERY_KEY: ["sentinel", "snapshot"],
+	useSentinelSnapshot: sentinelMocks.useSentinelSnapshot,
+}));
+
+function renderPanel() {
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	return render(
+		<QueryClientProvider client={queryClient}>
+			<MapLayersPanel />
+		</QueryClientProvider>,
+	);
+}
 
 vi.mock("@/features/map/pmtiles-protocol", () => ({
 	downloadClorindaTilesOffline: offlineMocks.download,
@@ -58,6 +80,60 @@ beforeEach(() => {
 		bytes: 0,
 	});
 	offlineMocks.clear.mockResolvedValue(true);
+	sentinelMocks.useSentinelSnapshot.mockReset();
+	sentinelMocks.useSentinelSnapshot.mockReturnValue({
+		data: {
+			generatedAt: "2026-12-21T15:00:00.000Z",
+			configured: true,
+			demoMode: false,
+			retentionDays: 60,
+			maxCloudCoverPct: 35,
+			freshestSensor: "sentinel-1",
+			sensors: {
+				"sentinel-2": {
+					sensor: "sentinel-2",
+					syncStatus: "ok",
+					lastAttemptAt: "2026-12-21T12:00:00.000Z",
+					lastSuccessAt: "2026-12-21T12:00:00.000Z",
+					latestScanId: "s2-1",
+					scans: [
+						{
+							id: "s2-1",
+							sensor: "sentinel-2",
+							sceneId: "S2_1",
+							capturedAt: "2026-12-19T13:30:00.000Z",
+							cloudCoverPct: 10,
+							imageUrl: "/api/sentinel/scans/s2-1/image",
+							width: 2400,
+							height: 1876,
+							bounds: [...SENTINEL_AOI_BOUNDS],
+						},
+					],
+				},
+				"sentinel-1": {
+					sensor: "sentinel-1",
+					syncStatus: "ok",
+					lastAttemptAt: "2026-12-21T12:00:00.000Z",
+					lastSuccessAt: "2026-12-21T12:00:00.000Z",
+					latestScanId: "s1-1",
+					scans: [
+						{
+							id: "s1-1",
+							sensor: "sentinel-1",
+							sceneId: "S1_1",
+							capturedAt: "2026-12-20T09:30:00.000Z",
+							cloudCoverPct: null,
+							imageUrl: "/api/sentinel/scans/s1-1/image",
+							width: 2400,
+							height: 1876,
+							bounds: [...SENTINEL_AOI_BOUNDS],
+						},
+					],
+				},
+			},
+		},
+		isLoading: false,
+	});
 });
 
 afterEach(() => {
@@ -68,7 +144,7 @@ afterEach(() => {
 describe("MapLayersPanel", () => {
 	it("opens on the Puntos tab listing every marker type, keeping indicators hidden", async () => {
 		const user = userEvent.setup();
-		render(<MapLayersPanel />);
+		renderPanel();
 
 		await user.click(screen.getByRole("button", { name: "Capas" }));
 
@@ -101,7 +177,7 @@ describe("MapLayersPanel", () => {
 
 	it("shows indicator toggles including road closures only on the Indicadores tab", async () => {
 		const user = userEvent.setup();
-		render(<MapLayersPanel />);
+		renderPanel();
 
 		await user.click(screen.getByRole("button", { name: "Capas" }));
 		await user.click(screen.getByRole("tab", { name: "Indicadores" }));
@@ -123,7 +199,7 @@ describe("MapLayersPanel", () => {
 
 	it("toggles road closures from the Indicadores tab and persists the choice", async () => {
 		const user = userEvent.setup();
-		render(<MapLayersPanel />);
+		renderPanel();
 
 		await user.click(screen.getByRole("button", { name: "Capas" }));
 		await user.click(screen.getByRole("tab", { name: "Indicadores" }));
@@ -147,7 +223,7 @@ describe("MapLayersPanel", () => {
 
 	it("moves between tabs with arrow, Home and End keys", async () => {
 		const user = userEvent.setup();
-		render(<MapLayersPanel />);
+		renderPanel();
 
 		await user.click(screen.getByRole("button", { name: "Capas" }));
 		const pointsTab = await screen.findByRole("tab", { name: "Puntos" });
@@ -165,12 +241,33 @@ describe("MapLayersPanel", () => {
 		expect(pointsTab).toHaveFocus();
 
 		await user.keyboard("{End}");
-		expect(indicatorsTab).toHaveAttribute("aria-selected", "true");
-		expect(indicatorsTab).toHaveFocus();
+		const satelliteTab = screen.getByRole("tab", { name: "Satélite" });
+		expect(satelliteTab).toHaveAttribute("aria-selected", "true");
+		expect(satelliteTab).toHaveFocus();
 
 		await user.keyboard("{Home}");
 		expect(pointsTab).toHaveAttribute("aria-selected", "true");
 		expect(pointsTab).toHaveFocus();
+	});
+
+	it("toggles Sentinel sensors and opacity from the Satélite tab", async () => {
+		const user = userEvent.setup();
+		renderPanel();
+
+		await user.click(screen.getByRole("button", { name: "Capas" }));
+		await user.click(screen.getByRole("tab", { name: "Satélite" }));
+
+		const s1Switch = await screen.findByRole("switch", {
+			name: "Sentinel-1 (Radar SAR)",
+		});
+		const s2Switch = screen.getByRole("switch", {
+			name: "Sentinel-2 (Óptico)",
+		});
+		expect(s1Switch).toHaveAttribute("aria-checked", "true");
+		expect(s2Switch).toHaveAttribute("aria-checked", "false");
+
+		await user.click(s2Switch);
+		expect(useMapLayerVisibilityStore.getState().sentinel2Override).toBe(true);
 	});
 
 	it("marks the tab holding hidden layers while keeping the total on the trigger", async () => {
@@ -179,7 +276,7 @@ describe("MapLayersPanel", () => {
 			.getState()
 			.setMarkerTypeVisible("poste-caido", false);
 		const user = userEvent.setup();
-		render(<MapLayersPanel />);
+		renderPanel();
 
 		expect(
 			screen.getByRole("button", { name: /Capas \(2 ocultas\)/ }),
@@ -198,7 +295,7 @@ describe("MapLayersPanel", () => {
 
 	it("toggles a marker type and persists the choice", async () => {
 		const user = userEvent.setup();
-		render(<MapLayersPanel />);
+		renderPanel();
 
 		await user.click(screen.getByRole("button", { name: "Capas" }));
 		const calleSwitch = await screen.findByRole("switch", {
@@ -225,7 +322,7 @@ describe("MapLayersPanel", () => {
 
 	it("toggles hydrometry stations from the Indicadores tab and persists the choice", async () => {
 		const user = userEvent.setup();
-		render(<MapLayersPanel />);
+		renderPanel();
 
 		await user.click(screen.getByRole("button", { name: "Capas" }));
 		await user.click(screen.getByRole("tab", { name: "Indicadores" }));
@@ -254,7 +351,7 @@ describe("MapLayersPanel", () => {
 			.getState()
 			.setMarkerTypeVisible("poste-caido", false);
 		const user = userEvent.setup();
-		render(<MapLayersPanel />);
+		renderPanel();
 
 		const trigger = screen.getByRole("button", {
 			name: /Capas \(1 oculta\)/,
@@ -284,7 +381,7 @@ describe("MapLayersPanel", () => {
 			.getState()
 			.setMarkerTypeVisible("calle-inundada", false);
 		const user = userEvent.setup();
-		render(<MapLayersPanel />);
+		renderPanel();
 
 		await user.click(
 			screen.getByRole("button", { name: /Capas \(2 ocultas\)/ }),
@@ -316,7 +413,7 @@ describe("MapLayersPanel", () => {
 
 	it("downloads the offline map from the panel and confirms when done", async () => {
 		const user = userEvent.setup();
-		render(<MapLayersPanel />);
+		renderPanel();
 
 		await user.click(screen.getByRole("button", { name: "Capas" }));
 

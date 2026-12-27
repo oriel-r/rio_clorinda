@@ -4,6 +4,7 @@ import IconDownload from "~icons/material-symbols/download-for-offline-rounded";
 import IconLayers from "~icons/material-symbols/layers-rounded";
 import IconMonitoring from "~icons/material-symbols/monitoring-rounded";
 import IconNightShelter from "~icons/material-symbols/night-shelter-rounded";
+import IconSatelliteAlt from "~icons/material-symbols/satellite-alt-rounded";
 import IconWaterPump from "~icons/material-symbols/water-pump-rounded";
 import {
 	type ComponentType,
@@ -26,7 +27,10 @@ import {
 	TabsList,
 	TabsTrigger,
 } from "@/components/ui/tabs";
-import { useMapLayerVisibilityStore } from "@/features/map/layer-visibility.store";
+import {
+	resolveSentinelVisibility,
+	useMapLayerVisibilityStore,
+} from "@/features/map/layer-visibility.store";
 import { DEFAULT_MAP_CONFIG } from "@/features/map/map.config";
 import { downloadClorindaTilesOffline } from "@/features/map/pmtiles-protocol";
 import {
@@ -36,9 +40,24 @@ import {
 } from "@/features/map/pmtiles-tile-cache";
 import { MARKER_TYPE_META } from "@/features/markers/marker-types";
 import {
+	formatCloudCover,
+	formatSentinelShortDate,
+} from "@/features/sentinel/sentinel.format";
+import {
+	pickSelectedSentinelScan,
+	SENTINEL_SENSOR_META,
+} from "@/features/sentinel/sentinel.layers";
+import { useSentinelSnapshot } from "@/features/sentinel/use-sentinel-snapshot";
+import { useConstrainedConnection } from "@/lib/use-constrained-connection";
+import {
 	MARKER_TYPES,
 	type MarkerType,
 } from "../../../../shared/markers";
+import {
+	SENTINEL_MAX_OPACITY,
+	SENTINEL_MIN_OPACITY,
+	SENTINEL_SENSORS,
+} from "../../../../shared/sentinel";
 
 type MapIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -302,6 +321,179 @@ function OfflineMapSection({ pmtilesUrl }: { pmtilesUrl: string | null }) {
 	);
 }
 
+function SatelliteLayersSection() {
+	const { data: snapshot, isLoading } = useSentinelSnapshot();
+	const { constrained } = useConstrainedConnection();
+
+	const sentinel2Override = useMapLayerVisibilityStore(
+		(state) => state.sentinel2Override,
+	);
+	const sentinel1Override = useMapLayerVisibilityStore(
+		(state) => state.sentinel1Override,
+	);
+	const sentinelOpacity = useMapLayerVisibilityStore(
+		(state) => state.sentinelOpacity,
+	);
+	const selectedSentinelScanIds = useMapLayerVisibilityStore(
+		(state) => state.selectedSentinelScanIds,
+	);
+	const setSentinelSensorVisible = useMapLayerVisibilityStore(
+		(state) => state.setSentinelSensorVisible,
+	);
+	const setSentinelOpacity = useMapLayerVisibilityStore(
+		(state) => state.setSentinelOpacity,
+	);
+	const setSelectedSentinelScanId = useMapLayerVisibilityStore(
+		(state) => state.setSelectedSentinelScanId,
+	);
+
+	const visibility = resolveSentinelVisibility(
+		{ sentinel2Override, sentinel1Override },
+		snapshot?.freshestSensor ?? null,
+		constrained,
+	);
+
+	const hasAnyScans =
+		(snapshot?.sensors["sentinel-2"].scans.length ?? 0) > 0 ||
+		(snapshot?.sensors["sentinel-1"].scans.length ?? 0) > 0;
+
+	if (isLoading && !snapshot) {
+		return (
+			<p className="px-2 py-4 text-xs text-muted-foreground">
+				Buscando escaneos satelitales recientes…
+			</p>
+		);
+	}
+
+	if (!hasAnyScans) {
+		return (
+			<div className="px-2 py-3 text-xs leading-relaxed text-muted-foreground">
+				<p className="font-medium text-foreground">
+					{snapshot?.configured
+						? "Sincronizando imágenes satelitales recientes de Copernicus Sentinel…"
+						: "Sin escaneos satelitales disponibles por el momento"}
+				</p>
+				<p className="mt-1">
+					{snapshot?.configured
+						? "En unos segundos aparecerán las capas de agua acumulada de Sentinel-2 y Sentinel-1 alineadas con el río."
+						: "Cuando se sincronice Copernicus Sentinel aparecerán aquí las capas de agua acumulada de Sentinel-2 y Sentinel-1."}
+				</p>
+			</div>
+		);
+	}
+
+	const opacityPct = Math.round(sentinelOpacity * 100);
+	const autoPausedForDataSaver =
+		constrained && sentinel2Override === null && sentinel1Override === null;
+
+	return (
+		<div className="flex flex-col gap-1.5 pb-1">
+			{autoPausedForDataSaver && (
+				<p className="mx-2 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] text-muted-foreground">
+					Ahorro de datos activo: activá manualmente un sensor si querés
+					descargar la capa satelital.
+				</p>
+			)}
+			{SENTINEL_SENSORS.map((sensor) => {
+				const meta = SENTINEL_SENSOR_META[sensor];
+				const scans = snapshot?.sensors[sensor].scans ?? [];
+				const selectedScan = pickSelectedSentinelScan(
+					scans,
+					selectedSentinelScanIds[sensor],
+				);
+				const isVisible = visibility[sensor] && scans.length > 0;
+				const cloudLabel = selectedScan
+					? formatCloudCover(selectedScan.cloudCoverPct)
+					: null;
+				const subtitle = selectedScan
+					? `${formatSentinelShortDate(selectedScan.capturedAt)}${cloudLabel ? ` · ${cloudLabel}` : ""}`
+					: "Sin pasadas recientes";
+				const switchId = `map-layer-${sensor}`;
+
+				return (
+					<div
+						key={sensor}
+						className="flex flex-col gap-1.5 rounded-xl px-2 py-1.5 hover:bg-muted/70"
+					>
+						<div className="flex min-h-10 items-center gap-2.5">
+							<span
+								className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/70"
+								style={{ color: meta.waterColorHex }}
+								aria-hidden="true"
+							>
+								<IconSatelliteAlt className="size-5" aria-hidden="true" />
+							</span>
+							<div className="min-w-0 flex-1">
+								<span
+									id={`${switchId}-label`}
+									className="block text-sm font-medium text-foreground"
+								>
+									{meta.label}
+								</span>
+								<span className="block text-xs text-muted-foreground">
+									{subtitle}
+								</span>
+							</div>
+							<Switch
+								id={switchId}
+								aria-labelledby={`${switchId}-label`}
+								checked={isVisible}
+								disabled={scans.length === 0}
+								onCheckedChange={(checked) =>
+									setSentinelSensorVisible(sensor, checked)
+								}
+							/>
+						</div>
+						{isVisible && scans.length > 1 && (
+							<label className="flex items-center gap-2 pl-10">
+								<span className="shrink-0 text-xs text-muted-foreground">
+									Pasada
+								</span>
+								<select
+									aria-label={`Pasada de ${meta.label}`}
+									value={selectedScan?.id ?? scans[0]?.id ?? ""}
+									onChange={(event) =>
+										setSelectedSentinelScanId(sensor, event.target.value)
+									}
+									className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+								>
+									{scans.map((scan) => {
+										const cc = formatCloudCover(scan.cloudCoverPct);
+										return (
+											<option key={scan.id} value={scan.id}>
+												{formatSentinelShortDate(scan.capturedAt)}
+												{cc ? ` · ${cc}` : ""}
+											</option>
+										);
+									})}
+								</select>
+							</label>
+						)}
+					</div>
+				);
+			})}
+			<label className="mt-1 flex flex-col gap-1.5 px-2 pt-1">
+				<span className="flex items-center justify-between text-xs text-muted-foreground">
+					<span>Opacidad satelital</span>
+					<span className="font-medium text-foreground">{opacityPct}%</span>
+				</span>
+				<input
+					type="range"
+					aria-label="Opacidad satelital"
+					min={Math.round(SENTINEL_MIN_OPACITY * 100)}
+					max={Math.round(SENTINEL_MAX_OPACITY * 100)}
+					step={5}
+					value={opacityPct}
+					onChange={(event) =>
+						setSentinelOpacity(Number(event.target.value) / 100)
+					}
+					className="h-2 w-full cursor-pointer accent-primary"
+				/>
+			</label>
+		</div>
+	);
+}
+
 function LayersIcon() {
 	return <IconLayers className="size-5" aria-hidden="true" />;
 }
@@ -412,7 +604,7 @@ export function MapLayersPanel() {
 						Capas del mapa
 					</PopoverTitle>
 					<Tabs defaultValue="points" className="min-h-0">
-						<TabsList activateOnFocus className="grid w-full grid-cols-2">
+						<TabsList activateOnFocus className="grid w-full grid-cols-3">
 							<TabsTrigger
 								value="points"
 								aria-label={
@@ -445,6 +637,7 @@ export function MapLayersPanel() {
 									/>
 								)}
 							</TabsTrigger>
+							<TabsTrigger value="satellite">Satélite</TabsTrigger>
 						</TabsList>
 						<TabsContent
 							value="points"
@@ -481,6 +674,12 @@ export function MapLayersPanel() {
 									onCheckedChange={toggle.onCheckedChange}
 								/>
 							))}
+						</TabsContent>
+						<TabsContent
+							value="satellite"
+							className="min-h-0 overflow-y-auto overscroll-contain pt-1.5"
+						>
+							<SatelliteLayersSection />
 						</TabsContent>
 					</Tabs>
 					<OfflineMapSection pmtilesUrl={DEFAULT_MAP_CONFIG.pmtilesUrl} />

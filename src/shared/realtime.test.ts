@@ -14,6 +14,7 @@ describe("realtime shared contract", () => {
 			"hydrometry",
 			"weather",
 			"road-closures",
+			"sentinel",
 		]);
 	});
 

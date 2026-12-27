@@ -36,6 +36,8 @@ export {
 export {
 	MAP_LAYER_VISIBILITY_STORAGE_KEY,
 	type MarkerTypeVisibility,
+	resolveSentinelVisibility,
+	type SelectedSentinelScanIds,
 	useMapLayerVisibilityStore,
 } from "@/features/map/layer-visibility.store";
 export {
@@ -53,6 +55,7 @@ export type {
 	CustomMapLayerDefinition,
 	GeoJsonLayerSourceConfig,
 	GeoJsonSourceData,
+	ImageLayerSourceConfig,
 	MapLayerSlot,
 	MapLayerSourceConfig,
 	PmtilesVectorLayerSourceConfig,

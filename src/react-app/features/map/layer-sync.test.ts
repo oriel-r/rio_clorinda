@@ -10,7 +10,11 @@ import type { CustomMapLayerDefinition } from "@/features/map/layers.types";
 function createFakeMapTarget() {
 	const sources = new Map<
 		string,
-		{ spec: unknown; setData?: ReturnType<typeof vi.fn<(data: unknown) => void>> }
+		{
+			spec: unknown;
+			setData?: ReturnType<typeof vi.fn<(data: unknown) => void>>;
+			updateImage?: ReturnType<typeof vi.fn<(opts: unknown) => void>>;
+		}
 	>();
 	const layers = new Map<
 		string,
@@ -31,6 +35,8 @@ function createFakeMapTarget() {
 				spec,
 				setData:
 					spec.type === "geojson" ? vi.fn<(data: unknown) => void>() : undefined,
+				updateImage:
+					spec.type === "image" ? vi.fn<(opts: unknown) => void>() : undefined,
 			});
 		},
 		removeSource: (id) => {
@@ -198,5 +204,77 @@ describe("layer-sync", () => {
 		]);
 
 		expect(Array.from(map.entries())).toEqual([["sub-1", "visible-interactive"]]);
+	});
+
+	it("adds image sources below labels and calls updateImage only when URL changes", () => {
+		const { target, sources, layers } = createFakeMapTarget();
+		const tracked = createTrackedCustomLayerIds();
+		const coords: [
+			[number, number],
+			[number, number],
+			[number, number],
+			[number, number],
+		] = [
+			[-57.86, -25.16],
+			[-57.52, -25.16],
+			[-57.52, -25.4],
+			[-57.86, -25.4],
+		];
+		const baseDef: CustomMapLayerDefinition = {
+			id: "sentinel-2-water",
+			sourceId: "sentinel-2-src",
+			source: {
+				type: "image",
+				url: "/api/sentinel/scans/s2-1/image",
+				coordinates: coords,
+			},
+			slot: "below-labels",
+			order: 1,
+			opacity: 0.7,
+			layers: [
+				{
+					id: "sentinel-2-raster",
+					type: "raster",
+					source: "sentinel-2-src",
+					paint: { "raster-opacity": 1 },
+				},
+			],
+		};
+
+		syncCustomLayersToMap(target, [baseDef], tracked);
+		expect(layers.get("sentinel-2-raster")?.beforeId).toBe("places_label");
+		expect(layers.get("sentinel-2-raster")?.paint["raster-opacity"]).toBeCloseTo(0.7);
+		const updateImage = sources.get("sentinel-2-src")?.updateImage;
+		expect(updateImage).not.toHaveBeenCalled();
+
+		// Opacity-only change should not reload the image.
+		syncCustomLayersToMap(target, [{ ...baseDef, opacity: 0.4 }], tracked);
+		expect(updateImage).not.toHaveBeenCalled();
+		expect(layers.get("sentinel-2-raster")?.paint["raster-opacity"]).toBeCloseTo(0.4);
+
+		// URL change triggers updateImage once.
+		syncCustomLayersToMap(
+			target,
+			[
+				{
+					...baseDef,
+					source: {
+						type: "image",
+						url: "/api/sentinel/scans/s2-2/image",
+						coordinates: coords,
+					},
+				},
+			],
+			tracked,
+		);
+		expect(updateImage).toHaveBeenCalledTimes(1);
+		expect(updateImage).toHaveBeenCalledWith({
+			url: "/api/sentinel/scans/s2-2/image",
+			coordinates: coords,
+		});
+
+		// Removing clears tracked URL.
+		syncCustomLayersToMap(target, [], tracked);
+		expect(tracked.imageSourceUrls.has("sentinel-2-src")).toBe(false);
 	});
 });

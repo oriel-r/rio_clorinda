@@ -124,4 +124,5 @@ export * from "./markers";
 export * from "./media";
 export * from "./notifications";
 export * from "./pumping-stations";
+export * from "./sentinel";
 export * from "./weather";

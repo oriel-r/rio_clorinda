@@ -37,6 +37,8 @@ const MAP_ASSET_CACHE = "rio-clorinda-map-assets";
 const MEDIA_CACHE = "rio-clorinda-marker-images";
 const HYDROMETRY_CACHE = "rio-clorinda-hydrometry-snapshot";
 const WEATHER_CACHE = "rio-clorinda-weather-snapshot";
+const SENTINEL_CACHE = "rio-clorinda-sentinel-snapshot";
+const SENTINEL_IMAGE_CACHE = "rio-clorinda-sentinel-images";
 const API_READ_CACHE = "rio-clorinda-api-read";
 const LEGACY_CACHES = [
 	"rio-clorinda-map-chunk",
@@ -196,6 +198,50 @@ registerRoute(
 			new ExpirationPlugin({
 				maxEntries: 2,
 				maxAgeSeconds: 15 * 60,
+			}),
+		],
+	}),
+	"GET",
+);
+
+registerRoute(
+	({ sameOrigin, url }) =>
+		sameOrigin && url.pathname === "/api/sentinel/snapshot",
+	new NetworkFirst({
+		cacheName: SENTINEL_CACHE,
+		networkTimeoutSeconds: 3,
+		plugins: [
+			new ExpirationPlugin({
+				maxEntries: 2,
+				maxAgeSeconds: 15 * 60,
+			}),
+		],
+	}),
+	"GET",
+);
+
+registerRoute(
+	({ sameOrigin, url }) =>
+		sameOrigin && /^\/api\/sentinel\/scans\/[^/]+\/image$/.test(url.pathname),
+	new CacheFirst({
+		cacheName: SENTINEL_IMAGE_CACHE,
+		plugins: [
+			{
+				cacheWillUpdate: async ({ response }) => {
+					if (response.status !== 200) {
+						return null;
+					}
+					const cacheControl = response.headers.get("cache-control") ?? "";
+					if (/no-store/i.test(cacheControl)) {
+						return null;
+					}
+					const contentType = response.headers.get("content-type") ?? "";
+					return /image\/png/i.test(contentType) ? response : null;
+				},
+			},
+			new ExpirationPlugin({
+				maxEntries: 24,
+				maxAgeSeconds: 60 * 60 * 24 * 30,
 			}),
 		],
 	}),

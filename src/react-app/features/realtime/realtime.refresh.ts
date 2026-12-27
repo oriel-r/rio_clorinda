@@ -4,9 +4,11 @@ import { HYDROMETRY_SNAPSHOT_QUERY_KEY } from "@/features/hydrometry/use-hydrome
 import { MARKERS_QUERY_KEY } from "@/features/markers/use-markers";
 import { PUMPING_STATIONS_QUERY_KEY } from "@/features/pumping-stations/use-pumping-stations";
 import { ROAD_CLOSURES_QUERY_KEY } from "@/features/road-closures/use-road-closures";
+import { SENTINEL_SNAPSHOT_QUERY_KEY } from "@/features/sentinel/use-sentinel-snapshot";
 import { WEATHER_SNAPSHOT_QUERY_KEY } from "@/features/weather/use-weather-snapshot";
 import {
 	getHydrometrySnapshot,
+	getSentinelSnapshot,
 	getWeatherSnapshot,
 	listMarkers,
 	listPumpingStationHistory,
@@ -22,6 +24,7 @@ export const REALTIME_RESOURCES = [
 	"hydrometry",
 	"weather",
 	"road-closures",
+	"sentinel",
 ] as const satisfies readonly RealtimeResource[];
 
 const READ_OPTIONS = { bypassServiceWorkerCache: true } as const;
@@ -110,6 +113,13 @@ export async function refreshRealtimeResource(
 				queryClient,
 				ROAD_CLOSURES_QUERY_KEY,
 				(signal) => listRoadClosures(signal, READ_OPTIONS),
+			);
+			return;
+		case "sentinel":
+			await refreshActiveQuery(
+				queryClient,
+				SENTINEL_SNAPSHOT_QUERY_KEY,
+				(signal) => getSentinelSnapshot(signal, READ_OPTIONS),
 			);
 	}
 }

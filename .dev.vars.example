@@ -29,3 +29,10 @@
 # Optional: Google Cloud Vision API key used by SafeSearch image moderation.
 # Without it, photo reports are approved inline and never quarantined.
 # GOOGLE_VISION_API_KEY="change-me"
+#
+# Optional: Copernicus Data Space Ecosystem (CDSE) OAuth client credentials
+# for Sentinel-2 (optical) and Sentinel-1 (SAR radar) water-accumulation layers.
+# Without them, the Worker automatically uses Microsoft Planetary Computer's
+# public STAC + TiTiler endpoints to fetch real Sentinel-1/2 imagery with no auth.
+# CDSE_CLIENT_ID="change-me"
+# CDSE_CLIENT_SECRET="change-me"

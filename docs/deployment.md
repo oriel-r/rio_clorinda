@@ -61,9 +61,10 @@ el repo.
 
 | Secret | Uso |
 | --- | --- |
-| `OPERATOR_TOKEN` | Habilita `PUT /api/settings/:key`; sin él responde `503` |
+| `OPERATOR_TOKEN` | Habilita `PUT /api/settings/:key` y `POST /api/sentinel/sync`; sin él responden `503` |
 | `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | Subidas firmadas a R2; sin ellas el presignado responde `503` |
 | `GOOGLE_VISION_API_KEY` | Moderación de fotos con SafeSearch; sin ella se publican sin moderar |
+| `CDSE_CLIENT_ID` / `CDSE_CLIENT_SECRET` | Credenciales OAuth opcionales de Copernicus CDSE para Sentinel-1 y Sentinel-2; si no se definen, se usa Microsoft Planetary Computer (sin credenciales) para obtener imágenes reales de Copernicus Sentinel |
 
 `R2_ACCOUNT_ID` se carga automáticamente desde `CLOUDFLARE_ACCOUNT_ID`; no lo
 dupliques.

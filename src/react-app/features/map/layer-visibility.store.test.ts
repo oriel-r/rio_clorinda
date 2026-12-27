@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	MAP_LAYER_VISIBILITY_STORAGE_KEY,
+	resolveSentinelVisibility,
 	useMapLayerVisibilityStore,
 } from "./layer-visibility.store";
 
@@ -174,5 +175,41 @@ describe("useMapLayerVisibilityStore", () => {
 		expect(persisted.evacuationCenters).toBe(true);
 		expect(persisted.roadClosures).toBe(true);
 		expect(persisted.markerTypes["poste-caido"]).toBe(true);
+	});
+
+	it("resolves automatic freshest Sentinel sensor, respects constrained connections, and persists overrides", () => {
+		expect(
+			resolveSentinelVisibility(
+				{ sentinel2Override: null, sentinel1Override: null },
+				"sentinel-1",
+				false,
+			),
+		).toEqual({ "sentinel-2": false, "sentinel-1": true });
+
+		expect(
+			resolveSentinelVisibility(
+				{ sentinel2Override: null, sentinel1Override: null },
+				"sentinel-2",
+				true,
+			),
+		).toEqual({ "sentinel-2": false, "sentinel-1": false });
+
+		expect(
+			resolveSentinelVisibility(
+				{ sentinel2Override: true, sentinel1Override: false },
+				"sentinel-1",
+				true,
+			),
+		).toEqual({ "sentinel-2": true, "sentinel-1": false });
+
+		const store = useMapLayerVisibilityStore.getState();
+		store.setSentinelSensorVisible("sentinel-2", true);
+		store.setSentinelOpacity(0.5);
+		store.setSelectedSentinelScanId("sentinel-2", "s2-1");
+
+		const updated = useMapLayerVisibilityStore.getState();
+		expect(updated.sentinel2Override).toBe(true);
+		expect(updated.sentinelOpacity).toBe(0.5);
+		expect(updated.selectedSentinelScanIds["sentinel-2"]).toBe("s2-1");
 	});
 });

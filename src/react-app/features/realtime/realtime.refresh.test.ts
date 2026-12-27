@@ -8,9 +8,11 @@ import { HYDROMETRY_SNAPSHOT_QUERY_KEY } from "@/features/hydrometry/use-hydrome
 import { MARKERS_QUERY_KEY } from "@/features/markers/use-markers";
 import { PUMPING_STATIONS_QUERY_KEY } from "@/features/pumping-stations/use-pumping-stations";
 import { ROAD_CLOSURES_QUERY_KEY } from "@/features/road-closures/use-road-closures";
+import { SENTINEL_SNAPSHOT_QUERY_KEY } from "@/features/sentinel/use-sentinel-snapshot";
 import { WEATHER_SNAPSHOT_QUERY_KEY } from "@/features/weather/use-weather-snapshot";
 import {
 	getHydrometrySnapshot,
+	getSentinelSnapshot,
 	getWeatherSnapshot,
 	listMarkers,
 	listPumpingStationHistory,
@@ -31,6 +33,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 		listPumpingStationHistory: vi.fn(),
 		getHydrometrySnapshot: vi.fn(),
 		getWeatherSnapshot: vi.fn(),
+		getSentinelSnapshot: vi.fn(),
 		listRoadClosures: vi.fn(),
 	};
 });
@@ -258,6 +261,32 @@ describe("realtime refresh scheduler", () => {
 			activate(queryClient, ROAD_CLOSURES_QUERY_KEY, {
 				roadClosures: [],
 			}),
+			activate(queryClient, SENTINEL_SNAPSHOT_QUERY_KEY, {
+				generatedAt: "2026-12-16T12:00:00.000Z",
+				configured: false,
+				demoMode: false,
+				retentionDays: 60,
+				maxCloudCoverPct: 35,
+				freshestSensor: null,
+				sensors: {
+					"sentinel-2": {
+						sensor: "sentinel-2",
+						syncStatus: "unconfigured",
+						lastAttemptAt: null,
+						lastSuccessAt: null,
+						latestScanId: null,
+						scans: [],
+					},
+					"sentinel-1": {
+						sensor: "sentinel-1",
+						syncStatus: "unconfigured",
+						lastAttemptAt: null,
+						lastSuccessAt: null,
+						latestScanId: null,
+						scans: [],
+					},
+				},
+			}),
 		];
 		vi.mocked(listMarkers).mockResolvedValue({
 			markers: [],
@@ -279,6 +308,32 @@ describe("realtime refresh scheduler", () => {
 			cities: [],
 		});
 		vi.mocked(listRoadClosures).mockResolvedValue({ roadClosures: [] });
+		vi.mocked(getSentinelSnapshot).mockResolvedValue({
+			generatedAt: "2026-12-16T12:00:00.000Z",
+			configured: false,
+			demoMode: false,
+			retentionDays: 60,
+			maxCloudCoverPct: 35,
+			freshestSensor: null,
+			sensors: {
+				"sentinel-2": {
+					sensor: "sentinel-2",
+					syncStatus: "unconfigured",
+					lastAttemptAt: null,
+					lastSuccessAt: null,
+					latestScanId: null,
+					scans: [],
+				},
+				"sentinel-1": {
+					sensor: "sentinel-1",
+					syncStatus: "unconfigured",
+					lastAttemptAt: null,
+					lastSuccessAt: null,
+					latestScanId: null,
+					scans: [],
+				},
+			},
+		});
 
 		const scheduler = createRealtimeRefreshScheduler(queryClient, {
 			shouldRefresh: () => true,
@@ -304,6 +359,7 @@ describe("realtime refresh scheduler", () => {
 		expect(getHydrometrySnapshot).toHaveBeenCalledTimes(1);
 		expect(getWeatherSnapshot).toHaveBeenCalledTimes(1);
 		expect(listRoadClosures).toHaveBeenCalledTimes(1);
+		expect(getSentinelSnapshot).toHaveBeenCalledTimes(1);
 
 		for (const unsubscribe of unsubscribes) {
 			unsubscribe();

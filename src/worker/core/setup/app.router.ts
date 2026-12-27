@@ -7,6 +7,7 @@ import { notificationsRouter } from "../../modules/notifications/notifications.r
 import { pumpingStationsRouter } from "../../modules/pumping-stations/pumping-stations.routes";
 import { realtimeRouter } from "../../modules/realtime/realtime.routes";
 import { roadClosuresRouter } from "../../modules/road-closures/road-closures.routes";
+import { sentinelRouter } from "../../modules/sentinel/sentinel.routes";
 import { systemRouter } from "../../modules/system/system.routes";
 import { weatherRouter } from "../../modules/weather/weather.routes";
 import type { AppEnv } from "../types/env";
@@ -16,6 +17,7 @@ export function registerRoutes(app: Hono<AppEnv>) {
 		.route("/api", systemRouter)
 		.route("/api", hydrometryRouter)
 		.route("/api", weatherRouter)
+		.route("/api", sentinelRouter)
 		.route("/api", markersRouter)
 		.route("/api", pumpingStationsRouter)
 		.route("/api", evacuationCentersRouter)

@@ -24,6 +24,9 @@ describe("MapInfoPopover", () => {
 		expect(
 			screen.getByRole("link", { name: "OpenStreetMap" }),
 		).toHaveAttribute("href", "https://openstreetmap.org/copyright");
+		expect(
+			screen.getByRole("link", { name: "Copernicus Sentinel data" }),
+		).toHaveAttribute("href", "https://dataspace.copernicus.eu");
 
 		expect(
 			screen.getByText("Datos comunitarios y no oficiales"),
