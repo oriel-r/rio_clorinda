@@ -10,6 +10,7 @@ import app from "../../index";
 const BASE = "http://example.com/api/road-closures";
 const SEEDED_ID = "san-ignacio-de-loyola";
 const SEEDED_FERRY_ID = "balsa-puerto-pilcomayo";
+const SEEDED_PASARELA_ID = "pasarela-de-la-fraternidad";
 const AUTH_HEADERS = {
 	Authorization: "Bearer test-operator-token",
 	"Content-Type": "application/json",
@@ -24,16 +25,25 @@ async function list() {
 describe("road closures API", () => {
 	afterEach(async () => {
 		await env.DB.prepare(
-			"DELETE FROM road_closures WHERE id NOT IN (?, ?)",
+			"DELETE FROM road_closures WHERE id NOT IN (?, ?, ?)",
 		)
-			.bind(SEEDED_ID, SEEDED_FERRY_ID)
+			.bind(SEEDED_ID, SEEDED_FERRY_ID, SEEDED_PASARELA_ID)
 			.run();
 	});
 
 	it("returns the seeded closures ordered by start date", async () => {
 		const closures = await list();
-		expect(closures).toHaveLength(2);
+		expect(closures).toHaveLength(3);
 		expect(closures[0]).toMatchObject({
+			id: SEEDED_PASARELA_ID,
+			title: "Pasarela de la Fraternidad",
+			description: "Circulación cortada en la pasarela internacional.",
+			lng: -57.7089926,
+			lat: -25.286503,
+			startsAt: null,
+			endsAt: null,
+		});
+		expect(closures[1]).toMatchObject({
 			id: SEEDED_FERRY_ID,
 			title: "Balsa Puerto Pilcomayo – Itá Enramada",
 			description: "Servicio de balsa sin brindar servicio.",
@@ -42,7 +52,7 @@ describe("road closures API", () => {
 			startsAt: "2026-12-11T03:00:00.000Z",
 			endsAt: null,
 		});
-		expect(closures[1]).toMatchObject({
+		expect(closures[2]).toMatchObject({
 			id: SEEDED_ID,
 			title: "Paso Internacional San Ignacio de Loyola",
 			description: "Circulación cortada en el paso internacional.",
