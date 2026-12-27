@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import IconAdd from "~icons/material-symbols/add-rounded";
+import IconEmergency from "~icons/material-symbols/e911-emergency-rounded";
 import IconBolt from "~icons/material-symbols/electric-bolt-rounded";
 import IconFireDepartment from "~icons/material-symbols/local-fire-department-rounded";
 import IconLocalPolice from "~icons/material-symbols/local-police-rounded";
@@ -7,12 +8,16 @@ import IconMedicalServices from "~icons/material-symbols/medical-services-rounde
 import IconPhoneInTalk from "~icons/material-symbols/phone-in-talk-rounded";
 import IconRemove from "~icons/material-symbols/remove-rounded";
 import IconShield from "~icons/material-symbols/shield-rounded";
+import IconWhatsApp from "~icons/simple-icons/whatsapp";
 import { cn } from "@/lib/utils";
+
+export type EmergencyContactChannel = "phone" | "whatsapp";
 
 export interface EmergencyPhoneNumber {
 	display: string;
 	href: string;
 	detail?: string;
+	channel?: EmergencyContactChannel;
 }
 
 export interface EmergencyContact {
@@ -23,6 +28,18 @@ export interface EmergencyContact {
 }
 
 const EMERGENCY_CONTACTS: readonly EmergencyContact[] = [
+	{
+		id: "comando-emergencia",
+		label: "Comando de Emergencia",
+		icon: IconEmergency,
+		numbers: [
+			{
+				display: "3718 688777",
+				href: "https://wa.me/5493718688777",
+				channel: "whatsapp",
+			},
+		],
+	},
 	{
 		id: "defensa-civil",
 		label: "Defensa Civil",
@@ -90,11 +107,33 @@ const EMERGENCY_CONTACTS: readonly EmergencyContact[] = [
 const CALL_BUTTON_CLASS =
 	"inline-flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2";
 
+function isWhatsAppNumber(number: EmergencyPhoneNumber): boolean {
+	return number.channel === "whatsapp";
+}
+
+function getContactActionLabel(
+	contactLabel: string,
+	number: EmergencyPhoneNumber,
+): string {
+	return isWhatsAppNumber(number)
+		? `Escribir por WhatsApp a ${contactLabel} al ${number.display}`
+		: `Llamar a ${contactLabel} al ${number.display}`;
+}
+
+function getExternalLinkProps(number: EmergencyPhoneNumber) {
+	return isWhatsAppNumber(number)
+		? ({ target: "_blank", rel: "noreferrer noopener" } as const)
+		: undefined;
+}
+
 function EmergencyContactCard({ contact }: { contact: EmergencyContact }) {
 	const [isExpanded, setIsExpanded] = useState(false);
 	const numbersPanelId = useId();
 	const Icon = contact.icon;
 	const primaryNumber = contact.numbers[0];
+	const primaryIsWhatsApp = isWhatsAppNumber(primaryNumber);
+	const PrimaryActionIcon = primaryIsWhatsApp ? IconWhatsApp : IconPhoneInTalk;
+	const numberWord = contact.numbers.length === 1 ? "número" : "números";
 
 	return (
 		<li
@@ -108,8 +147,8 @@ function EmergencyContactCard({ contact }: { contact: EmergencyContact }) {
 					aria-controls={isExpanded ? numbersPanelId : undefined}
 					aria-label={
 						isExpanded
-							? `Ocultar números de ${contact.label}`
-							: `Ver números de ${contact.label}`
+							? `Ocultar ${numberWord} de ${contact.label}`
+							: `Ver ${numberWord} de ${contact.label}`
 					}
 					onClick={() => setIsExpanded((expanded) => !expanded)}
 					className="flex min-h-11 min-w-0 flex-1 touch-manipulation items-center gap-2 rounded-xl text-left transition-colors hover:bg-background/50 active:bg-background/70 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
@@ -130,43 +169,48 @@ function EmergencyContactCard({ contact }: { contact: EmergencyContact }) {
 				</button>
 				<a
 					href={primaryNumber.href}
-					aria-label={`Llamar a ${contact.label} al ${primaryNumber.display}`}
+					{...getExternalLinkProps(primaryNumber)}
+					aria-label={getContactActionLabel(contact.label, primaryNumber)}
 					className={cn(
 						CALL_BUTTON_CLASS,
 						"bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80",
 					)}
 				>
-					<IconPhoneInTalk className="size-5" aria-hidden="true" />
+					<PrimaryActionIcon className="size-5" aria-hidden="true" />
 				</a>
 			</div>
 			{isExpanded && (
 				<div id={numbersPanelId} className="mt-1.5 space-y-1">
-					{contact.numbers.map((number, index) => (
-						<a
-							key={number.href}
-							href={number.href}
-							aria-label={`Llamar a ${contact.label} al ${number.display}`}
-							className={cn(
-								"flex min-h-11 touch-manipulation items-center justify-between gap-2 rounded-xl px-3 transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
-								index === 0
-									? "bg-background/70 text-base font-bold text-foreground hover:bg-background active:bg-background"
-									: "text-sm font-medium text-muted-foreground hover:bg-background/50 hover:text-foreground active:bg-background/60",
-							)}
-						>
-							<span className="min-w-0">
-								{number.detail && (
-									<span className="block truncate text-xs font-normal">
-										{number.detail}
-									</span>
+					{contact.numbers.map((number, index) => {
+						const numberIsWhatsApp = isWhatsAppNumber(number);
+						const ActionIcon = numberIsWhatsApp
+							? IconWhatsApp
+							: IconPhoneInTalk;
+						return (
+							<a
+								key={number.href}
+								href={number.href}
+								{...getExternalLinkProps(number)}
+								aria-label={getContactActionLabel(contact.label, number)}
+								className={cn(
+									"flex min-h-11 touch-manipulation items-center justify-between gap-2 rounded-xl px-3 transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
+									index === 0
+										? "bg-background/70 text-base font-bold text-foreground hover:bg-background active:bg-background"
+										: "text-sm font-medium text-muted-foreground hover:bg-background/50 hover:text-foreground active:bg-background/60",
 								)}
-								<span className="tabular-nums">{number.display}</span>
-							</span>
-							<IconPhoneInTalk
-								className="size-5 shrink-0"
-								aria-hidden="true"
-							/>
-						</a>
-					))}
+							>
+								<span className="min-w-0">
+									{number.detail && (
+										<span className="block truncate text-xs font-normal">
+											{number.detail}
+										</span>
+									)}
+									<span className="tabular-nums">{number.display}</span>
+								</span>
+								<ActionIcon className="size-5 shrink-0" aria-hidden="true" />
+							</a>
+						);
+					})}
 				</div>
 			)}
 		</li>
