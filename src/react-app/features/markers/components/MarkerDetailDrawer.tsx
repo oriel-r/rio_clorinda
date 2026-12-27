@@ -11,6 +11,7 @@ import IconWhatsApp from "~icons/simple-icons/whatsapp";
 import { Button } from "@/components/ui/button";
 import {
 	Drawer,
+	DrawerClose,
 	DrawerContent,
 	DrawerDescription,
 	DrawerHeader,
@@ -246,6 +247,26 @@ export function MarkerDetailDrawer({
 		setActiveIndex(index);
 	};
 
+	const closeButton = (
+		<DrawerClose
+			render={
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon"
+					aria-label="Cerrar detalle del punto"
+					className={cn(
+						"size-10 shrink-0 touch-manipulation rounded-xl",
+						imageCount > 0 &&
+							"absolute top-2 right-2 z-10 rounded-full bg-background/90 shadow-sm backdrop-blur-sm",
+					)}
+				/>
+			}
+		>
+			<IconClose className="size-5" aria-hidden="true" />
+		</DrawerClose>
+	);
+
 	const trashButton = marker && meta && canDelete && (
 		<Button
 			type="button"
@@ -258,7 +279,7 @@ export function MarkerDetailDrawer({
 			className={cn(
 				"min-h-11 min-w-11 touch-manipulation rounded-full text-destructive hover:bg-destructive/10 hover:text-destructive",
 				imageCount > 0 &&
-					"absolute top-2 right-2 z-10 bg-background/90 shadow-sm backdrop-blur-sm",
+					"absolute top-2 right-14 z-10 bg-background/90 shadow-sm backdrop-blur-sm",
 			)}
 		>
 			<IconDelete className="size-5" aria-hidden="true" />
@@ -278,7 +299,12 @@ export function MarkerDetailDrawer({
 			modal={true}
 		>
 			<DrawerContent
-				className={cn("flex flex-col gap-0", compact ? "max-w-none" : "sm:max-w-md")}
+				className={cn(
+					"flex flex-col gap-0",
+					compact
+						? "max-w-none"
+						: "bg-background/95 shadow-[-4px_0_24px_rgba(0,0,0,0.08)] backdrop-blur-md sm:max-w-md",
+				)}
 			>
 				{marker && meta && Icon && (
 					<>
@@ -291,6 +317,7 @@ export function MarkerDetailDrawer({
 						{imageCount > 0 ? (
 							<div className="relative shrink-0">
 								{trashButton}
+								{closeButton}
 								<ul
 									data-testid="marker-images"
 									aria-label="Fotos del marcador"
@@ -381,7 +408,12 @@ export function MarkerDetailDrawer({
 										Solucionado
 									</span>
 								)}
-								{imageCount === 0 && trashButton}
+								{imageCount === 0 && (
+									<div className="ml-auto flex shrink-0 items-center gap-1">
+										{trashButton}
+										{closeButton}
+									</div>
+								)}
 							</div>
 							{donationCategories.length > 0 && (
 								<div

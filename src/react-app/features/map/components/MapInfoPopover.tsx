@@ -33,6 +33,100 @@ const CONTACT_LINKS = [
 	},
 ] as const;
 
+export interface MapInfoContentProps {
+	variant?: "popover" | "drawer";
+}
+
+export function MapInfoContent({ variant = "popover" }: MapInfoContentProps) {
+	const isDrawer = variant === "drawer";
+
+	return (
+		<div className={cn("flex flex-col", isDrawer ? "gap-4" : "gap-3 p-3.5")}>
+			{!isDrawer && (
+				<PopoverTitle className="text-sm font-semibold text-foreground">
+					Información
+				</PopoverTitle>
+			)}
+
+			<div
+				className={cn(
+					"text-xs leading-relaxed text-muted-foreground",
+					isDrawer && "rounded-2xl bg-surface-tint px-3.5 py-3",
+				)}
+			>
+				{isDrawer && (
+					<p className="mb-1.5 text-sm font-semibold text-foreground">
+						Fuentes y atribución
+					</p>
+				)}
+				<p>
+					Mapa:{" "}
+					<a
+						href="https://protomaps.com"
+						target="_blank"
+						rel="noreferrer noopener"
+						className="font-medium text-foreground underline-offset-2 hover:underline"
+					>
+						Protomaps
+					</a>{" "}
+					· ©{" "}
+					<a
+						href="https://openstreetmap.org/copyright"
+						target="_blank"
+						rel="noreferrer noopener"
+						className="font-medium text-foreground underline-offset-2 hover:underline"
+					>
+						OpenStreetMap
+					</a>
+				</p>
+			</div>
+
+			<div
+				className={cn(
+					"rounded-xl bg-surface-tint text-xs leading-snug text-muted-foreground",
+					isDrawer ? "rounded-2xl px-3.5 py-3" : "px-3 py-2",
+				)}
+			>
+				<p className={cn("font-medium text-foreground", isDrawer && "text-sm font-semibold")}>
+					Datos comunitarios y no oficiales
+				</p>
+				<p className={cn(isDrawer ? "mt-1" : "mt-0.5")}>
+					No es una fuente oficial; usala como referencia complementaria.
+				</p>
+			</div>
+
+			<div
+				className={cn(
+					"flex flex-wrap items-center justify-between gap-2",
+					isDrawer && "rounded-2xl bg-surface-tint px-3.5 py-2.5",
+				)}
+			>
+				<p className={cn("text-muted-foreground", isDrawer ? "text-sm font-medium text-foreground" : "text-xs")}>
+					Hecho por Oriel
+				</p>
+				<div className="flex items-center gap-1">
+					{CONTACT_LINKS.map((contact) => {
+						const Icon = contact.icon;
+						return (
+							<a
+								key={contact.id}
+								href={contact.href}
+								target="_blank"
+								rel="noreferrer noopener"
+								aria-label={contact.label}
+								title={contact.label}
+								className="inline-flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted/80"
+							>
+								<Icon className="size-5" aria-hidden="true" />
+							</a>
+						);
+					})}
+				</div>
+			</div>
+		</div>
+	);
+}
+
 export function MapInfoPopover() {
 	const isCompact = useIsCompactViewport();
 
@@ -65,63 +159,7 @@ export function MapInfoPopover() {
 					sideOffset={8}
 					className="w-auto max-w-[min(18rem,calc(100vw-1.5rem))]"
 				>
-					<div className="flex flex-col gap-3 p-3.5">
-						<PopoverTitle className="text-sm font-semibold text-foreground">
-							Información
-						</PopoverTitle>
-
-						<p className="text-xs leading-relaxed text-muted-foreground">
-							Mapa:{" "}
-							<a
-								href="https://protomaps.com"
-								target="_blank"
-								rel="noreferrer noopener"
-								className="font-medium text-foreground underline-offset-2 hover:underline"
-							>
-								Protomaps
-							</a>{" "}
-							· ©{" "}
-							<a
-								href="https://openstreetmap.org/copyright"
-								target="_blank"
-								rel="noreferrer noopener"
-								className="font-medium text-foreground underline-offset-2 hover:underline"
-							>
-								OpenStreetMap
-							</a>
-						</p>
-
-						<div className="rounded-xl bg-surface-tint px-3 py-2 text-xs leading-snug text-muted-foreground">
-							<p className="font-medium text-foreground">
-								Datos comunitarios y no oficiales
-							</p>
-							<p className="mt-0.5">
-								No es una fuente oficial; usala como referencia complementaria.
-							</p>
-						</div>
-
-						<div className="flex flex-wrap items-center justify-between gap-2">
-							<p className="text-xs text-muted-foreground">Hecho por Oriel</p>
-							<div className="flex items-center gap-1">
-								{CONTACT_LINKS.map((contact) => {
-									const Icon = contact.icon;
-									return (
-										<a
-											key={contact.id}
-											href={contact.href}
-											target="_blank"
-											rel="noreferrer noopener"
-											aria-label={contact.label}
-											title={contact.label}
-											className="inline-flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 active:bg-muted/80"
-										>
-											<Icon className="size-5" aria-hidden="true" />
-										</a>
-									);
-								})}
-							</div>
-						</div>
-					</div>
+					<MapInfoContent variant="popover" />
 				</PopoverContent>
 			</Popover>
 		</div>

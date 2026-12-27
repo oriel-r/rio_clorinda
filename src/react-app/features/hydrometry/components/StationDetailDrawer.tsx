@@ -163,16 +163,19 @@ export function StationDetailDrawer({
 			<DrawerContent
 				className={cn(
 					"flex flex-col gap-0",
-					compact ? "max-w-none" : "sm:max-w-md",
+					compact
+						? "max-w-none"
+						: "bg-background/95 shadow-[-4px_0_24px_rgba(0,0,0,0.08)] backdrop-blur-md sm:max-w-md",
 				)}
 			>
 				{station && (
 					<>
 						<DrawerHeader
 							className={cn(
-								"flex shrink-0 flex-row items-start justify-between gap-3 px-4 pt-4 pb-2 text-left",
-								!compact &&
-									"pt-[max(1rem,env(safe-area-inset-top,0px))]",
+								"flex shrink-0 flex-row items-start justify-between gap-3 px-4 text-left",
+								compact
+									? "pt-4 pb-2"
+									: "border-b border-border/60 pt-[max(0.875rem,env(safe-area-inset-top,0px))] pb-3",
 							)}
 						>
 							<div className="min-w-0 flex-1 space-y-1 text-left">

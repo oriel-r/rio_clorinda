@@ -22,6 +22,7 @@ import {
 	useMapStore,
 } from "@/features/map";
 import { createAppQueryClient } from "@/lib/query-client";
+import { useDesktopSidebarStore } from "@/stores/desktop-sidebar.store";
 import { useThemeStore } from "@/stores/theme.store";
 import {
 	type HydrometrySnapshotResponse,
@@ -495,6 +496,7 @@ describe("HydrometryMapOverlay & App integration", () => {
 
 	beforeEach(() => {
 		useMarkerPlacementStore.setState({ isPlacing: false });
+		useDesktopSidebarStore.getState().reset();
 		mapRegistry.lastInstance = null;
 		mapRegistry.bounds = [-57.86, -25.4, -57.52, -25.16];
 		mapRegistry.zoom = 11.5;
@@ -959,32 +961,36 @@ describe("HydrometryMapOverlay & App integration", () => {
 			}),
 		);
 
-		// Collapse toggle collapses and expands the levels panel
-		const toggleButton = within(aside).getByRole("button", {
-			name: "Contraer panel de niveles",
+		// Close button collapses the levels drawer
+		const closeButton = within(aside).getByRole("button", {
+			name: "Cerrar niveles",
 		});
-		expect(toggleButton).toHaveAttribute("aria-expanded", "true");
-		await user.click(toggleButton);
-		expect(toggleButton).toHaveAttribute("aria-expanded", "false");
+		await user.click(closeButton);
 		expect(
-			within(aside).queryByTestId("upstream-card-ina-mision-la-paz"),
+			screen.queryByTestId("desktop-sidebar-drawer"),
 		).not.toBeInTheDocument();
+		expect(
+			within(screen.getByTestId("desktop-sidebar-rail")).getByRole("button", {
+				name: "Niveles",
+			}),
+		).toHaveAttribute("aria-expanded", "false");
 	});
 
-	it("shows a persistent Puerto Pilcomayo widget and hides hero on Pilcomayo tab", async () => {
+	it("shows Puerto Pilcomayo widget when desktop levels drawer is closed and hides hero on Pilcomayo tab", async () => {
 		const user = userEvent.setup();
 		renderWithMapConfig(null);
 
 		const aside = await screen.findByRole("complementary", {
 			name: "Niveles del río",
 		});
-		const widget = await screen.findByTestId("pilcomayo-level-widget");
-		expect(widget).toHaveTextContent("Río Paraguay");
-		expect(widget).toHaveTextContent("Puerto Pilcomayo · PNA");
-		expect(widget).toHaveTextContent("3.40 m");
+		expect(
+			screen.queryByTestId("pilcomayo-level-widget"),
+		).not.toBeInTheDocument();
 
 		expect(
-			within(aside).getByTestId("hero-level-card-ina-puerto-pilcomayo-pna"),
+			await within(aside).findByTestId(
+				"hero-level-card-ina-puerto-pilcomayo-pna",
+			),
 		).toBeInTheDocument();
 
 		await user.click(within(aside).getByRole("tab", { name: "Río Pilcomayo" }));
@@ -995,7 +1001,18 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(
 			within(aside).queryByTestId("reference-comparator"),
 		).not.toBeInTheDocument();
-		expect(screen.getByTestId("pilcomayo-level-widget")).toBeInTheDocument();
+
+		await user.click(screen.getByTestId("desktop-sidebar-collapse-handle"));
+		const widget = await screen.findByTestId("pilcomayo-level-widget");
+		expect(widget).toHaveTextContent("Río Paraguay");
+		expect(widget).toHaveTextContent("Puerto Pilcomayo · PNA");
+		expect(widget).toHaveTextContent("3.40 m");
+
+		await user.click(
+			within(screen.getByTestId("desktop-sidebar-rail")).getByRole("button", {
+				name: "Clima",
+			}),
+		);
 		expect(screen.getByTestId("pilcomayo-level-widget")).toHaveTextContent(
 			"3.40 m",
 		);
@@ -1113,22 +1130,22 @@ describe("HydrometryMapOverlay & App integration", () => {
 		).toBeGreaterThan(0);
 	});
 
-	it("keeps edge indicators clear of measured RiverLevelsPanel HUD bounds and bounds horizontal indicator widths", async () => {
+	it("keeps edge indicators clear of measured desktop sidebar HUD bounds and bounds horizontal indicator widths", async () => {
 		mapRegistry.zoom = 13.5;
 		mapRegistry.bounds = [-57.75, -25.31, -57.68, -25.26];
 
 		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
 			function (this: HTMLElement) {
-				if (this.tagName === "ASIDE") {
+				if (this.dataset.testid === "desktop-sidebar-container") {
 					return {
-						width: 320,
-						height: 356,
-						top: 12,
-						left: 12,
-						right: 332,
-						bottom: 368,
-						x: 12,
-						y: 12,
+						width: 440,
+						height: 768,
+						top: 0,
+						left: 0,
+						right: 440,
+						bottom: 768,
+						x: 0,
+						y: 0,
 						toJSON: () => ({}),
 					};
 				}
@@ -1167,8 +1184,8 @@ describe("HydrometryMapOverlay & App integration", () => {
 				expect(x + 72).toBeLessThanOrEqual(944);
 			}
 
-			// Verify none of the edge indicators sit inside measured HUD [12, 332] x [12, 368]
-			const insideHud = x >= 12 && x <= 332 && y >= 12 && y <= 368;
+			// Verify none of the edge indicators sit inside measured sidebar [0, 440] x [0, 768]
+			const insideHud = x >= 0 && x <= 440 && y >= 0 && y <= 768;
 			expect(insideHud).toBe(false);
 		}
 	});
@@ -1871,28 +1888,71 @@ describe("HydrometryMapOverlay & App integration", () => {
 		expect(screen.queryByRole("dialog")).toBeNull();
 	});
 
-	it("toggles desktop accordion between Niveles del río and Meteorología", async () => {
+	it("toggles desktop sidebar rail between Niveles, Clima, Teléfonos útiles, Información, and Ajustes", async () => {
 		const user = userEvent.setup();
 		renderWithMapConfig("https://example.com/clorinda.pmtiles");
 
-		const levelsToggle = await screen.findByRole("button", {
-			name: "Contraer panel de niveles",
+		const rail = await screen.findByTestId("desktop-sidebar-rail");
+		const levelsBtn = within(rail).getByRole("button", { name: "Niveles" });
+		const weatherBtn = within(rail).getByRole("button", { name: "Clima" });
+		const phonesBtn = within(rail).getByRole("button", {
+			name: "Teléfonos útiles",
 		});
-		const weatherToggle = screen.getByRole("button", {
-			name: "Expandir panel de meteorología",
+		const infoBtn = within(rail).getByRole("button", {
+			name: "Información del mapa y contacto",
 		});
-		expect(levelsToggle).toHaveAttribute("aria-expanded", "true");
-		expect(weatherToggle).toHaveAttribute("aria-expanded", "false");
+		const settingsBtn = within(rail).getByRole("button", {
+			name: "Ajustes",
+		});
 
-		await screen.findByTestId("weather-header-summary");
-		await user.click(weatherToggle);
+		expect(levelsBtn).toHaveAttribute("aria-expanded", "true");
+		expect(weatherBtn).toHaveAttribute("aria-expanded", "false");
+		expect(screen.getByTestId("desktop-sidebar-drawer")).toHaveAttribute(
+			"data-section",
+			"levels",
+		);
 
-		expect(
-			screen.getByRole("button", { name: "Expandir panel de niveles" }),
-		).toHaveAttribute("aria-expanded", "false");
-		expect(
-			screen.getByRole("button", { name: "Contraer panel de meteorología" }),
-		).toHaveAttribute("aria-expanded", "true");
+		await user.click(weatherBtn);
+		expect(levelsBtn).toHaveAttribute("aria-expanded", "false");
+		expect(weatherBtn).toHaveAttribute("aria-expanded", "true");
 		expect(screen.getByTestId("weather-panel-clorinda")).toBeVisible();
+
+		await user.click(phonesBtn);
+		expect(phonesBtn).toHaveAttribute("aria-expanded", "true");
+		expect(screen.getByText("Defensa Civil")).toBeVisible();
+
+		await user.click(infoBtn);
+		expect(infoBtn).toHaveAttribute("aria-expanded", "true");
+		expect(
+			screen.getByText("Datos comunitarios y no oficiales"),
+		).toBeVisible();
+
+		await user.click(settingsBtn);
+		expect(settingsBtn).toHaveAttribute("aria-expanded", "true");
+		const settingsDrawer = screen.getByTestId("desktop-sidebar-drawer");
+		expect(settingsDrawer).toHaveAttribute("data-section", "settings");
+		expect(
+			within(settingsDrawer).getByRole("radio", { name: "Sistema" }),
+		).toHaveTextContent("Sistema");
+		expect(
+			within(settingsDrawer).getByRole("radio", { name: "Claro" }),
+		).toHaveTextContent("Claro");
+		expect(
+			within(settingsDrawer).getByRole("radio", { name: "Oscuro" }),
+		).toHaveTextContent("Oscuro");
+		expect(
+			within(settingsDrawer).getByRole("radio", { name: "Normal" }),
+		).toHaveTextContent("Normal");
+		expect(
+			within(settingsDrawer).getByRole("switch", {
+				name: /Notificaciones del río/i,
+			}),
+		).toBeVisible();
+		expect(screen.getByTestId("pilcomayo-level-widget")).toBeVisible();
+
+		await user.click(screen.getByTestId("desktop-sidebar-collapse-handle"));
+		expect(
+			screen.queryByTestId("desktop-sidebar-drawer"),
+		).not.toBeInTheDocument();
 	});
 });

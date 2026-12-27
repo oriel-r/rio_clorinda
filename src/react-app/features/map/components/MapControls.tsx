@@ -42,9 +42,11 @@ export function MapControls({
 				<div className="pointer-events-auto">
 					<MapLayersPanel />
 				</div>
-				<div className="pointer-events-auto">
-					<SettingsPopover />
-				</div>
+				{isCompact && (
+					<div className="pointer-events-auto">
+						<SettingsPopover />
+					</div>
+				)}
 			</div>
 
 			{hasMap && (

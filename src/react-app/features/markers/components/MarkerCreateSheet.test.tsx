@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MarkerCreateSheet, type MarkerCreateSheetProps } from "./MarkerCreateSheet";
+import { useDesktopSidebarStore } from "@/stores/desktop-sidebar.store";
 
 const processImageFileMock = vi.hoisted(() => vi.fn());
 
@@ -547,6 +548,32 @@ describe("MarkerCreateSheet", () => {
 
 		rerender(<MarkerCreateSheet {...props} draft={DRAFT_WITH_POSITION} />);
 		expect(screen.getByRole("dialog").style.height).toBe(sheetHeight);
+	});
+
+	it("renders as a full-height left-docked non-modal drawer on desktop with in-place handoff and slide modes", () => {
+		useDesktopSidebarStore.setState({ activeSection: "levels" });
+		const { rerender, props } = renderSheet({ compact: false });
+		const dialog = screen.getByRole("dialog");
+
+		expect(dialog).toHaveAttribute("data-swipe-direction", "left");
+		expect(
+			dialog.closest('[data-slot="drawer-viewport"]'),
+		).toHaveAttribute("data-modal", "false");
+		expect(dialog.style.left).toBe("var(--desktop-rail-width, 4.5rem)");
+		expect(dialog.style.height).toBe("100dvh");
+		expect(
+			document.querySelector('[data-step]'),
+		).toHaveAttribute("data-handoff", "in-place");
+		expect(
+			document.querySelector('[data-slot="drawer-swipe-handle"]'),
+		).not.toBeInTheDocument();
+
+		useDesktopSidebarStore.setState({ activeSection: null });
+		rerender(<MarkerCreateSheet {...props} compact={false} />);
+		expect(
+			document.querySelector('[data-step]'),
+		).toHaveAttribute("data-handoff", "slide");
+		useDesktopSidebarStore.getState().reset();
 	});
 
 	it("slides between the type picker and the details step", async () => {
