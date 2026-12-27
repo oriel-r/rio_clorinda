@@ -5,8 +5,8 @@ import react from "@vitejs/plugin-react";
 import Icons from "unplugin-icons/vite";
 import { defineConfig, loadEnv } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
-import { pwaManifest } from "./src/react-app/features/pwa/pwa.config";
-import { resolvePwaDeploymentOrigins } from "./src/react-app/features/pwa/pwa-runtime-caching";
+import { pwaManifest } from "./src/react-app/features/pwa/pwa.config.ts";
+import { resolvePwaDeploymentOrigins } from "./src/react-app/features/pwa/pwa-runtime-caching.ts";
 
 export default defineConfig(({ mode }) => {
 	const env = { ...loadEnv(mode, process.cwd(), ""), ...process.env };
