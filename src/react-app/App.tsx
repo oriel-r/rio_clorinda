@@ -21,7 +21,23 @@ function MapLoadingFallback() {
 			className="absolute inset-0 bg-muted/40"
 		>
 			<span className="sr-only">Cargando mapa y niveles del río…</span>
-			<div className="absolute top-3 left-3 w-64 max-w-[70vw] animate-pulse rounded-2xl bg-surface-tint p-4">
+			<div className="hidden h-full sm:flex">
+				<div className="flex h-full w-(--desktop-rail-width) shrink-0 flex-col items-center gap-3 border-r border-border bg-background/95 py-3">
+					<div className="size-12 animate-pulse rounded-2xl bg-muted" />
+					<div className="h-px w-8 bg-border/80" />
+					<div className="h-14 w-14 animate-pulse rounded-xl bg-muted" />
+					<div className="h-14 w-14 animate-pulse rounded-xl bg-muted" />
+					<div className="h-14 w-14 animate-pulse rounded-xl bg-muted" />
+					<div className="mt-auto h-14 w-14 animate-pulse rounded-xl bg-muted" />
+				</div>
+				<div className="flex h-full w-(--desktop-drawer-width) shrink-0 flex-col gap-3 border-r border-border bg-background/95 p-4">
+					<div className="h-5 w-1/2 animate-pulse rounded bg-muted" />
+					<div className="mt-2 h-24 w-full animate-pulse rounded-2xl bg-surface-tint" />
+					<div className="h-16 w-full animate-pulse rounded-2xl bg-surface-tint" />
+					<div className="h-16 w-full animate-pulse rounded-2xl bg-surface-tint" />
+				</div>
+			</div>
+			<div className="absolute top-3 left-3 w-64 max-w-[70vw] animate-pulse rounded-2xl bg-surface-tint p-4 sm:hidden">
 				<div className="h-4 w-2/3 rounded bg-muted" />
 				<div className="mt-3 h-3 w-full rounded bg-muted" />
 				<div className="mt-2 h-3 w-5/6 rounded bg-muted" />

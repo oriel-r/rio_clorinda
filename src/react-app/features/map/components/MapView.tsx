@@ -38,6 +38,7 @@ import {
 import { useMapStore } from "@/features/map/map.store";
 import { ensurePmtilesProtocol } from "@/features/map/pmtiles-protocol";
 import { getCurrentConnectionInfo } from "@/lib/use-constrained-connection";
+import { useIsCompactViewport } from "@/lib/use-media-query";
 import { useThemeStore } from "@/stores/theme.store";
 
 function readContainerSize(container: HTMLElement | null): ViewportSize {
@@ -190,6 +191,7 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 	const warnedMissingUrlRef = useRef(false);
 
 	const flavor = useResolvedBasemapFlavor();
+	const isCompact = useIsCompactViewport();
 	const layers = useMapStore((state) => state.layers);
 	const zoom = useMapStore((state) => state.zoom);
 	const bearing = useMapStore((state) => state.bearing);
@@ -578,7 +580,7 @@ export function MapView({ config = DEFAULT_MAP_CONFIG }: MapViewProps) {
 				onResetNorth={handleResetNorth}
 				onRecenter={handleRecenter}
 			/>
-			<MapInfoPopover />
+			{isCompact && <MapInfoPopover />}
 		</div>
 	);
 }

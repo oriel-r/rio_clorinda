@@ -10,7 +10,9 @@ import {
 	DrawerHeader,
 	DrawerTitle,
 } from "@/components/ui/drawer";
+import { DesktopSidebar } from "@/components/layout/DesktopSidebar";
 import { EmergencyContactsList } from "@/components/layout/EmergencyContacts";
+import { SettingsContent } from "@/components/layout/SettingsPopover";
 import {
 	type MobileTab,
 	MobileBottomBar,
@@ -22,10 +24,7 @@ import {
 import { EdgeIndicatorsOverlay } from "@/features/hydrometry/components/EdgeIndicatorsOverlay";
 import { StationDetailDrawer } from "@/features/hydrometry/components/StationDetailDrawer";
 import { StationMarkersOverlay } from "@/features/hydrometry/components/StationMarkersOverlay";
-import {
-	RiverLevelsList,
-	RiverLevelsPanel,
-} from "@/features/hydrometry/components/RiverLevelsPanel";
+import { RiverLevelsList } from "@/features/hydrometry/components/RiverLevelsPanel";
 import { PilcomayoLevelWidget } from "@/features/hydrometry/components/PilcomayoLevelWidget";
 import {
 	DEFAULT_EDGE_CLAMP_PADDING,
@@ -49,12 +48,16 @@ import { useHydrometrySnapshot } from "@/features/hydrometry/use-hydrometry-snap
 import {
 	useWeatherSnapshot,
 	WeatherCitiesContent,
-	WeatherPanel,
 } from "@/features/weather";
+import { MapInfoContent } from "@/features/map/components/MapInfoPopover";
 import { useMapStore, useMapLayerVisibilityStore } from "@/features/map";
 import { useMarkerPlacementStore } from "@/features/markers";
 import { useIsCompactViewport } from "@/lib/use-media-query";
 import { useOnlineStatus } from "@/lib/use-online-status";
+import {
+	type DesktopSidebarSection,
+	useDesktopSidebarStore,
+} from "@/stores/desktop-sidebar.store";
 import {
 	FONT_SIZE_SCALE,
 	useFontSizeStore,
@@ -73,9 +76,15 @@ export function HydrometryMapOverlay() {
 	const isCompact = useIsCompactViewport();
 	const [measuredHudRect, setMeasuredHudRect] =
 		useState<HudExclusionRect | null>(null);
-	const [expandedDesktopPanel, setExpandedDesktopPanel] = useState<
-		"levels" | "weather" | null
-	>(isCompact ? null : "levels");
+	const activeDesktopSection = useDesktopSidebarStore(
+		(state) => state.activeSection,
+	);
+	const setActiveDesktopSection = useDesktopSidebarStore(
+		(state) => state.setActiveSection,
+	);
+	const toggleDesktopSection = useDesktopSidebarStore(
+		(state) => state.toggleSection,
+	);
 	const [activeMobileTab, setActiveMobileTab] = useState<MobileTab | null>(null);
 	const [activeRiver, setActiveRiver] = useState<RiverId>("paraguay");
 	const [activeWeatherCity, setActiveWeatherCity] =
@@ -92,7 +101,6 @@ export function HydrometryMapOverlay() {
 		[weatherCities],
 	);
 	const hasWeatherAlert = highestWeatherAlertSeverity !== null;
-	const isPanelExpanded = expandedDesktopPanel !== null;
 
 	const [prevIsCompact, setPrevIsCompact] = useState(isCompact);
 	if (prevIsCompact !== isCompact) {
@@ -106,6 +114,9 @@ export function HydrometryMapOverlay() {
 	const togglePlacingMarker = useMarkerPlacementStore(
 		(state) => state.togglePlacing,
 	);
+	const clearMarkerDraft = useMarkerPlacementStore((state) => state.clearDraft);
+	const isDesktopDrawerOpen = isPlacingMarker || activeDesktopSection !== null;
+	const isPanelExpanded = isDesktopDrawerOpen;
 	const center = useMapStore((state) => state.center);
 	const zoom = useMapStore((state) => state.zoom);
 	const bearing = useMapStore((state) => state.bearing);
@@ -206,6 +217,23 @@ export function HydrometryMapOverlay() {
 		setActiveMobileTab((prev) => (prev === tab ? null : tab));
 	}, []);
 
+	const handleToggleDesktopSection = useCallback(
+		(section: DesktopSidebarSection) => {
+			if (isPlacingMarker) {
+				clearMarkerDraft();
+				setActiveDesktopSection(section);
+				return;
+			}
+			toggleDesktopSection(section);
+		},
+		[
+			clearMarkerDraft,
+			isPlacingMarker,
+			setActiveDesktopSection,
+			toggleDesktopSection,
+		],
+	);
+
 	const handleSelectStationFromLevels = useCallback(
 		(stationId: string) => {
 			setActiveMobileTab(null);
@@ -243,15 +271,15 @@ export function HydrometryMapOverlay() {
 		const reportRailBounds = () => {
 			const rect = rail.getBoundingClientRect();
 			const viewportWidth =
-				typeof window === "undefined" ? 380 : window.innerWidth;
-			const maxPanelWidth = Math.max(380, viewportWidth);
+				typeof window === "undefined" ? 1024 : window.innerWidth;
+			const maxSidebarWidth = Math.max(560, viewportWidth - 120);
 			const looksLikeMeasuredPanel =
 				Number.isFinite(rect.width) &&
 				Number.isFinite(rect.height) &&
 				rect.width > 0 &&
-				rect.height > 0 &&
-				rect.width <= maxPanelWidth &&
-				!(rect.left === 0 && rect.top === 0 && rect.height >= 450);
+				rect.width < viewportWidth &&
+				rect.width <= maxSidebarWidth &&
+				rect.height > 0;
 			if (looksLikeMeasuredPanel) {
 				handleHudBoundsChange({
 					left: Math.max(0, Math.floor(rect.left)),
@@ -275,13 +303,14 @@ export function HydrometryMapOverlay() {
 			window.removeEventListener("resize", reportRailBounds);
 		};
 	}, [
+		activeDesktopSection,
 		activeRiver,
 		activeWeatherCity,
-		expandedDesktopPanel,
 		handleHudBoundsChange,
 		isCompact,
 		isError,
 		isLoading,
+		isPlacingMarker,
 		weatherCities.length,
 	]);
 
@@ -302,21 +331,87 @@ export function HydrometryMapOverlay() {
 				fontScale,
 			);
 		}
-		return (
-			measuredHudRect ??
-			resolveDefaultTopLeftHudExclusion(
-				containerSize,
-				isPanelExpanded,
-				fontScale,
-			)
+		if (measuredHudRect) {
+			return measuredHudRect;
+		}
+		if (containerSize.width >= 640 && containerSize.height > 0) {
+			return {
+				left: 0,
+				top: 0,
+				right: Math.min(
+					containerSize.width - 120,
+					(isDesktopDrawerOpen ? 440 : 72) * fontScale,
+				),
+				bottom: containerSize.height,
+			};
+		}
+		return resolveDefaultTopLeftHudExclusion(
+			containerSize,
+			isPanelExpanded,
+			fontScale,
 		);
 	}, [
 		containerSize,
 		fontScale,
 		isCompact,
+		isDesktopDrawerOpen,
 		isPanelExpanded,
 		measuredHudRect,
 	]);
+
+	const showDesktopPilcomayoWidget =
+		hydrometryVisible &&
+		!isCompact &&
+		!isPlacingMarker &&
+		activeDesktopSection !== "levels";
+
+	const hudExclusionRects = useMemo<HudExclusionRect[]>(() => {
+		const rects = [effectiveHudExclusion];
+		if (
+			showDesktopPilcomayoWidget &&
+			containerSize.width >= 640 &&
+			containerSize.height > 0
+		) {
+			const widgetLeft = effectiveHudExclusion.right;
+			const widgetRight = Math.min(
+				containerSize.width,
+				widgetLeft + Math.ceil(200 * fontScale) + 16,
+			);
+			if (widgetRight > widgetLeft) {
+				rects.push({
+					left: widgetLeft,
+					top: Math.max(0, containerSize.height - 96 * fontScale),
+					right: widgetRight,
+					bottom: containerSize.height,
+				});
+			}
+		}
+		return rects;
+	}, [
+		containerSize.height,
+		containerSize.width,
+		effectiveHudExclusion,
+		fontScale,
+		showDesktopPilcomayoWidget,
+	]);
+
+	const [animateEdgePositions, setAnimateEdgePositions] = useState(false);
+	const layoutKey = `${isDesktopDrawerOpen ? 1 : 0}:${showDesktopPilcomayoWidget ? 1 : 0}`;
+	const [prevLayoutKey, setPrevLayoutKey] = useState(layoutKey);
+	if (prevLayoutKey !== layoutKey) {
+		setPrevLayoutKey(layoutKey);
+		setAnimateEdgePositions(true);
+	}
+
+	useEffect(() => {
+		if (!animateEdgePositions) {
+			return;
+		}
+		const timer = window.setTimeout(() => {
+			setAnimateEdgePositions(false);
+		}, 380);
+		return () => window.clearTimeout(timer);
+	}, [animateEdgePositions]);
 
 	const partitioned = useMemo(
 		() =>
@@ -324,7 +419,7 @@ export function HydrometryMapOverlay() {
 				stations,
 				{ center, zoom, bearing, bounds, containerSize },
 				{
-					exclusionRects: [effectiveHudExclusion],
+					exclusionRects: hudExclusionRects,
 					padding: {
 						top: DEFAULT_EDGE_CLAMP_PADDING.top * fontScale,
 						right: DEFAULT_EDGE_CLAMP_PADDING.right * fontScale,
@@ -343,8 +438,8 @@ export function HydrometryMapOverlay() {
 			bounds,
 			center,
 			containerSize,
-			effectiveHudExclusion,
 			fontScale,
+			hudExclusionRects,
 			stations,
 			zoom,
 		],
@@ -376,7 +471,7 @@ export function HydrometryMapOverlay() {
 				<div
 					role="status"
 					data-testid="hydrometry-offline-notice"
-					className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 rounded-full border border-amber-600/50 bg-amber-500/20 px-3 py-1.5 text-center text-xs font-medium text-amber-950 shadow-sm dark:border-amber-400/60 dark:bg-amber-500/25 dark:text-amber-100"
+					className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 rounded-full border border-amber-600/50 bg-amber-500/20 px-3 py-1.5 text-center text-xs font-medium text-amber-950 shadow-sm sm:left-[calc(var(--desktop-sidebar-offset,0px)+(100vw-var(--desktop-sidebar-offset,0px))/2)] dark:border-amber-400/60 dark:bg-amber-500/25 dark:text-amber-100"
 				>
 					{!isOnline
 						? "Sin conexión: mostrando los últimos datos guardados."
@@ -399,17 +494,18 @@ export function HydrometryMapOverlay() {
 					indicators={partitioned.outOfBounds}
 					selectedStationId={selectedStationId}
 					onSelectStation={handleSelectStation}
+					animatePositions={animateEdgePositions}
 				/>
 			)}
 
-			{hydrometryVisible && (
+			{(hydrometryVisible && isCompact) || showDesktopPilcomayoWidget ? (
 				<PilcomayoLevelWidget
 					row={puertoPilcomayoRow}
 					isLoading={isLoading}
 					compact={isCompact}
 					onSelectStation={handleSelectStationFromLevels}
 				/>
-			)}
+			) : null}
 
 			{isCompact ? (
 				<>
@@ -624,50 +720,53 @@ export function HydrometryMapOverlay() {
 					</Drawer>
 				</>
 			) : (
-				<div
-					ref={desktopRailRef}
-					className="pointer-events-none fixed top-[max(0.75rem,env(safe-area-inset-top,0px))] left-[max(0.75rem,env(safe-area-inset-left,0px))] z-20 flex max-h-[calc(100dvh-8rem)] w-80 flex-col gap-2"
-				>
-					<RiverLevelsPanel
-						upstreamTrends={snapshot?.upstreamTrends ?? []}
-						referenceLevels={snapshot?.referenceLevels ?? []}
-						stations={stations}
-						isLoading={isLoading}
-						isError={isError}
-						errorMessage={error instanceof Error ? error.message : null}
-						lastSuccessfulSyncAt={snapshot?.lastSuccessfulSyncAt ?? null}
-						onSelectStation={handleSelectStation}
-						expanded={expandedDesktopPanel === "levels"}
-						onExpandedChange={(open) =>
-							setExpandedDesktopPanel(open ? "levels" : null)
-						}
-						compact={false}
-						stacked
-						visibleStationIds={visibleStationIds}
-						activeRiver={activeRiver}
-						onActiveRiverChange={setActiveRiver}
-					/>
-					<WeatherPanel
-						cities={weatherCities}
-						isLoading={weatherQuery.isLoading}
-						isError={weatherQuery.isError}
-						errorMessage={
-							weatherQuery.error instanceof Error
-								? weatherQuery.error.message
-								: null
-						}
-						lastSuccessfulSyncAt={
-							weatherQuery.data?.lastSuccessfulSyncAt ?? null
-						}
-						expanded={expandedDesktopPanel === "weather"}
-						onExpandedChange={(open) =>
-							setExpandedDesktopPanel(open ? "weather" : null)
-						}
-						stacked
-						activeCity={activeWeatherCity}
-						onActiveCityChange={setActiveWeatherCity}
-					/>
-				</div>
+				<DesktopSidebar
+					sidebarRef={desktopRailRef}
+					activeSection={activeDesktopSection}
+					onSelectSection={setActiveDesktopSection}
+					onToggleSection={handleToggleDesktopSection}
+					onAddPoint={handleAddMarker}
+					isAddingPoint={isPlacingMarker}
+					hasWeatherAlert={hasWeatherAlert}
+					weatherAlertSeverity={highestWeatherAlertSeverity}
+					hasSelectedFeature={selectedFeature !== null}
+					renderLevels={() => (
+						<RiverLevelsList
+							upstreamTrends={snapshot?.upstreamTrends ?? []}
+							referenceLevels={snapshot?.referenceLevels ?? []}
+							stations={stations}
+							isLoading={isLoading}
+							isError={isError}
+							errorMessage={error instanceof Error ? error.message : null}
+							lastSuccessfulSyncAt={snapshot?.lastSuccessfulSyncAt ?? null}
+							onSelectStation={handleSelectStation}
+							compact={false}
+							visibleStationIds={visibleStationIds}
+							activeRiver={activeRiver}
+							onActiveRiverChange={setActiveRiver}
+						/>
+					)}
+					renderWeather={() => (
+						<WeatherCitiesContent
+							cities={weatherCities}
+							isLoading={weatherQuery.isLoading}
+							isError={weatherQuery.isError}
+							errorMessage={
+								weatherQuery.error instanceof Error
+									? weatherQuery.error.message
+									: null
+							}
+							lastSuccessfulSyncAt={
+								weatherQuery.data?.lastSuccessfulSyncAt ?? null
+							}
+							activeCity={activeWeatherCity}
+							onActiveCityChange={setActiveWeatherCity}
+						/>
+					)}
+					renderPhones={() => <EmergencyContactsList />}
+					renderInfo={() => <MapInfoContent variant="drawer" />}
+					renderSettings={() => <SettingsContent variant="drawer" />}
+				/>
 			)}
 
 			<StationDetailDrawer

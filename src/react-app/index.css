@@ -139,7 +139,24 @@
 	}
 }
 
+@property --desktop-drawer-progress {
+	syntax: "<number>";
+	inherits: true;
+	initial-value: 0;
+}
+
 :root {
+	--ease-drawer: cubic-bezier(0.22, 1, 0.36, 1);
+	--duration-drawer-enter: 340ms;
+	--duration-drawer-exit: 280ms;
+	--duration-content: 220ms;
+	--desktop-rail-width: 4.5rem;
+	--desktop-drawer-width: min(23rem, calc(100vw - 9.5rem));
+	--desktop-drawer-progress: 0;
+	--desktop-sidebar-offset: calc(
+		var(--desktop-rail-width) +
+			(var(--desktop-drawer-width) * var(--desktop-drawer-progress))
+	);
 	--mobile-bottom-bar-height: 3.75rem;
 	--mobile-drawer-bottom-clearance: 1.5rem;
 	--mobile-drawer-bottom-offset: calc(
@@ -164,6 +181,41 @@
 
 :root[data-font-size="large"] {
 	font-size: 150%;
+}
+
+@media (max-width: 639px) {
+	:root {
+		--desktop-sidebar-offset: 0px;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:root[data-desktop-sidebar="mounted"] {
+		transition: --desktop-drawer-progress var(--duration-drawer-enter)
+			var(--ease-drawer);
+	}
+}
+
+@keyframes drawer-content-in {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 6px, 0);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0);
+	}
+}
+
+@keyframes widget-fade-in {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 6px, 0) scale(0.97);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,5 @@
 import { Marker } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import IconAddLocation from "~icons/material-symbols/add-location-rounded";
 import IconClose from "~icons/material-symbols/close-rounded";
 import { Button } from "@/components/ui/button";
 import { useMapLayerVisibilityStore, useMapStore } from "@/features/map";
@@ -136,7 +135,6 @@ export function MarkersMapOverlay() {
 	const setLocationError = useMarkerPlacementStore(
 		(state) => state.setLocationError,
 	);
-	const togglePlacing = useMarkerPlacementStore((state) => state.togglePlacing);
 	const markerTypeVisibility = useMapLayerVisibilityStore(
 		(state) => state.markerTypes,
 	);
@@ -651,7 +649,7 @@ export function MarkersMapOverlay() {
 	return (
 		<>
 			{hasTopNotices && (
-				<div className="pointer-events-none absolute inset-x-3 top-3 z-[60] flex flex-col items-center gap-2">
+				<div className="pointer-events-none absolute inset-x-3 top-3 z-[60] flex flex-col items-center gap-2 sm:inset-x-auto sm:left-[calc(var(--desktop-sidebar-offset,0px)+(100vw-var(--desktop-sidebar-offset,0px))/2)] sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:px-3">
 					{hasSaveAttemptNotice && saveAttemptNotice && (
 						<div
 							role="alert"
@@ -688,19 +686,6 @@ export function MarkersMapOverlay() {
 							</Button>
 						</div>
 					)}
-				</div>
-			)}
-			{!isCompact && !isPlacing && (
-				<div className="absolute bottom-4 left-4 z-20">
-					<Button
-						type="button"
-						aria-pressed={isPlacing}
-						onClick={togglePlacing}
-						className="min-h-11 touch-manipulation"
-					>
-						<IconAddLocation className="size-5" aria-hidden="true" />
-						Agregar punto
-					</Button>
 				</div>
 			)}
 			<MarkerCreateSheet

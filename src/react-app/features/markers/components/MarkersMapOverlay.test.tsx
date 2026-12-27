@@ -176,7 +176,9 @@ function tapMapAt(lngLat: [number, number]) {
 
 async function startPlacingAndPickType(typeName: RegExp) {
 	const user = userEvent.setup();
-	await user.click(screen.getByRole("button", { name: "Agregar punto" }));
+	act(() => {
+		useMarkerPlacementStore.getState().togglePlacing();
+	});
 	const radio = await screen.findByRole("radio", { name: typeName });
 	await user.click(radio);
 	return user;
@@ -351,10 +353,11 @@ describe("MarkersMapOverlay typed draft creation", () => {
 
 	it("shows the type picker without creating anything or locating yet", async () => {
 		const getCurrentPosition = mockGeolocationSuccess(USER_POSITION);
-		const user = userEvent.setup();
 		renderOverlay();
 
-		await user.click(screen.getByRole("button", { name: "Agregar punto" }));
+		act(() => {
+			useMarkerPlacementStore.getState().togglePlacing();
+		});
 
 		expect(
 			await screen.findByRole("heading", { name: "¿Qué querés marcar?" }),
@@ -369,7 +372,9 @@ describe("MarkersMapOverlay typed draft creation", () => {
 		mockGeolocationSuccess(USER_POSITION);
 		renderOverlay();
 
-		fireEvent.click(screen.getByRole("button", { name: "Agregar punto" }));
+		act(() => {
+			useMarkerPlacementStore.getState().togglePlacing();
+		});
 		fireEvent.click(screen.getByRole("radio", { name: /Calle inundada/ }));
 		await act(async () => {});
 

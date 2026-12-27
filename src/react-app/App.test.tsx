@@ -202,9 +202,10 @@ describe("MapView & App", () => {
 		expect(mockState.mapInstance.addControl).not.toHaveBeenCalled();
 
 		// The Capas control is labeled; every other floating control must be
-		// icon-only with no visible text labels.
+		// icon-only with no visible text labels. Desktop renders Info and
+		// Ajustes in the left rail instead of floating controls on MapView.
 		const buttons = screen.getAllByRole("button");
-		expect(buttons).toHaveLength(7);
+		expect(buttons).toHaveLength(5);
 		const capasButton = screen.getByRole("button", { name: "Capas" });
 		expect(capasButton).toHaveTextContent("Capas");
 		for (const button of buttons) {
@@ -241,8 +242,7 @@ describe("MapView & App", () => {
 		);
 	});
 
-	it("updates .dark class, switches map style on theme change, and re-syncs custom layers", async () => {
-		const user = userEvent.setup();
+	it("updates .dark class, switches map style on theme change, and re-syncs custom layers", () => {
 		useMapStore.getState().registerLayer({
 			id: "cursos-agua",
 			sourceId: "cursos-agua-src",
@@ -273,14 +273,15 @@ describe("MapView & App", () => {
 			"places_locality",
 		);
 
-		await user.click(screen.getByRole("button", { name: "Ajustes" }));
-		const lightRadio = await screen.findByRole("radio", { name: "Claro" });
-		await user.click(lightRadio);
+		act(() => {
+			useThemeStore.getState().setTheme("light");
+		});
 		expect(useThemeStore.getState().theme).toBe("light");
 		expect(document.documentElement.classList.contains("dark")).toBe(false);
 
-		const darkRadio = screen.getByRole("radio", { name: "Oscuro" });
-		await user.click(darkRadio);
+		act(() => {
+			useThemeStore.getState().setTheme("dark");
+		});
 		expect(useThemeStore.getState().theme).toBe("dark");
 		expect(document.documentElement.classList.contains("dark")).toBe(true);
 		expect(mockState.mapInstance.setStyle).toHaveBeenCalledWith(
@@ -312,7 +313,7 @@ describe("MapView & App", () => {
 			screen.getByRole("status", { name: "Mapa sin configurar" }),
 		).toBeInTheDocument();
 		expect(
-			screen.getByRole("button", { name: "Ajustes" }),
+			screen.getByRole("button", { name: "Capas" }),
 		).toBeInTheDocument();
 		expect(
 			screen.queryByRole("button", { name: "Acercar mapa" }),
