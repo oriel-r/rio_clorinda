@@ -1,4 +1,11 @@
-import { type KeyboardEvent, useId, useRef, useState } from "react";
+import {
+	type KeyboardEvent,
+	type TransitionEvent,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import IconAir from "~icons/material-symbols/air-rounded";
 import IconChevronRight from "~icons/material-symbols/chevron-right-rounded";
 import IconExpandLess from "~icons/material-symbols/expand-less-rounded";
@@ -8,6 +15,8 @@ import IconWarning from "~icons/material-symbols/warning-rounded";
 import IconWaterDrop from "~icons/material-symbols/water-drop-rounded";
 import { formatRelativeTime } from "@/features/hydrometry/hydrometry.format";
 import {
+	formatAlertDayWindow,
+	formatAlertSummaryTiming,
 	formatAlertWindow,
 	formatForecastDayLabel,
 	formatMm,
@@ -24,7 +33,11 @@ import {
 } from "@/features/weather/weather.labels";
 import { cn } from "@/lib/utils";
 import {
+	type ForecastDayAlertGroup,
 	getHighestAlertSeverity,
+	getWeatherCityTimezone,
+	groupWeatherAlertsByForecastDay,
+	selectActiveWeatherAlerts,
 	WEATHER_CITY_IDS,
 	type WeatherAlert,
 	type WeatherCityId,
@@ -39,6 +52,7 @@ export interface WeatherCitiesContentProps {
 	lastSuccessfulSyncAt: string | null;
 	activeCity?: WeatherCityId;
 	onActiveCityChange?: (city: WeatherCityId) => void;
+	compact?: boolean;
 }
 
 export interface WeatherPanelProps extends WeatherCitiesContentProps {
@@ -48,16 +62,35 @@ export interface WeatherPanelProps extends WeatherCitiesContentProps {
 	stacked?: boolean;
 }
 
-function WeatherAlertBanner({ alert }: { alert: WeatherAlert }) {
+function WeatherAlertBanner({
+	alert,
+	nowMs,
+	timezone,
+}: {
+	alert: WeatherAlert;
+	nowMs: number;
+	timezone: string;
+}) {
 	const meta = ALERT_SEVERITY_META[alert.severity];
 	const agencyLabel = ALERT_AGENCY_LABELS[alert.agency];
-	const windowText = formatAlertWindow(alert.startsAt, alert.expiresAt);
+	const summaryTiming = formatAlertSummaryTiming(
+		alert.startsAt,
+		alert.expiresAt,
+		nowMs,
+		timezone,
+	);
+	const windowText = formatAlertWindow(
+		alert.startsAt,
+		alert.expiresAt,
+		nowMs,
+		timezone,
+	);
 
 	return (
 		<details
 			data-testid={`weather-alert-${alert.id}`}
 			className={cn(
-				"group overflow-hidden rounded-2xl border text-sm",
+				"weather-disclosure group overflow-hidden rounded-2xl border text-sm",
 				meta.containerClass,
 			)}
 		>
@@ -70,7 +103,14 @@ function WeatherAlertBanner({ alert }: { alert: WeatherAlert }) {
 					className={cn("size-4 shrink-0", meta.iconClass)}
 					aria-hidden="true"
 				/>
-				<span className="min-w-0 flex-1 leading-tight">{alert.title}</span>
+				<span className="min-w-0 flex-1 leading-tight">
+					<span className="block">{alert.title}</span>
+					{summaryTiming && (
+						<span className="mt-0.5 block text-[11px] font-medium opacity-80 tabular-nums">
+							{summaryTiming}
+						</span>
+					)}
+				</span>
 				<span
 					className={cn(
 						"shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-tight",
@@ -101,7 +141,174 @@ function WeatherAlertBanner({ alert }: { alert: WeatherAlert }) {
 	);
 }
 
-function CityWeatherBody({ city }: { city: WeatherCitySnapshot }) {
+function ForecastDayAlertDetails({
+	group,
+	dayDateIso,
+	nowMs,
+	timezone,
+}: {
+	group: ForecastDayAlertGroup;
+	dayDateIso: string;
+	nowMs: number;
+	timezone: string;
+}) {
+	const meta = ALERT_SEVERITY_META[group.severity];
+	const agencyLabel = ALERT_AGENCY_LABELS[group.agency];
+	const hasMixedSeverities =
+		new Set(group.alerts.map((item) => item.severity)).size > 1;
+	const windowItems = group.alerts
+		.map((item) => ({
+			id: item.id,
+			severity: item.severity,
+			text: formatAlertDayWindow(
+				item.startsAt,
+				item.expiresAt,
+				dayDateIso,
+				nowMs,
+				timezone,
+			),
+		}))
+		.filter((item): item is { id: string; severity: WeatherAlert["severity"]; text: string } => item.text !== null);
+
+	return (
+		<div className="space-y-1">
+			<div className="flex flex-wrap items-center justify-between gap-1.5">
+				<span className="inline-flex min-w-0 items-center gap-1 font-semibold leading-tight">
+					<IconWarning
+						className={cn("size-3.5 shrink-0", meta.iconClass)}
+						aria-hidden="true"
+					/>
+					<span className="min-w-0">{group.title}</span>
+				</span>
+				<span
+					className={cn(
+						"shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold leading-tight",
+						meta.badgeClass,
+					)}
+				>
+					{agencyLabel}
+				</span>
+			</div>
+			{group.description && (
+				<p className="text-[11px] leading-snug opacity-90">
+					{group.description}
+				</p>
+			)}
+			{windowItems.length > 0 && (
+				<ul className="space-y-0.5 text-[11px] font-medium opacity-85 tabular-nums">
+					{windowItems.map((item) => (
+						<li key={item.id}>
+							{hasMixedSeverities
+								? `${ALERT_SEVERITY_META[item.severity].label} · ${item.text}`
+								: item.text}
+						</li>
+					))}
+				</ul>
+			)}
+			{group.sourceUrl && (
+				<a
+					href={group.sourceUrl}
+					target="_blank"
+					rel="noreferrer noopener"
+					className="inline-flex items-center gap-1 text-[11px] font-semibold underline underline-offset-2 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+				>
+					Ver fuente oficial
+					<IconOpenInNew className="size-3 shrink-0" aria-hidden="true" />
+				</a>
+			)}
+		</div>
+	);
+}
+
+type ExtendedForecastPhase = "closed" | "entering" | "open" | "exiting";
+
+function prefersReducedMotion(): boolean {
+	return (
+		typeof window !== "undefined" &&
+		typeof window.matchMedia === "function" &&
+		window.matchMedia("(prefers-reduced-motion: reduce)").matches
+	);
+}
+
+function findVerticalScrollContainer(element: HTMLElement): HTMLElement | null {
+	let current = element.parentElement;
+	while (current) {
+		const { overflowY } = window.getComputedStyle(current);
+		if (overflowY === "auto" || overflowY === "scroll") {
+			return current;
+		}
+		current = current.parentElement;
+	}
+	return null;
+}
+
+const FORECAST_SCROLL_PADDING_PX = 16;
+const FORECAST_EXPAND_TRACK_MS = 360;
+const FORECAST_COLLAPSE_FALLBACK_MS = 340;
+
+function alignForecastBottom(
+	node: HTMLElement,
+	scrollParent: HTMLElement,
+): void {
+	const overflowBottom =
+		node.getBoundingClientRect().bottom -
+		scrollParent.getBoundingClientRect().bottom +
+		FORECAST_SCROLL_PADDING_PX;
+	if (overflowBottom > 0) {
+		scrollParent.scrollTop += overflowBottom;
+	}
+}
+
+function scrollContainerToTop(
+	scrollParent: HTMLElement,
+	behavior: ScrollBehavior,
+): void {
+	if (typeof scrollParent.scrollTo === "function") {
+		scrollParent.scrollTo({ top: 0, behavior });
+	} else {
+		scrollParent.scrollTop = 0;
+	}
+}
+
+function scrollElementIntoViewBottom(node: HTMLElement | null): void {
+	if (typeof window === "undefined" || !node) {
+		return;
+	}
+	const scrollParent = findVerticalScrollContainer(node);
+	if (scrollParent) {
+		alignForecastBottom(node, scrollParent);
+		return;
+	}
+	if (typeof node.scrollIntoView !== "function") {
+		return;
+	}
+	node.scrollIntoView({
+		behavior: prefersReducedMotion() ? "auto" : "smooth",
+		block: "end",
+	});
+}
+
+function CityWeatherBody({
+	city,
+	compact = false,
+	isSelected = true,
+	forecastPhase = "closed",
+	onToggleExtendedForecast,
+	onForecastCollapseEnd,
+}: {
+	city: WeatherCitySnapshot;
+	compact?: boolean;
+	isSelected?: boolean;
+	forecastPhase?: ExtendedForecastPhase;
+	onToggleExtendedForecast?: () => void;
+	onForecastCollapseEnd?: () => void;
+}) {
+	const [nowMs] = useState(() => Date.now());
+	const forecastSectionId = useId();
+	const toggleButtonRef = useRef<HTMLButtonElement | null>(null);
+	const forecastSectionRef = useRef<HTMLElement | null>(null);
+	const prevForecastPhaseRef = useRef<ExtendedForecastPhase>(forecastPhase);
+	const timezone = getWeatherCityTimezone(city.id);
 	const current = city.current;
 	const rainfall = city.rainfall;
 	const condition = current ? getWmoCodeMeta(current.weatherCode) : null;
@@ -112,6 +319,124 @@ function CityWeatherBody({ city }: { city: WeatherCitySnapshot }) {
 	const tomorrowProb = formatProbabilityPct(
 		rainfall?.forecastTomorrowProbabilityPct,
 	);
+	const allAlerts = city.forecastAlerts ?? city.alerts;
+	const activeBannerAlerts = selectActiveWeatherAlerts(allAlerts, nowMs, {
+		filterExpired: false,
+	});
+	const alertsByDay = groupWeatherAlertsByForecastDay(
+		allAlerts,
+		city.dailyForecast.map((day) => day.date),
+		timezone,
+		nowMs,
+	);
+	const isForecastOpen =
+		forecastPhase === "entering" || forecastPhase === "open";
+	const isForecastExpandedVisual = forecastPhase === "open";
+	const isForecastMounted = !compact || forecastPhase !== "closed";
+	const forecastAlertGroups = city.dailyForecast.flatMap(
+		(day) => alertsByDay.get(day.date) ?? [],
+	);
+	const forecastAlertDaysCount = city.dailyForecast.filter(
+		(day) => (alertsByDay.get(day.date)?.length ?? 0) > 0,
+	).length;
+	const highestForecastSeverity =
+		getHighestAlertSeverity(forecastAlertGroups);
+
+	const handleForecastTransitionEnd = (
+		event: TransitionEvent<HTMLDivElement>,
+	) => {
+		if (
+			event.target !== event.currentTarget ||
+			event.propertyName !== "grid-template-rows"
+		) {
+			return;
+		}
+		if (forecastPhase === "open" && isSelected) {
+			scrollElementIntoViewBottom(forecastSectionRef.current);
+		} else if (forecastPhase === "exiting") {
+			onForecastCollapseEnd?.();
+		}
+	};
+
+	useEffect(() => {
+		const prevPhase = prevForecastPhaseRef.current;
+		prevForecastPhaseRef.current = forecastPhase;
+		if (!compact || !isSelected || typeof window === "undefined") {
+			return;
+		}
+
+		if (forecastPhase === "open" && prevPhase !== "open") {
+			const node = forecastSectionRef.current;
+			const reducedMotion = prefersReducedMotion();
+			const scrollParent = node ? findVerticalScrollContainer(node) : null;
+
+			if (!node || !scrollParent || reducedMotion) {
+				const rafId = window.requestAnimationFrame(() => {
+					scrollElementIntoViewBottom(forecastSectionRef.current);
+				});
+				return () => window.cancelAnimationFrame(rafId);
+			}
+
+			const expandingEdge = node.parentElement ?? node;
+			let rafId = 0;
+			let stopped = false;
+			const startedAt = performance.now();
+
+			const stopTracking = () => {
+				if (stopped) {
+					return;
+				}
+				stopped = true;
+				if (rafId !== 0) {
+					window.cancelAnimationFrame(rafId);
+					rafId = 0;
+				}
+				scrollParent.removeEventListener("wheel", stopTracking);
+				scrollParent.removeEventListener("touchstart", stopTracking);
+			};
+
+			const trackFrame = (timestamp: number) => {
+				if (stopped) {
+					return;
+				}
+				alignForecastBottom(expandingEdge, scrollParent);
+				if (timestamp - startedAt < FORECAST_EXPAND_TRACK_MS) {
+					rafId = window.requestAnimationFrame(trackFrame);
+				} else {
+					alignForecastBottom(node, scrollParent);
+					stopTracking();
+				}
+			};
+
+			scrollParent.addEventListener("wheel", stopTracking, { passive: true });
+			scrollParent.addEventListener("touchstart", stopTracking, {
+				passive: true,
+			});
+			rafId = window.requestAnimationFrame(trackFrame);
+
+			return stopTracking;
+		}
+
+		if (forecastPhase === "exiting" && prevPhase !== "exiting") {
+			const anchor = toggleButtonRef.current ?? forecastSectionRef.current;
+			const scrollParent = anchor ? findVerticalScrollContainer(anchor) : null;
+			if (scrollParent) {
+				scrollContainerToTop(
+					scrollParent,
+					prefersReducedMotion() ? "auto" : "smooth",
+				);
+			}
+			return;
+		}
+
+		if (forecastPhase === "closed" && prevPhase !== "closed") {
+			const anchor = toggleButtonRef.current ?? forecastSectionRef.current;
+			const scrollParent = anchor ? findVerticalScrollContainer(anchor) : null;
+			if (scrollParent) {
+				scrollParent.scrollTop = 0;
+			}
+		}
+	}, [compact, forecastPhase, isSelected]);
 
 	if (!current && !rainfall && city.dailyForecast.length === 0) {
 		return (
@@ -121,12 +446,22 @@ function CityWeatherBody({ city }: { city: WeatherCitySnapshot }) {
 		);
 	}
 
+	const hasFeelsLike =
+		current !== null && current.apparentTemperatureC !== null;
+	const hasHumidity =
+		current !== null && current.relativeHumidityPct !== null;
+
 	return (
 		<div className="space-y-2">
-			{city.alerts.length > 0 && (
+			{activeBannerAlerts.length > 0 && (
 				<div className="space-y-1.5">
-					{city.alerts.map((alert) => (
-						<WeatherAlertBanner key={alert.id} alert={alert} />
+					{activeBannerAlerts.map((alert) => (
+						<WeatherAlertBanner
+							key={alert.id}
+							alert={alert}
+							nowMs={nowMs}
+							timezone={timezone}
+						/>
 					))}
 				</div>
 			)}
@@ -149,12 +484,23 @@ function CityWeatherBody({ city }: { city: WeatherCitySnapshot }) {
 								{condition.label}
 							</span>
 						</div>
-						<p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
+						{(hasFeelsLike || hasHumidity) && (
+							<p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
+								{hasFeelsLike && (
+									<span>Sensación {formatTempC(current.apparentTemperatureC)}</span>
+								)}
+								{hasFeelsLike && hasHumidity && <span aria-hidden="true">·</span>}
+								{hasHumidity && (
+									<span>Humedad {formatProbabilityPct(current.relativeHumidityPct)}</span>
+								)}
+							</p>
+						)}
+						<p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
 							<span className="inline-flex items-center gap-1">
 								<IconAir className="size-3.5 shrink-0" aria-hidden="true" />
 								Viento {formatWindKmh(current.windSpeedKmh)}
 							</span>
-							<span>·</span>
+							<span aria-hidden="true">·</span>
 							<span>Ráfagas {formatWindKmh(current.windGustsKmh)}</span>
 						</p>
 					</div>
@@ -212,57 +558,212 @@ function CityWeatherBody({ city }: { city: WeatherCitySnapshot }) {
 				</section>
 			)}
 
-			{city.dailyForecast.length > 0 && (
-				<section
-					aria-label={`Pronóstico de 5 días para ${city.name}`}
-					className="rounded-2xl bg-surface-tint px-3 py-2 text-surface-tint-foreground"
-				>
-					<ul className="divide-y divide-border/50">
-						{city.dailyForecast.map((day, index) => {
-							const meta = getWmoCodeMeta(day.weatherCode);
-							const DayIcon = meta.icon;
-							const prob = formatProbabilityPct(
-								day.precipitationProbabilityPct,
-							);
-							const hasRain = day.precipitationMm > 0;
-							return (
-								<li
-									key={day.date}
-									className="grid grid-cols-[4.5rem_1.5rem_1fr_auto] items-center gap-2 py-1.5 text-xs"
-								>
-									<span className="font-medium text-foreground">
-										{formatForecastDayLabel(day.date, index)}
-									</span>
-									<DayIcon
-										className="size-4 shrink-0 text-muted-foreground"
+			{city.dailyForecast.length > 0 &&
+				(() => {
+					const forecastSection = (
+						<section
+							id={compact ? undefined : forecastSectionId}
+							ref={forecastSectionRef}
+							aria-label={`Pronóstico de 5 días para ${city.name}`}
+							className="rounded-2xl bg-surface-tint px-2 py-2 text-surface-tint-foreground"
+						>
+							<ul className="space-y-1">
+								{city.dailyForecast.map((day, index) => {
+									const meta = getWmoCodeMeta(day.weatherCode);
+									const DayIcon = meta.icon;
+									const prob = formatProbabilityPct(
+										day.precipitationProbabilityPct,
+									);
+									const hasRain = day.precipitationMm > 0;
+									const rainText = hasRain
+										? `${formatMm(day.precipitationMm)}${prob ? ` · ${prob}` : ""}`
+										: prob
+											? prob
+											: "—";
+									const dayAlertGroups = alertsByDay.get(day.date) ?? [];
+									const dayHighestSeverity =
+										getHighestAlertSeverity(dayAlertGroups);
+
+									if (dayAlertGroups.length > 0 && dayHighestSeverity) {
+										const daySeverityMeta =
+											ALERT_SEVERITY_META[dayHighestSeverity];
+										return (
+											<li key={day.date}>
+												<details
+													data-testid={`weather-forecast-day-alert-${day.date}`}
+													className={cn(
+														"weather-disclosure group overflow-hidden rounded-xl border transition-colors",
+														daySeverityMeta.rowClass,
+													)}
+												>
+													<summary className="grid min-h-11 cursor-pointer list-none grid-cols-[minmax(4.75rem,auto)_1.25rem_minmax(0,1fr)_auto] items-center gap-2 px-2 py-1.5 text-xs select-none [&::-webkit-details-marker]:hidden focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2">
+														<span className="inline-flex min-w-0 items-center gap-1 font-semibold">
+															<IconChevronRight
+																className="size-3.5 shrink-0 transition-transform duration-200 group-open:rotate-90"
+																aria-hidden="true"
+															/>
+															<span className="truncate">
+																{formatForecastDayLabel(day.date, index)}
+															</span>
+															<IconWarning
+																className={cn(
+																	"size-3.5 shrink-0",
+																	daySeverityMeta.iconClass,
+																)}
+																aria-hidden="true"
+															/>
+															<span className="sr-only">
+																Alerta {daySeverityMeta.label}
+															</span>
+														</span>
+														<DayIcon
+															className="size-4 shrink-0 opacity-85"
+															aria-hidden="true"
+														/>
+														<span
+															className={cn(
+																"truncate tabular-nums",
+																hasRain ? "font-semibold" : "opacity-80",
+															)}
+														>
+															{rainText}
+														</span>
+														<span className="text-right font-semibold tabular-nums">
+															<span className="font-normal opacity-75">
+																{formatTempC(day.tempMinC)}
+															</span>{" "}
+															/ {formatTempC(day.tempMaxC)}
+														</span>
+													</summary>
+													<div className="space-y-2 border-t border-current/15 px-2.5 py-2 text-xs leading-snug">
+														{dayAlertGroups.map((group) => (
+															<ForecastDayAlertDetails
+																key={group.key}
+																group={group}
+																dayDateIso={day.date}
+																nowMs={nowMs}
+																timezone={timezone}
+															/>
+														))}
+													</div>
+												</details>
+											</li>
+										);
+									}
+
+									return (
+										<li
+											key={day.date}
+											className="grid grid-cols-[minmax(4.75rem,auto)_1.25rem_minmax(0,1fr)_auto] items-center gap-2 border-b border-border/50 px-2 py-1.5 text-xs last:border-b-0"
+										>
+											<span className="truncate font-medium text-foreground">
+												{formatForecastDayLabel(day.date, index)}
+											</span>
+											<DayIcon
+												className="size-4 shrink-0 text-muted-foreground"
+												aria-hidden="true"
+											/>
+											<span
+												className={cn(
+													"truncate tabular-nums",
+													hasRain
+														? "font-medium text-sky-700 dark:text-sky-300"
+														: "text-muted-foreground",
+												)}
+											>
+												{rainText}
+											</span>
+											<span className="text-right font-semibold text-foreground tabular-nums">
+												<span className="font-normal text-muted-foreground">
+													{formatTempC(day.tempMinC)}
+												</span>{" "}
+												/ {formatTempC(day.tempMaxC)}
+											</span>
+										</li>
+									);
+								})}
+							</ul>
+						</section>
+					);
+
+					if (!compact) {
+						return forecastSection;
+					}
+
+					return (
+						<div>
+							<button
+								ref={toggleButtonRef}
+								type="button"
+								data-testid={`weather-extended-forecast-toggle-${city.id}`}
+								aria-expanded={isForecastOpen}
+								aria-controls={forecastSectionId}
+								onClick={onToggleExtendedForecast}
+								className="flex min-h-11 w-full touch-manipulation items-center justify-between gap-2 rounded-2xl bg-surface-tint px-3 py-2 text-left text-xs font-semibold text-surface-tint-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+							>
+								<span className="inline-flex min-w-0 items-center gap-1.5">
+									<IconExpandMore
+										className={cn(
+											"size-4 shrink-0 text-muted-foreground motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-[var(--ease-drawer)]",
+											isForecastOpen && "rotate-180",
+										)}
 										aria-hidden="true"
 									/>
-									<span
-										className={cn(
-											"truncate tabular-nums",
-											hasRain
-												? "font-medium text-sky-700 dark:text-sky-300"
-												: "text-muted-foreground",
-										)}
-									>
-										{hasRain
-											? `${formatMm(day.precipitationMm)}${prob ? ` · ${prob}` : ""}`
-											: prob
-												? prob
-												: "—"}
+									<span className="truncate">
+										{isForecastOpen
+											? "Ocultar pronóstico extendido"
+											: "Pronóstico extendido"}
 									</span>
-									<span className="text-right font-semibold text-foreground tabular-nums">
-										<span className="font-normal text-muted-foreground">
-											{formatTempC(day.tempMinC)}
-										</span>{" "}
-										/ {formatTempC(day.tempMaxC)}
-									</span>
-								</li>
-							);
-						})}
-					</ul>
-				</section>
-			)}
+								</span>
+								{!isForecastOpen &&
+									(forecastAlertDaysCount > 0 && highestForecastSeverity ? (
+										<span
+											className={cn(
+												"inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-tight",
+												ALERT_SEVERITY_META[highestForecastSeverity].badgeClass,
+											)}
+										>
+											<IconWarning
+												className={cn(
+													"size-3 shrink-0",
+													ALERT_SEVERITY_META[highestForecastSeverity].iconClass,
+												)}
+												aria-hidden="true"
+											/>
+											{forecastAlertDaysCount === 1
+												? "1 día con alerta"
+												: `${forecastAlertDaysCount} días con alerta`}
+										</span>
+									) : (
+										<span className="shrink-0 text-[11px] font-medium text-muted-foreground">
+											{city.dailyForecast.length} días
+										</span>
+									))}
+							</button>
+
+							{isForecastMounted && (
+								<div
+									id={forecastSectionId}
+									data-testid={`weather-extended-forecast-panel-${city.id}`}
+									data-state={isForecastExpandedVisual ? "open" : "closed"}
+									aria-hidden={!isForecastExpandedVisual}
+									inert={!isForecastExpandedVisual}
+									onTransitionEnd={handleForecastTransitionEnd}
+									className={cn(
+										"grid motion-safe:transition-[grid-template-rows,opacity,margin] motion-safe:duration-300 motion-safe:ease-[var(--ease-drawer)]",
+										isForecastExpandedVisual
+											? "mt-2 grid-rows-[1fr] opacity-100"
+											: "pointer-events-none mt-0 grid-rows-[0fr] opacity-0",
+									)}
+								>
+									<div className="min-h-0 overflow-hidden">
+										{forecastSection}
+									</div>
+								</div>
+							)}
+						</div>
+					);
+				})()}
 		</div>
 	);
 }
@@ -275,13 +776,59 @@ export function WeatherCitiesContent({
 	lastSuccessfulSyncAt,
 	activeCity: controlledCity,
 	onActiveCityChange,
+	compact = false,
 }: WeatherCitiesContentProps) {
 	const [uncontrolledCity, setUncontrolledCity] =
 		useState<WeatherCityId>("clorinda");
 	const [transitionDirection, setTransitionDirection] = useState(1);
+	const [forecastPhase, setForecastPhase] =
+		useState<ExtendedForecastPhase>("closed");
 	const activeCity = controlledCity ?? uncontrolledCity;
 	const tabsBaseId = useId().replace(/:/g, "");
 	const tabRefs = useRef(new Map<WeatherCityId, HTMLButtonElement | null>());
+
+	useEffect(() => {
+		if (forecastPhase !== "entering" || typeof window === "undefined") {
+			return;
+		}
+		let innerRaf = 0;
+		const outerRaf = window.requestAnimationFrame(() => {
+			innerRaf = window.requestAnimationFrame(() => {
+				setForecastPhase("open");
+			});
+		});
+		return () => {
+			window.cancelAnimationFrame(outerRaf);
+			window.cancelAnimationFrame(innerRaf);
+		};
+	}, [forecastPhase]);
+
+	useEffect(() => {
+		if (forecastPhase !== "exiting" || typeof window === "undefined") {
+			return;
+		}
+		const timerId = window.setTimeout(() => {
+			setForecastPhase("closed");
+		}, FORECAST_COLLAPSE_FALLBACK_MS);
+		return () => window.clearTimeout(timerId);
+	}, [forecastPhase]);
+
+	const handleToggleExtendedForecast = () => {
+		setForecastPhase((prev) => {
+			const isOpen = prev === "entering" || prev === "open";
+			if (isOpen) {
+				return prefersReducedMotion() ? "closed" : "exiting";
+			}
+			if (prefersReducedMotion() || prev === "exiting") {
+				return "open";
+			}
+			return "entering";
+		});
+	};
+
+	const handleForecastCollapseEnd = () => {
+		setForecastPhase((prev) => (prev === "exiting" ? "closed" : prev));
+	};
 
 	const orderedCities = WEATHER_CITY_IDS.map((cityId) =>
 		cities.find((city) => city.id === cityId),
@@ -445,7 +992,14 @@ export function WeatherCitiesContent({
 										),
 							)}
 						>
-							<CityWeatherBody city={city} />
+							<CityWeatherBody
+								city={city}
+								compact={compact}
+								isSelected={isSelected}
+								forecastPhase={forecastPhase}
+								onToggleExtendedForecast={handleToggleExtendedForecast}
+								onForecastCollapseEnd={handleForecastCollapseEnd}
+							/>
 						</div>
 					);
 				})}

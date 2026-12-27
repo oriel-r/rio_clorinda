@@ -218,6 +218,31 @@
 	}
 }
 
+.weather-disclosure {
+	interpolate-size: allow-keywords;
+}
+
+.weather-disclosure::details-content {
+	block-size: 0;
+	opacity: 0;
+	overflow: clip;
+	contain: layout;
+}
+
+.weather-disclosure[open]::details-content {
+	block-size: auto;
+	opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.weather-disclosure::details-content {
+		transition:
+			block-size 260ms var(--ease-drawer),
+			opacity 220ms var(--ease-drawer),
+			content-visibility 260ms var(--ease-drawer) allow-discrete;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,
