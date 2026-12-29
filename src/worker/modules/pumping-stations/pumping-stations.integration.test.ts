@@ -55,6 +55,8 @@ describe("pumping stations API", () => {
 			"libertad",
 			"los-andes-y-barrera",
 			"loyola",
+			"santiago-del-estero",
+			"sarmiento",
 			"zanjon-centrico",
 		]);
 		for (const station of stations) {
@@ -79,6 +81,16 @@ describe("pumping stations API", () => {
 			name: "Estación de Bombeo Ytororó",
 			lng: -57.70625,
 			lat: -25.295728,
+		});
+		expect(stations.find((s) => s.id === "santiago-del-estero")).toMatchObject({
+			name: "Estación de Bombeo Santiago del Estero",
+			lng: -57.730496,
+			lat: -25.276768,
+		});
+		expect(stations.find((s) => s.id === "sarmiento")).toMatchObject({
+			name: "Estación de Bombeo Sarmiento",
+			lng: -57.705558,
+			lat: -25.28895,
 		});
 	});
 
